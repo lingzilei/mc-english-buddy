@@ -44,7 +44,8 @@ import net.minecraft.world.item.ItemStack;
 
 /** Getting an item by any means, and explaining the plan before committing to it. */
 public final class ObtainTools implements FeatureToolContributor {
-    public static final int MAX_ITEM_COUNT = 64;
+    /** One delivery may need a full owner stack and a full reserve in the same acquisition. */
+    public static final int MAX_ITEM_COUNT = 128;
     /**
      * A fresh companion has looked at little, so with exploring off a block in plain view still counts as missing; a
      * live "get some stone" failed that way when a plan turned it off without being asked to.

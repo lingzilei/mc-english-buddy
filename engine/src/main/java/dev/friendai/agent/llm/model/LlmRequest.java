@@ -16,10 +16,23 @@ public record LlmRequest(
         Double temperature,
         int maxTokens,
         boolean jsonObject,
-        dev.friendai.agent.llm.RequestTelemetry telemetry) {
+        dev.friendai.agent.llm.RequestTelemetry telemetry,
+        String reasoningEffort) {
     public LlmRequest {
         system = system == null ? SystemPrompt.EMPTY : system;
         telemetry = telemetry == null ? dev.friendai.agent.llm.RequestTelemetry.NONE : telemetry;
+    }
+
+    public LlmRequest(
+            String model,
+            SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            Double temperature,
+            int maxTokens,
+            boolean jsonObject,
+            dev.friendai.agent.llm.RequestTelemetry telemetry) {
+        this(model, system, messages, tools, temperature, maxTokens, jsonObject, telemetry, null);
     }
 
     /** A caller with one string knows no boundary; its text is treated as entirely volatile. */

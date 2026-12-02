@@ -1483,7 +1483,8 @@ public final class BuildTask implements Task {
         done++;
         int percent = total == 0 ? 100 : done * 100 / total;
         while (nextNotice <= PROGRESS_STEP * 3 && percent >= nextNotice) {
-            c.notice("building " + blueprint.name() + ": " + nextNotice + "% (" + done + "/" + total + " blocks)");
+            c.routineNotice(
+                    "building " + blueprint.name() + ": " + nextNotice + "% (" + done + "/" + total + " blocks)");
             nextNotice += PROGRESS_STEP;
         }
     }

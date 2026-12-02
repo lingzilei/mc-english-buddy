@@ -1,5 +1,6 @@
 package dev.friendai.infrastructure.persistence.cartography;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,9 +9,11 @@ import dev.friendai.features.cartography.TerrainCell;
 import dev.friendai.features.cartography.TerrainGrid;
 import dev.friendai.features.cartography.TerrainRoad;
 import dev.friendai.features.cartography.TerrainSite;
+import dev.friendai.foundation.persistence.StoreReadOnlyReason;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,6 +85,33 @@ class TerrainStoreTest {
             assertEquals(cells, loaded.size());
             assertEquals(travelled.cells(), loaded.cells());
         }
+    }
+
+    @Test
+    void anOversizedRecordIsRejectedAndNeverOverwritten() throws Exception {
+        Path path = dir.resolve(OWNER + ".json");
+        TerrainGrid saved = new TerrainGrid();
+        saved.setGeneration(42);
+        try (var writer = new OwnerStoreWriter();
+                var store = new TerrainStore(dir, writer)) {
+            store.save(OWNER, saved);
+        }
+        byte[] valid = Files.readAllBytes(path);
+        byte[] oversized = Arrays.copyOf(valid, 8 * 1024 * 1024 + 1);
+        // JSON whitespace crosses the file limit without changing the valid terrain payload.
+        Arrays.fill(oversized, valid.length, oversized.length, (byte) ' ');
+        Files.write(path, oversized);
+
+        TerrainGrid replacement = new TerrainGrid();
+        replacement.setGeneration(43);
+        try (var writer = new OwnerStoreWriter();
+                var store = new TerrainStore(dir, writer)) {
+            assertEquals(0, store.grid(OWNER).generation());
+            assertEquals(StoreReadOnlyReason.OVERSIZED, store.status(OWNER).readOnlyReason());
+            store.save(OWNER, replacement);
+            store.flushAll();
+        }
+        assertArrayEquals(oversized, Files.readAllBytes(path));
     }
 
     @Test

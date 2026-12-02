@@ -117,6 +117,11 @@ public interface TaskEventSink {
 
     default void onNotice(String text) {}
 
+    /** Preserve progress for listeners that do not need to distinguish it from other notices. */
+    default void onRoutineNotice(String text) {
+        onNotice(text);
+    }
+
     default void onPlace(PlaceCandidate candidate, String toolName) {}
 
     default void onDebug(String text) {}

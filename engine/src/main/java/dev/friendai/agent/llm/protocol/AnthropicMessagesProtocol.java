@@ -65,7 +65,14 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             body.addProperty("system", r.system().text());
         }
         body.addProperty("max_tokens", r.maxTokens());
-        if (r.temperature() != null) {
+        if (r.reasoningEffort() != null) {
+            JsonObject outputConfig = new JsonObject();
+            outputConfig.addProperty("effort", r.reasoningEffort());
+            body.add("output_config", outputConfig);
+            JsonObject thinking = new JsonObject();
+            thinking.addProperty("type", "adaptive");
+            body.add("thinking", thinking);
+        } else if (r.temperature() != null) {
             body.addProperty("temperature", r.temperature());
         }
         if (r.tools() != null && !r.tools().isEmpty()) {

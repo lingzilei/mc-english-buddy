@@ -7,10 +7,13 @@ import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.client.ui.ClientKeys;
 import dev.friendai.features.speech.PcmConverter;
 import dev.friendai.features.speech.VoiceErrors;
+import dev.friendai.features.speech.live.VoiceShortcut;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -29,6 +32,12 @@ public final class PushToTalkHandler {
     private KeyMapping key;
     private boolean held;
     private boolean pressIgnored;
+    private final LiveBridgeClient live = LiveBridgeClient.fromEnvironment();
+    private final VoiceShortcut shortcut = new VoiceShortcut();
+    private final LiveGameAlerts liveGameAlerts = new LiveGameAlerts();
+    private CompletableFuture<byte[]> micStopping = CompletableFuture.completedFuture(new byte[0]);
+    private boolean waitingForLocal;
+    private long liveSchedule;
     /** The capture generation this handler last started; a completion from an older one is dropped. */
     private int recording;
 
@@ -64,6 +73,10 @@ public final class PushToTalkHandler {
 
     private void tick(Minecraft mc) {
         boolean down = key.isDown();
+        if (live != null) {
+            tickWithLive(mc, down);
+            return;
+        }
         if (down && !held) {
             held = true;
             onPressed(mc);
@@ -71,6 +84,89 @@ public final class PushToTalkHandler {
             held = false;
             onReleased(mc);
         }
+    }
+
+    private boolean canUseLive(Minecraft mc) {
+        return session.get() != null
+                && mc.player != null
+                && mc.gui.screen() == null
+                && mc.isWindowActive()
+                && mc.hasSingleplayerServer();
+    }
+
+    private void tickWithLive(Minecraft mc, boolean down) {
+        long now = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+        boolean playable = canUseLive(mc);
+        if (!playable) {
+            liveSchedule++;
+            waitingForLocal = false;
+        }
+        switch (shortcut.tick(down, playable, live.engaged(), now)) {
+            case START_LOCAL -> {
+                liveSchedule++;
+                if (live.audioMayStillBeActive()) waitingForLocal = true;
+                else onPressed(mc);
+            }
+            case FINISH_LOCAL -> {
+                if (!waitingForLocal) onReleased(mc);
+                waitingForLocal = false;
+            }
+            case DISCARD_LOCAL -> {
+                waitingForLocal = false;
+                discardLocal();
+            }
+            case DISCARD_LOCAL_AND_OPEN_LIVE -> {
+                waitingForLocal = false;
+                long expectedSchedule = ++liveSchedule;
+                discardLocal()
+                        .whenComplete((audio, error) -> mc.execute(() -> {
+                            if (expectedSchedule != liveSchedule || !canUseLive(mc)) return;
+                            liveSchedule++;
+                            if (error == null) {
+                                SpeechRuntime.stop();
+                                live.open(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+                            }
+                        }));
+            }
+            case CLOSE_LIVE -> {
+                liveSchedule++;
+                live.close();
+            }
+            case CLOSE_LIVE_AND_START_LOCAL -> {
+                live.close();
+                waitingForLocal = true;
+            }
+            case NONE -> {
+                // Polling the bridge below does not capture or send speech.
+            }
+        }
+        live.tick(now);
+        String warning = liveGameAlerts.observe(mc.player, playable && live.isLive(), now);
+        if (warning != null) live.publishWarning(warning);
+        if (waitingForLocal && playable && down && !live.audioMayStillBeActive()) {
+            waitingForLocal = false;
+            onPressed(mc);
+        }
+    }
+
+    private CompletableFuture<byte[]> discardLocal() {
+        captureHook.accept(false);
+        if (recordingStream != null) recordingStream.cancel();
+        MicCapture.Capture capture = recordingCapture;
+        recordingCapture = null;
+        recordingSession = null;
+        recordingRecognizer = null;
+        recordingStream = null;
+        pressIgnored = true;
+        if (capture != null) {
+            VoiceRuntime.nextCaptureGeneration();
+            var stopped = mic.stop(capture);
+            if (stopped != null) micStopping = stopped;
+        }
+        if (VoiceState.current().kind() == VoiceState.Kind.RECORDING) {
+            VoiceState.set(VoiceState.Kind.IDLE, null);
+        }
+        return micStopping;
     }
 
     private void onPressed(Minecraft mc) {
@@ -194,6 +290,7 @@ public final class PushToTalkHandler {
         }
         // The device closes off this thread; the clip arrives once its reader has exited.
         java.util.concurrent.CompletableFuture<byte[]> stopping = mic.stop(capture);
+        if (stopping != null) micStopping = stopping;
         if (stopping == null) {
             // A disconnect already ended this capture; nothing is owed to the HUD.
             if (stream != null) {
@@ -280,6 +377,12 @@ public final class PushToTalkHandler {
 
     /** Resets key and recording state when the owning connection closes. */
     public void onDisconnect(ClientSessionId sessionId) {
+        if (live != null) {
+            liveSchedule++;
+            waitingForLocal = false;
+            shortcut.reset(key != null && key.isDown());
+            live.close();
+        }
         captureHook.accept(false);
         if (sessionId.equals(recordingSession) || recordingSession == null) {
             held = false;

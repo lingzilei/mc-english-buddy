@@ -1,8 +1,6 @@
 package dev.friendai.server.execution;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -14,7 +12,7 @@ import java.util.function.Supplier;
 final class TaskEventDispatcher {
     private TaskEventSink sink;
     private final ArrayDeque<Consumer<TaskEventSink>> pending = new ArrayDeque<>();
-    private final List<String> pendingNotices = new ArrayList<>();
+    private final ArrayDeque<Consumer<TaskEventSink>> pendingNotices = new ArrayDeque<>();
     private int transitionDepth;
     private boolean flushing;
 
@@ -22,7 +20,7 @@ final class TaskEventDispatcher {
     void sink(TaskEventSink eventSink) {
         this.sink = eventSink;
         if (eventSink != null) {
-            for (String notice : pendingNotices) emit(target -> target.onNotice(notice));
+            for (Consumer<TaskEventSink> notice : pendingNotices) emit(notice);
             pendingNotices.clear();
         }
     }
@@ -37,13 +35,21 @@ final class TaskEventDispatcher {
         event.accept(sink);
     }
 
-    /** A notice raised before the sink exists, replayed when it attaches; bounded at 16. */
     void notice(String text) {
+        publishNotice(text, target -> target.onNotice(text));
+    }
+
+    void routineNotice(String text) {
+        publishNotice(text, target -> target.onRoutineNotice(text));
+    }
+
+    /** Keep the original callback for replay once a sink attaches. */
+    private void publishNotice(String text, Consumer<TaskEventSink> callback) {
         if (sink != null) {
-            emit(target -> target.onNotice(text));
+            emit(callback);
         } else if (text != null) {
             if (pendingNotices.size() == 16) pendingNotices.removeFirst();
-            pendingNotices.add(text);
+            pendingNotices.addLast(callback);
         }
     }
 

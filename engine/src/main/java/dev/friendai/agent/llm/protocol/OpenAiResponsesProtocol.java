@@ -60,10 +60,18 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
             text.add("format", format);
             body.add("text", text);
         }
-        if (r.temperature() != null) {
+        if (r.reasoningEffort() != null) {
+            JsonObject reasoning = new JsonObject();
+            reasoning.addProperty("effort", r.reasoningEffort());
+            body.add("reasoning", reasoning);
+        } else if (r.temperature() != null) {
             body.addProperty("temperature", r.temperature());
         }
         JsonArray input = new JsonArray();
+        if (r.jsonObject()) {
+            // The API checks the input items for a JSON directive even if instructions also ask for JSON.
+            input.add(roleItem("developer", "Return a JSON object."));
+        }
         for (Message m : r.messages()) {
             switch (m.role()) {
                 case USER -> input.add(roleItem("user", m.text()));

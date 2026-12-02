@@ -275,6 +275,129 @@ public final class QueueTests {
         return tools.execute(new ToolCall("queue-test", name, args, json, null), caller);
     }
 
+    @GameTest
+    public void aDeliveryPlanWithoutRepairConsentDoesNotQueueAcquisition(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        queueDiamondDelivery(h, fixture, false);
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "auto_repair=false must prevent acquisition");
+        h.assertTrue(
+                fixture.runner().queue().jobs().stream()
+                        .noneMatch(job -> job.tool().equals("obtain_item")),
+                "no acquisition may enter the queue");
+        h.succeed();
+    }
+
+    @GameTest
+    public void aFailedDeliveryRepairIsNotRepeatedAndTheOwnerCanPickUpThePartialShare(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 2));
+        queueDiamondDelivery(h, fixture, true);
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 1, "one acquisition was queued");
+        Job acquisition = fixture.runner().queue().jobs().stream()
+                .filter(job -> job.tool().equals("obtain_item"))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(acquisition.args().get("count").getAsInt(), 3, "two for the owner plus one kept");
+
+        h.succeedWhen(() -> {
+            fixture.runner().tick();
+            for (var delivery : fixture.companion().delivered().entries()) {
+                if (!(h.getLevel().getEntity(delivery.drop())
+                                instanceof net.minecraft.world.entity.item.ItemEntity drop)
+                        || drop.hasPickUpDelay()) continue;
+                fixture.owner().snapTo(drop.getX(), drop.getY(), drop.getZ(), 0, 0);
+                drop.playerTouch(fixture.owner());
+            }
+            h.assertValueEqual(fixture.runner().idleRepairInserted(), 1, "failed acquisition must not be queued again");
+            h.assertValueEqual(
+                    fixture.owner().getInventory().countItem(Items.DIAMOND), 1, "the available share arrives");
+            h.assertValueEqual(fixture.companion().inventory().countItem(Items.DIAMOND), 1, "the reserve stays");
+        });
+    }
+
+    @GameTest
+    public void aDeliveryPicksUpItsFullShareBeforeConsideringAcquisition(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        var at = fixture.companion().position();
+        var ground = new net.minecraft.world.entity.item.ItemEntity(
+                h.getLevel(), at.x, at.y, at.z, new ItemStack(Items.DIAMOND, 4));
+        h.getLevel().addFreshEntity(ground);
+        queueDiamondDelivery(h, fixture, true);
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "stock at the companion's feet is used first");
+        h.assertValueEqual(
+                fixture.companion().inventory().countItem(Items.DIAMOND), 3, "enough stock for the delivery");
+        h.assertValueEqual(ground.getItem().getCount(), 1, "the surplus stays where it was");
+        h.succeed();
+    }
+
+    @GameTest
+    public void aMatchingQueuedAcquisitionPreventsADuplicateDeliveryRepair(GameTestHelper h) {
+        aMatchingQueuedAcquisitionPreventsADuplicateDeliveryRepair(
+                h, "obtain_item", "{\"item\":\"minecraft:diamond\",\"count\":3}");
+    }
+
+    @GameTest
+    public void aMatchingQueuedBatchAcquisitionPreventsADuplicateDeliveryRepair(GameTestHelper h) {
+        aMatchingQueuedAcquisitionPreventsADuplicateDeliveryRepair(
+                h, "obtain_items", "{\"items\":[{\"item\":\"minecraft:diamond\",\"count\":3}]}");
+    }
+
+    private static void aMatchingQueuedAcquisitionPreventsADuplicateDeliveryRepair(
+            GameTestHelper h, String tool, String args) {
+        var fixture = deliveryFixture(h);
+        var step = new JsonObject();
+        step.addProperty("tool", tool);
+        step.addProperty("args", args);
+        var steps = new com.google.gson.JsonArray();
+        steps.add(step);
+        var plan = new JsonObject();
+        plan.addProperty("optimize", true);
+        plan.add("steps", steps);
+        var result = run(fixture.tools(), "queue_add", plan.toString(), fixture.caller());
+        h.assertFalse(result.error(), "the existing acquisition was refused: " + result.content());
+        var jobs = fixture.runner().queue().jobs();
+        h.assertValueEqual(jobs.size(), 1, "the flat acquisition plan must already have a pending job");
+        h.assertValueEqual(jobs.getFirst().tool(), tool, "the planned acquisition is in the queue");
+        queueDiamondDelivery(h, fixture, true);
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "the pending acquisition has the same target");
+        h.assertValueEqual(
+                fixture.runner().queue().job(jobs.getFirst().id()).orElseThrow().state(),
+                JobState.PENDING,
+                "the pending acquisition is kept");
+        h.succeed();
+    }
+
+    private record DeliveryFixture(CompanionEntity companion, ServerPlayer owner, ToolExecutor tools, Caller caller) {
+        ExecutionCoordinator runner() {
+            return companion.executionCoordinator();
+        }
+    }
+
+    private static DeliveryFixture deliveryFixture(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        var server = h.getLevel().getServer();
+        var companion = CompanionManager.get(server).summon(owner);
+        companion.executionCoordinator().suspend();
+        // The ordinary queue and delivery run in the world. Acquisition is made deterministically unavailable.
+        companion
+                .executionCoordinator()
+                .setRepairFactory((principal, args) ->
+                        Optional.of(new ExecutionCoordinator.RepairPlan(context -> new ThrowOnStartTask(), false)));
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        return new DeliveryFixture(companion, owner, tools, new Caller(owner.getUUID(), "Owner", AccessLevel.OWNER));
+    }
+
+    private static void queueDiamondDelivery(GameTestHelper h, DeliveryFixture fixture, boolean autoRepair) {
+        var result = run(fixture.tools(), "queue_add", """
+                {"priority":1,"auto_repair":%s,"steps":[{"tool":"give_items",
+                  "args":"{\\"item\\":\\"minecraft:diamond\\",\\"count\\":2,\\"retain\\":1}"}]}
+                """.formatted(autoRepair), fixture.caller());
+        h.assertFalse(result.error(), "delivery was refused: " + result.content());
+        fixture.runner().resume();
+        fixture.runner().tick();
+    }
+
     @GameTest(maxTicks = 200)
     public void optimizedJobsExecuteTheMergedArgumentsAsTheOriginalPrincipal(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

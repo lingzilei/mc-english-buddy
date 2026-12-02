@@ -287,9 +287,6 @@ public final class PlannerInputFactory {
                 described.add(new PlannerToolDigest.Tool(name, definition.description(), definition.schema()));
             }
         });
-        CompanionGuardFacts facts = new CompanionGuardFacts(companion);
-        facts.refresh();
-        String queue = QueueText.show(queue(), facts, null, 20, false);
         List<Place> known =
                 settings.places.enabled && caller.access().allows(AccessLevel.TRUSTED) ? places.get() : List.of();
         // A follow-up that points back at the conversation or at what the companion remembers needs both blocks; they
@@ -308,7 +305,7 @@ public final class PlannerInputFactory {
                 new CompanionPerception(companion, perception).describe(caller, Optional.ofNullable(referent)),
                 PlannerToolDigest.build(described),
                 PlaceText.planner(known, settings.places.plannerLimit),
-                Optional.of(queue),
+                detailedQueue(shift, targetPlanId),
                 objective.lessons(),
                 failure,
                 schemas,
@@ -323,6 +320,15 @@ public final class PlannerInputFactory {
                 dialogue.dialogue(),
                 dialogue.remembered(),
                 shape(subject));
+    }
+
+    private Optional<String> detailedQueue(boolean shift, long targetPlanId) {
+        // Ordinary plans already see a queue summary in world perception; repairs need the target tree and arguments.
+        if (!shift && targetPlanId == 0) return Optional.empty();
+        CompanionGuardFacts facts = new CompanionGuardFacts(companion);
+        facts.refresh();
+        Long target = targetPlanId == 0 ? null : targetPlanId;
+        return Optional.of(QueueText.show(queue(), facts, target, 20, false));
     }
 
     private JobQueue queue() {

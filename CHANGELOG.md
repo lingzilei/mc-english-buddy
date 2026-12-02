@@ -6,6 +6,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.237.24-family.2] - 2026-12-03
+
+### Fixed
+
+- After losing delivery stock, the companion picks up nearby items first and can gather the rest of your full request, including any reserve it needs to keep.
+- The Mac play setup retains its dialogue profile, live voice shortcut, local danger warnings and spoken order acknowledgements when updating from the local 0.221.10 build.
+
 ## [0.237.24-family.1] - 2026-12-03
 
 ### Fixed

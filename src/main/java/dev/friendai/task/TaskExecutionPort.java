@@ -16,6 +16,11 @@ public interface TaskExecutionPort {
 
     void notice(String text);
 
+    /** A progress observation which does not warrant a separate conversation turn. */
+    default void routineNotice(String text) {
+        notice(text);
+    }
+
     Hold acquireCombatHold();
 
     /** A hold for drinking or eating: the runner is frozen for the few ticks the item needs. */

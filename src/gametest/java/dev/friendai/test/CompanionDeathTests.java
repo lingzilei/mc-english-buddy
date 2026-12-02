@@ -17,13 +17,17 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.PlanOptions;
+import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.combat.ProtectionPolicy;
 import dev.friendai.features.cooking.minecraft.FurnaceJob;
 import dev.friendai.features.crafting.Station;
+import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.Subject;
@@ -130,6 +134,21 @@ public class CompanionDeathTests {
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400)
     public void lostLogsAreGatheredAgainAndPickedUpByTheOwner(GameTestHelper h) {
+        lostLogsAreGatheredAgainAndPickedUpByTheOwner(h, true, false);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400)
+    public void nonStrictDeliveryRegathersTheWholeRequestedAmountAfterDeath(GameTestHelper h) {
+        lostLogsAreGatheredAgainAndPickedUpByTheOwner(h, false, false);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400)
+    public void theSameDeliveryNeedsADecisionAfterLosingItsReplacementStock(GameTestHelper h) {
+        lostLogsAreGatheredAgainAndPickedUpByTheOwner(h, true, true);
+    }
+
+    private static void lostLogsAreGatheredAgainAndPickedUpByTheOwner(
+            GameTestHelper h, boolean strict, boolean secondLoss) {
         ServerPlayer owner = ready(h);
         UUID ownerId = owner.getUUID();
         var server = h.getLevel().getServer();
@@ -141,7 +160,10 @@ public class CompanionDeathTests {
         UUID dead = companion.getUUID();
         var caller = new Caller(ownerId, "Owner", AccessLevel.OWNER);
         var firstLogs = List.of(new BlockPos(4, 2, 3), new BlockPos(4, 3, 3));
-        var spareLogs = List.of(new BlockPos(8, 2, 5), new BlockPos(8, 3, 5));
+        // Two separate sources: a one-item request must not get both logs by felling one trunk.
+        var spareLogs = strict
+                ? List.of(new BlockPos(8, 2, 5), new BlockPos(8, 3, 5))
+                : List.of(new BlockPos(5, 2, 8), new BlockPos(10, 2, 3));
         for (BlockPos log : firstLogs) {
             h.setBlock(log, Blocks.CHERRY_LOG);
             h.assertTrue(
@@ -158,13 +180,13 @@ public class CompanionDeathTests {
                           "steps": [
                             {"tool":"mine_blocks","args":"{\\"block\\":\\"minecraft:cherry_log\\",\\"count\\":2,\\"collect\\":true}"},
                             {"tool":"wait","args":"{\\"seconds\\":10}"},
-                            {"tool":"give_items","args":"{\\"item\\":\\"minecraft:cherry_log\\",\\"count\\":2,\\"strict\\":true}"}
+                            {"tool":"give_items","args":"{\\"item\\":\\"minecraft:cherry_log\\",\\"count\\":2,\\"strict\\":%s}"}
                           ]
                         }
-                        """.formatted(objective, goalId)), caller);
+                        """.formatted(objective, goalId, strict)), caller);
         h.assertFalse(plan.error(), "the original gather and delivery plan was refused: " + plan.content());
         AABB arena = new AABB(h.absoluteVec(new Vec3(0, 1, 0)), h.absoluteVec(new Vec3(12, 8, 12)));
-        h.startSequence()
+        var sequence = h.startSequence()
                 .thenWaitUntil(() -> {
                     h.assertTrue(
                             companion
@@ -207,8 +229,68 @@ public class CompanionDeathTests {
                             goalId,
                             "the original goal survives");
                     spareLogs.forEach(log -> GameTestSupport.observeVisible(h, back, h.absolutePos(log)));
-                })
-                .thenWaitUntil(() -> {
+                });
+        if (secondLoss) {
+            var thirdLogs = List.of(new BlockPos(9, 2, 7), new BlockPos(9, 3, 7));
+            var secondBody = new UUID[1];
+            var interposed = new long[1];
+            sequence.thenExecute(() -> {
+                        // Let another queued job use the body after the acquisition, before the delivery starts.
+                        var back = replacement(manager, ownerId, dead).orElseThrow();
+                        var waitArgs = new JsonObject();
+                        waitArgs.addProperty("seconds", 4);
+                        interposed[0] = back.executionCoordinator()
+                                .enqueue(
+                                        new QueuedStep(
+                                                "wait",
+                                                waitArgs,
+                                                10,
+                                                List.of(new Guard.HasItem("minecraft:cherry_log", 2)),
+                                                GuardAction.WAIT,
+                                                null,
+                                                1,
+                                                List.of(),
+                                                ownerId,
+                                                false),
+                                        context -> new WaitTask(80));
+                    })
+                    .thenWaitUntil(() -> {
+                        var back = replacement(manager, ownerId, dead).orElseThrow();
+                        h.assertTrue(
+                                back.executionCoordinator()
+                                        .activeJob()
+                                        .filter(job -> job.id() == interposed[0])
+                                        .isPresent(),
+                                "the intervening wait starts after the repair and before delivery");
+                        h.assertValueEqual(
+                                back.inventory().countItem(Items.CHERRY_LOG), 2, "the repaired stock exists");
+                        secondBody[0] = back.getUUID();
+                    })
+                    .thenExecute(() -> {
+                        kill(replacement(manager, ownerId, dead).orElseThrow(), h);
+                        cherryDrops(h, arena).forEach(ItemEntity::discard);
+                        thirdLogs.forEach(log -> h.setBlock(log, Blocks.CHERRY_LOG));
+                    })
+                    .thenWaitUntil(() -> {
+                        var back = replacement(manager, ownerId, secondBody[0]).orElse(null);
+                        h.assertTrue(back != null, "the second replacement must respawn");
+                        var runner = back.executionCoordinator();
+                        h.assertValueEqual(
+                                runner.idleRepairInserted(), 0, "a second body must not repeat the acquisition");
+                        var queue = runner.queue();
+                        h.assertTrue(
+                                queue.plans().stream()
+                                        .anyMatch(p -> queue.planStatus(p.id()) == PlanStatus.NEEDS_DECISION),
+                                "the same plan must await the owner's decision");
+                        h.assertTrue(
+                                thirdLogs.stream()
+                                        .allMatch(log -> h.getBlockState(log).is(Blocks.CHERRY_LOG)),
+                                "no second acquisition may consume the remaining sources");
+                    })
+                    .thenSucceed();
+            return;
+        }
+        sequence.thenWaitUntil(() -> {
                     // Mock players do not walk to the toss. Perform the normal pickup after the drop's delay.
                     var back = replacement(manager, ownerId, dead).orElseThrow();
                     for (var delivery : back.delivered().entries()) {

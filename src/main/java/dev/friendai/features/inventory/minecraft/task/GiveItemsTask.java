@@ -52,6 +52,7 @@ public final class GiveItemsTask implements Task {
     private boolean searchedGround;
 
     private int pickedUp;
+    private int preparedPickup;
     private boolean waitingForApproach;
     private int approachWaitTicks;
     private boolean lastOwnerAvailable;
@@ -108,11 +109,16 @@ public final class GiveItemsTask implements Task {
     }
 
     @Override
-    public Optional<PlanRepair.Item> missingQueuedStock(TaskContext c) {
-        int required = retain + (strict ? count : 1);
+    public Optional<QueuedStock> prepareQueuedStock(TaskContext c) {
+        CompanionEntity body = c.companion();
+        int required = count + retain;
+        int missing = required - carried(body);
+        if (missing <= 0) return Optional.empty();
+        preparedPickup = absorbNearby(body, missing);
         // Acquisition can request a concrete item in one batch. A tag has no single item to ask for.
-        if (itemLabel().startsWith("#") || carried(c.companion()) >= required) return Optional.empty();
-        return Optional.of(new PlanRepair.Item(itemLabel(), required, IdleRepairPolicy.REMEDY_TOOL));
+        if (itemLabel().startsWith("#") || preparedPickup >= missing) return Optional.empty();
+        return Optional.of(
+                new QueuedStock(new PlanRepair.Item(itemLabel(), required, IdleRepairPolicy.REMEDY_TOOL), !strict));
     }
 
     @Override
@@ -125,7 +131,8 @@ public final class GiveItemsTask implements Task {
         companion = c.companion();
         mover.reset(c);
         searchedGround = false;
-        pickedUp = 0;
+        pickedUp = preparedPickup;
+        preparedPickup = 0;
         waitingForApproach = false;
         approachWaitTicks = 0;
         lastOwnerAvailable = false;
@@ -146,7 +153,7 @@ public final class GiveItemsTask implements Task {
         CompanionEntity companion = c.companion();
         int have = carried(companion);
         if (have == 0) {
-            pickedUp += absorbNearby(companion);
+            pickedUp += absorbNearby(companion, Math.min(MAX_ABSORB, count + retain));
             have = carried(companion);
         }
         if (have == 0) return failDelivery(c, DeliveryFailure.MISSING_STOCK, "I don't have " + itemLabel());
@@ -282,7 +289,8 @@ public final class GiveItemsTask implements Task {
         companion.getNavigation().stop();
         if (!searchedGround) {
             searchedGround = true;
-            if (carried(companion) < count + retain) pickedUp += absorbNearby(companion);
+            int missing = count + retain - carried(companion);
+            if (missing > 0) pickedUp += absorbNearby(companion, Math.min(MAX_ABSORB, missing));
         }
 
         // This is the final stock check before any inventory mutation or drop, on the owning server thread.
@@ -457,9 +465,9 @@ public final class GiveItemsTask implements Task {
 
     /**
      * Takes matching stacks lying within {@link #OWN_RADIUS} blocks into the bag: a tool the companion swapped out
-     * with a full bag was dropped at its feet, and a delivery owns what it put down. Bounded by {@link #MAX_ABSORB}.
+     * with a full bag was dropped at its feet, and a delivery owns what it put down. Leave surplus at its source.
      */
-    private int absorbNearby(CompanionEntity companion) {
+    private int absorbNearby(CompanionEntity companion, int limit) {
         List<ItemEntity> lying = companion
                 .level()
                 .getEntitiesOfClass(
@@ -468,18 +476,19 @@ public final class GiveItemsTask implements Task {
                         entity -> entity.isAlive() && !entity.isRemoved() && matcher.test(entity.getItem()));
         int absorbed = 0;
         for (ItemEntity entity : lying) {
-            if (absorbed >= MAX_ABSORB) break;
+            if (absorbed >= limit) break;
             ItemStack stack = entity.getItem();
-            int amount = Math.min(stack.getCount(), MAX_ABSORB - absorbed);
-            ItemStack moving = stack.copyWithCount(amount);
-            stack.shrink(amount);
+            int amount = Math.min(stack.getCount(), limit - absorbed);
+            ItemStack remainder = companion.inventory().addItem(stack.copyWithCount(amount));
+            int taken = amount - remainder.getCount();
+            if (taken == 0) continue;
+            stack.shrink(taken);
             if (stack.isEmpty()) {
                 entity.discard();
             } else {
                 entity.setItem(stack);
             }
-            InventoryOps.insertOrDrop(companion, moving);
-            absorbed += amount;
+            absorbed += taken;
         }
         return absorbed;
     }

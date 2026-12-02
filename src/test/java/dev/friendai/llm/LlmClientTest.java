@@ -1,7 +1,10 @@
 package dev.friendai.llm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.LlmErrorKind;
@@ -10,6 +13,7 @@ import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.llm.http.HttpTransport;
 import dev.friendai.testutil.MockHttpServer;
 import java.net.http.HttpClient;
@@ -50,6 +54,63 @@ class LlmClientTest {
         assertEquals("m1", body.get("model").getAsString());
         assertEquals(512, body.get("max_tokens").getAsInt());
         assertEquals(0.7, body.get("temperature").getAsDouble(), 1e-9);
+    }
+
+    @Test
+    void claudeReceivesTheSelectedEffortThroughMessages() throws Exception {
+        server.enqueue(200, """
+                {"content":[{"type":"text","text":"What did you find?"}],"stop_reason":"end_turn"}
+                """);
+
+        assertEquals(
+                "What did you find?",
+                clientWithEffort("anthropic", "claude-sonnet-5-5")
+                        .complete("SYS", List.of(Message.user("I found something.")), List.of())
+                        .get()
+                        .text());
+        var request = server.requests().get(0);
+        assertEquals("/messages", request.path());
+        JsonObject body = JsonParser.parseString(request.body()).getAsJsonObject();
+        assertTrue(body.has("output_config"), "The provider must receive the configured effort");
+        assertEquals(
+                "medium", body.getAsJsonObject("output_config").get("effort").getAsString());
+        assertEquals("adaptive", body.getAsJsonObject("thinking").get("type").getAsString());
+        assertFalse(body.has("temperature"));
+    }
+
+    @Test
+    void solReceivesTheSelectedEffortThroughResponses() throws Exception {
+        server.enqueue(200, """
+                {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}
+                """);
+
+        assertEquals(
+                "{}",
+                clientWithEffort("openai", "gpt-6.2-sol")
+                        .completeJson("SYS", List.of(Message.user("Plan a confirmed task.")), 1)
+                        .get()
+                        .text());
+        var request = server.requests().get(0);
+        assertEquals("/responses", request.path());
+        JsonObject body = JsonParser.parseString(request.body()).getAsJsonObject();
+        assertTrue(body.has("reasoning"), "The provider must receive the configured effort");
+        assertEquals("medium", body.getAsJsonObject("reasoning").get("effort").getAsString());
+        assertFalse(body.get("store").getAsBoolean());
+        assertFalse(body.has("temperature"));
+        JsonObject directive = body.getAsJsonArray("input").get(0).getAsJsonObject();
+        assertEquals("developer", directive.get("role").getAsString());
+        assertTrue(directive.get("content").getAsString().contains("JSON"));
+    }
+
+    private LlmClient clientWithEffort(String provider, String model) {
+        ProviderRegistry registry = ProviderRegistry.withBuiltins(
+                new HttpTransport(HttpClient.newHttpClient(), Duration.ofSeconds(5), 0, Duration.ofMillis(1)));
+        ServerConfig config = new Gson().fromJson("""
+                {"profiles":{"main":{"provider":"%s","model":"%s","baseUrl":"%s",
+                "apiKey":"env:TEST_API_KEY","temperature":0.7,"reasoningEffort":"medium"}}}
+                """.formatted(provider, model, server.baseUrl()), ServerConfig.class);
+        config.validate();
+        return new LlmClient(registry, config.toLlmProfile(key -> "TEST_API_KEY".equals(key) ? "fixture-key" : null));
     }
 
     @Test

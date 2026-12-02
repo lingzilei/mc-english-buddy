@@ -67,13 +67,6 @@ public final class SpeechRuntime {
             HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
     private static final TtsClient TTS = TtsClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(20)));
     private static final SpeechOutput OUTPUT = new SpeechOutput();
-    private static final VoiceModelManager MODELS = new VoiceModelManager(
-            FabricLoader.getInstance()
-                    .getGameDir()
-                    .resolve("friendai")
-                    .resolve("models")
-                    .resolve("tts"),
-            HTTP);
 
     private static final SpeechQueue<Chunk> QUEUE = new SpeechQueue<>();
     private static boolean draining;
@@ -88,6 +81,7 @@ public final class SpeechRuntime {
 
     private static volatile SpatialAudio.Mix mix = SpatialAudio.CENTER;
     private static ClientSessionId sessionId;
+    private static boolean externalPlaybackActive;
     private static boolean closed;
     private static final SpeechStreamBuffer STREAM = new SpeechStreamBuffer();
     private static long streamSession = -1;
@@ -114,11 +108,23 @@ public final class SpeechRuntime {
 
     /** Where local voices are downloaded to and loaded from. */
     public static VoiceModelManager models() {
-        return MODELS;
+        return LocalModels.INSTANCE;
+    }
+
+    private static final class LocalModels {
+        // Local installation paths are only needed when a local model is queried or loaded.
+        private static final VoiceModelManager INSTANCE = new VoiceModelManager(
+                FabricLoader.getInstance()
+                        .getGameDir()
+                        .resolve("friendai")
+                        .resolve("models")
+                        .resolve("tts"),
+                HTTP);
     }
 
     /** Queues a reply for speech. Called on the client thread. */
     public static void speak(String text) {
+        if (!allowsLocalPlayback()) return;
         ClientConfig.TtsSection cfg = section();
         if (cfg == null || !cfg.enabled) {
             return;
@@ -141,6 +147,7 @@ public final class SpeechRuntime {
 
     /** Tests unsaved settings without publishing them to the running client. */
     public static void test(ClientConfig.TtsSection cfg) {
+        if (!allowsLocalPlayback()) return;
         stop();
         Plan plan = resolve(cfg, false, null, 0);
         String sample = Component.translatable("friendai.voice.tts.sample").getString();
@@ -195,6 +202,15 @@ public final class SpeechRuntime {
         }
     }
 
+    /** Gives the real-time voice bridge exclusive playback until it confirms release. Called on the client thread. */
+    public static void setExternalPlaybackActive(boolean active) {
+        synchronized (LOCK) {
+            if (closed || sessionId == null || externalPlaybackActive == active) return;
+            externalPlaybackActive = active;
+        }
+        if (active) stop();
+    }
+
     /** Drops what is queued and cuts off what is playing. */
     public static void stop() {
         synchronized (LOCK) {
@@ -241,6 +257,7 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             if (closed) return;
             sessionId = connectedSession;
+            externalPlaybackActive = false;
             generation++;
             QUEUE.clear();
         }
@@ -252,6 +269,7 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             if (!disconnectedSession.equals(sessionId)) return;
             sessionId = null;
+            externalPlaybackActive = false;
         }
         reportIncompleteStream();
         STREAM.invalidate();
@@ -266,6 +284,7 @@ public final class SpeechRuntime {
             if (closed) return;
             closed = true;
             sessionId = null;
+            externalPlaybackActive = false;
         }
         invalidate();
         OUTPUT.close();
@@ -294,7 +313,7 @@ public final class SpeechRuntime {
      * sentence, so the owner hears one buffered reply rather than a server-side buffer.
      */
     public static void onCompanionStreamSentence(ClientSessionId expectedSession, CompanionSpeechStreamView payload) {
-        if (!isCurrentSession(expectedSession)) return;
+        if (!allowsLocalPlayback() || !isCurrentSession(expectedSession)) return;
         ClientConfig.TtsSection cfg = section();
         if (cfg == null || !cfg.enabled) return;
         if (payload.sessionId() != streamSession) {
@@ -343,6 +362,7 @@ public final class SpeechRuntime {
             UUID companionId,
             int audibleRange,
             ClientSessionId expectedSession) {
+        if (!allowsLocalPlayback()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
@@ -405,7 +425,9 @@ public final class SpeechRuntime {
 
     private static void enqueue(List<String> chunks, Plan plan, ClientSessionId expectedSession) {
         synchronized (LOCK) {
-            if (closed || expectedSession == null || !expectedSession.equals(sessionId)) return;
+            if (closed || externalPlaybackActive || expectedSession == null || !expectedSession.equals(sessionId)) {
+                return;
+            }
             for (String chunk : chunks) {
                 QUEUE.add(new Chunk(chunk, plan, expectedSession));
             }
@@ -468,6 +490,7 @@ public final class SpeechRuntime {
 
     private static void playOne(
             String text, Plan plan, int gen, ClientSessionId expectedSession, PlaybackGate.Permit permit) {
+        if (!isCurrent(gen, expectedSession)) return;
         if (plan == null) {
             throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
         }
@@ -477,7 +500,7 @@ public final class SpeechRuntime {
         if (settings.local()) {
             VoiceModel model = VoiceModels.byId(settings.voice())
                     .orElseThrow(() -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
-            installed = MODELS.isInstalled(model);
+            installed = models().isInstalled(model);
         }
         UserMessage readiness = VoiceReadiness.tts(settings, installed);
         if (readiness != null) {
@@ -557,11 +580,11 @@ public final class SpeechRuntime {
                 VoiceModel model = VoiceModels.byId(settings.voice())
                         .orElseThrow(
                                 () -> new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice")));
-                if (!MODELS.isInstalled(model)) {
+                if (!models().isInstalled(model)) {
                     throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice"));
                 }
                 // Runs inline on the speech worker, which is already off the client thread.
-                built = new LocalTtsEngine(model, MODELS.dir(model), settings.speed(), Runnable::run);
+                built = new LocalTtsEngine(model, models().dir(model), settings.speed(), Runnable::run);
             } else {
                 built = new CloudTtsEngine(settings, TTS);
             }
@@ -612,7 +635,16 @@ public final class SpeechRuntime {
     }
 
     private static boolean isCurrentLocked(int expectedGeneration, ClientSessionId expectedSession) {
-        return expectedGeneration == generation && !closed && java.util.Objects.equals(expectedSession, sessionId);
+        return expectedGeneration == generation
+                && !closed
+                && !externalPlaybackActive
+                && java.util.Objects.equals(expectedSession, sessionId);
+    }
+
+    static boolean allowsLocalPlayback() {
+        synchronized (LOCK) {
+            return !closed && !externalPlaybackActive;
+        }
     }
 
     private static ClientConfig.TtsSection section() {

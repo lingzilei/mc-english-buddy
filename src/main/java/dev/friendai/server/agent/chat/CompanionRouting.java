@@ -43,7 +43,7 @@ public final class CompanionRouting {
                 .orElse(false);
     }
 
-    /** Remembers that the sender spoke and posts the line to the owner's brain. */
+    /** Notes the speaker and dispatches one local order or one brain event. */
     public static void deliver(
             ServerRuntime runtime, ServerPlayer sender, UUID owner, String text, BrainEvent.Source source) {
         deliver(runtime, sender, owner, text, source, AudienceOrigin.of(source == BrainEvent.Source.VOICE));
@@ -67,15 +67,15 @@ public final class CompanionRouting {
         } else {
             runtime.socialDirector().guestSpoke(owner);
         }
-        runtime.sessions()
-                .post(
-                        owner,
-                        new BrainEvent.PlayerSaid(
-                                sender.getUUID(),
-                                name,
-                                text,
-                                source,
-                                audience,
-                                OwnerFocusBuilder.capture(sender).orElse(null)));
+        var line = new BrainEvent.PlayerSaid(
+                sender.getUUID(),
+                name,
+                text,
+                source,
+                audience,
+                OwnerFocusBuilder.capture(sender).orElse(null));
+        if (!LocalOrderExecutor.tryRun(runtime, sender, owner, line)) {
+            runtime.sessions().post(owner, line);
+        }
     }
 }

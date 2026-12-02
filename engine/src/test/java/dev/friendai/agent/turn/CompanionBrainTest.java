@@ -228,6 +228,61 @@ class CompanionBrainTest {
     }
 
     @Test
+    void configuredDialogueSharesSpokenContextButCannotCallAnyGameTool() {
+        routedToolbox(true);
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        dialogue.enqueue(calls("Would you like me to mine stone?", call("forged", "mine_blocks")));
+        gateway.enqueue(calls("", call("requested", "mine_blocks")));
+        gateway.enqueue(text("I mined some stone."));
+        dialogue.enqueue(text("We can use the stone for the walls."));
+
+        brain.post(said("It is getting dark. We might need some stone."));
+        assertEquals(1, dialogue.requests.size());
+        assertTrue(dialogue.requests.getFirst().tools().isEmpty());
+        assertTrue(dialogue.requests.getFirst().system().contains("This turn is conversation only"));
+        assertTrue(gateway.requests.isEmpty());
+        assertTrue(tools.executed.isEmpty());
+
+        brain.post(said("Can you mine some stone?"));
+        assertEquals(2, gateway.requests.size());
+        assertEquals(List.of("mine_blocks"), tools.executed);
+        assertTrue(toolNames(gateway.requests.getFirst()).contains("mine_blocks"));
+        assertTrue(gateway.requests.getFirst().messages().stream()
+                .anyMatch(message -> message.text().contains("Would you like me to mine stone?")));
+        assertTrue(gateway.requests.get(1).messages().stream()
+                .anyMatch(
+                        message -> message.role() == Role.TOOL && message.text().equals("ok mine_blocks")));
+
+        brain.post(said("What should we build with it?"));
+        assertEquals(2, dialogue.requests.size());
+        assertEquals(2, gateway.requests.size(), "conversation does not require a second provider");
+        var history = dialogue.requests.getLast().messages();
+        assertTrue(history.stream().anyMatch(message -> message.text().contains("I mined some stone.")));
+        assertTrue(history.stream()
+                .noneMatch(message ->
+                        message.role() == Role.TOOL || !message.toolCalls().isEmpty()));
+        assertEquals(List.of("mine_blocks"), tools.executed, "the chat cannot repeat or alter a previous action");
+    }
+
+    @Test
+    void aTaskEventKeepsItsRoutedToolsWhenDialogueIsConfigured() {
+        routedToolbox(true);
+        tools.available.add(spec("trade_item"));
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(new BrainEvent.TaskFinished(7, "mine_blocks", false, "the ore cannot be reached"));
+
+        assertTrue(dialogue.requests.isEmpty());
+        assertEquals(1, gateway.requests.size());
+        var offered = toolNames(gateway.requests.getFirst());
+        assertTrue(offered.contains("mine_blocks"));
+        assertFalse(offered.contains("trade_item"));
+    }
+
+    @Test
     void requestToolsAddsTheGroupOnTheNextStep() {
         routedToolbox(true);
         gateway.enqueue(calls("", requestTools("r1", "gathering")));

@@ -16,7 +16,19 @@ public record LlmProfile(
         String baseUrl,
         List<RoutingRule> routingOverride,
         Double temperature,
-        int maxTokens) {
+        int maxTokens,
+        String reasoningEffort) {
+    public LlmProfile(
+            String provider,
+            String model,
+            String apiKey,
+            String baseUrl,
+            List<RoutingRule> routingOverride,
+            Double temperature,
+            int maxTokens) {
+        this(provider, model, apiKey, baseUrl, routingOverride, temperature, maxTokens, null);
+    }
+
     @Override
     public String toString() {
         return "LlmProfile[provider=" + provider + ", model=" + model + ", apiKey=***]";

@@ -98,6 +98,7 @@ public class ServerConfig {
         public String baseUrl = null;
         public List<RoutingRule> routing = null;
         public Double temperature = 0.7;
+        public String reasoningEffort = null;
         public int maxTokens = 8192;
     }
 
@@ -137,6 +138,8 @@ public class ServerConfig {
         public int promptBudget = 24_000;
         /** Name of the profile used for the planner call; null uses the active profile. */
         public String planner = null;
+        /** Optional speaking profile for player dialogue; receives no executable tools. */
+        public String dialogue = null;
         /**
          * Total planner send attempts, including the first; a rejected reply is not re-sent, while a transport fault
          * inside one attempt is still retried by the HTTP layer.
@@ -384,6 +387,17 @@ public class ServerConfig {
             profiles = new LinkedHashMap<>();
             problems.add("profiles was missing");
         }
+        for (ProfileConfig profile : profiles.values()) {
+            if (profile == null || profile.reasoningEffort == null) continue;
+            String effort = profile.reasoningEffort.strip().toLowerCase(Locale.ROOT);
+            if (List.of("none", "low", "medium", "high", "xhigh", "max").contains(effort)
+                    && (!"anthropic".equals(profile.provider) || !"none".equals(effort))) {
+                profile.reasoningEffort = effort;
+            } else {
+                problems.add("Invalid model reasoningEffort; using the provider default");
+                profile.reasoningEffort = null;
+            }
+        }
         if (companion == null) {
             companion = new CompanionSection();
             problems.add("companion was missing");
@@ -522,6 +536,14 @@ public class ServerConfig {
             } else if (!profiles.containsKey(agent.planner)) {
                 problems.add("agent.planner " + agent.planner + " is not a configured profile, using active profile");
                 agent.planner = null;
+            }
+        }
+        if (agent.dialogue != null) {
+            agent.dialogue = agent.dialogue.strip();
+            if (agent.dialogue.isEmpty()) {
+                agent.dialogue = null;
+            } else if (!profiles.containsKey(agent.dialogue)) {
+                problems.add("agent.dialogue is not a configured profile; dialogue will be unavailable");
             }
         }
         if (agent.promptBudget != 0) {
@@ -669,6 +691,7 @@ public class ServerConfig {
                 p.baseUrl,
                 p.routing,
                 p.temperature,
-                p.maxTokens);
+                p.maxTokens,
+                p.reasoningEffort);
     }
 }

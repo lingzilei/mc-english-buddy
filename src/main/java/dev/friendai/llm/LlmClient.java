@@ -156,7 +156,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     profile.temperature(),
                     profile.maxTokens(),
                     false,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry);
+                    telemetry == null ? RequestTelemetry.NONE : telemetry,
+                    profile.reasoningEffort());
             SseFrames frames = new SseFrames();
             CompletableFuture<LlmResponse> result = new CompletableFuture<>();
             AtomicBoolean streamFinished = new AtomicBoolean();
@@ -307,7 +308,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     profile.temperature(),
                     maxTokens,
                     jsonObject,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry);
+                    telemetry == null ? RequestTelemetry.NONE : telemetry,
+                    profile.reasoningEffort());
             return route.protocol().complete(route.endpoint(), request);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);

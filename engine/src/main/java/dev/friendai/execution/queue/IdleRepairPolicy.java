@@ -1,5 +1,6 @@
 package dev.friendai.execution.queue;
 
+import com.google.gson.JsonObject;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -124,11 +125,22 @@ public final class IdleRepairPolicy {
         return true;
     }
 
-    private static boolean alreadyRepairing(List<Job> jobs, String item) {
-        return jobs.stream()
-                .filter(job -> !JobQueue.terminal(job))
-                .anyMatch(job -> job.tool().equals(REMEDY_TOOL)
-                        && job.args().has("item")
-                        && item.equals(job.args().get("item").getAsString()));
+    public static boolean alreadyRepairing(List<Job> jobs, String item) {
+        return jobs.stream().filter(job -> !JobQueue.terminal(job)).anyMatch(job -> switch (job.tool()) {
+            case REMEDY_TOOL -> targets(job.args(), item);
+            case "obtain_items" -> {
+                var args = job.args();
+                var targets = args.get("items");
+                if (targets == null || !targets.isJsonArray()) yield targets(args, item);
+                yield targets.getAsJsonArray().asList().stream()
+                        .anyMatch(target -> target.isJsonObject() && targets(target.getAsJsonObject(), item));
+            }
+            default -> false;
+        });
+    }
+
+    private static boolean targets(JsonObject args, String item) {
+        var target = args.get("item");
+        return target != null && target.isJsonPrimitive() && item.equals(target.getAsString());
     }
 }

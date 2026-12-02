@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
@@ -42,10 +43,11 @@ public final class CompanionManager {
     }
 
     private static final Map<MinecraftServer, CompanionManager> INSTANCES = new WeakHashMap<>();
-    /** Furnaces and station leases are not saved by the entity; they cross a death in this session only. */
+    /** Live task evidence crosses a death within the current server session. */
     private record TransientCarry(
             List<dev.friendai.features.cooking.minecraft.FurnaceJob> furnaces,
-            List<dev.friendai.features.crafting.StationLease.Kept> leases) {}
+            List<dev.friendai.features.crafting.StationLease.Kept> leases,
+            Set<Long> deliveryRepairAttempts) {}
 
     private final MinecraftServer server;
     private ServerRuntime runtime;
@@ -148,7 +150,9 @@ public final class CompanionManager {
         transientCarry.put(
                 owner,
                 new TransientCarry(
-                        companion.furnaceJobs().all(), companion.stationLease().snapshot()));
+                        companion.furnaceJobs().all(),
+                        companion.stationLease().snapshot(),
+                        companion.executionCoordinator().deliveryRepairAttempts()));
         pendingDeaths.put(owner, companion.getUUID());
     }
 
@@ -272,8 +276,11 @@ public final class CompanionManager {
 
     /** Applies the pending body, furnaces and leases to a freshly created companion and clears the record. */
     private void restoreCarry(CompanionEntity companion, UUID owner) {
-        CompanionCarryData.get(server).carry(owner).ifPresent(companion::restoreCarry);
         TransientCarry carried = transientCarry.remove(owner);
+        if (carried != null) {
+            companion.executionCoordinator().restoreDeliveryRepairAttempts(carried.deliveryRepairAttempts());
+        }
+        CompanionCarryData.get(server).carry(owner).ifPresent(companion::restoreCarry);
         if (carried != null) {
             companion.furnaceJobs().restore(carried.furnaces());
             companion.stationLease().restore(carried.leases());

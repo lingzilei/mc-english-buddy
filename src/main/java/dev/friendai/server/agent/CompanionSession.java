@@ -1,11 +1,13 @@
 package dev.friendai.server.agent;
 
 import dev.friendai.agent.plan.Planner;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.CompanionBrain;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.agent.turn.SkillTurnSession;
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.foundation.teaching.TeachingContext;
@@ -61,6 +63,9 @@ public final class CompanionSession {
     private String logSession = "";
     private long createdGoalTurn;
     private long createdGoalId;
+    private final Map<Integer, LocalTask> localTasks = new HashMap<>();
+
+    record LocalTask(UUID requester, AccessLevel access, BrainEvent.Source source) {}
 
     public CompanionSession(UUID owner, MemoryBook memory) {
         this.owner = Objects.requireNonNull(owner);
@@ -85,6 +90,14 @@ public final class CompanionSession {
 
     long goalCreatedInTurn(long turn) {
         return turn > 0 && createdGoalTurn == turn ? createdGoalId : 0L;
+    }
+
+    void trackLocalTask(int id, Caller requester, BrainEvent.Source source) {
+        localTasks.put(id, new LocalTask(requester.uuid(), requester.access(), source));
+    }
+
+    LocalTask settleLocalTask(int id) {
+        return localTasks.remove(id);
     }
 
     /** The id this session's durable records carry; empty until the brain attaches. */
@@ -279,6 +292,7 @@ public final class CompanionSession {
         this.brain = Objects.requireNonNull(brain);
         createdGoalTurn = 0;
         createdGoalId = 0;
+        localTasks.clear();
         stopWatchingFacts();
         factsWatch = memory.onFactsChanged(() -> retrievalCache.discardStale(memory));
     }
@@ -297,6 +311,7 @@ public final class CompanionSession {
         companion = null;
         createdGoalTurn = 0;
         createdGoalId = 0;
+        localTasks.clear();
         if (detached != null) detached.cancel();
     }
 }

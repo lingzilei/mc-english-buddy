@@ -26,8 +26,11 @@ public interface Task {
      */
     default void onTerminal(TaskContext c) {}
 
-    /** A missing carried item the queue may obtain before the first tick, with the plan's repair consent. */
-    default Optional<PlanRepair.Item> missingQueuedStock(TaskContext c) {
+    /** A prerequisite for full stock and whether a failed acquisition may release the original step. */
+    record QueuedStock(PlanRepair.Item item, boolean allowPartial) {}
+
+    /** Prepares carried stock before an opted-in queued task starts, then reports what still needs acquisition. */
+    default Optional<QueuedStock> prepareQueuedStock(TaskContext c) {
         return Optional.empty();
     }
 

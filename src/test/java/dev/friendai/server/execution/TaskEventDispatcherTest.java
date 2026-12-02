@@ -59,6 +59,43 @@ class TaskEventDispatcherTest {
     }
 
     @Test
+    void noticeCategorySurvivesAttachmentAndTransitionWithoutReordering() {
+        dispatcher.routineNotice("25% built");
+        dispatcher.notice("low on food");
+        dispatcher.sink(sink());
+        assertEquals(List.of("progress:25% built", "notice:low on food"), delivered);
+
+        dispatcher.inTransition(() -> {
+            dispatcher.notice("resource needed");
+            dispatcher.routineNotice("50% built");
+            assertEquals(2, delivered.size());
+        });
+
+        assertEquals(
+                List.of("progress:25% built", "notice:low on food", "notice:resource needed", "progress:50% built"),
+                delivered);
+    }
+
+    @Test
+    void routineNoticeReachesLegacyListenersOnce() {
+        TaskEventSink legacy = new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summary) {}
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {}
+
+            @Override
+            public void onNotice(String text) {
+                delivered.add(text);
+            }
+        };
+        dispatcher.sink(legacy);
+        dispatcher.routineNotice("75% built");
+        assertEquals(List.of("75% built"), delivered);
+    }
+
+    @Test
     void measuredFinishFallsBackToTheLegacySinkCallback() {
         List<String> finished = new ArrayList<>();
         TaskEventSink legacy = new TaskEventSink() {
@@ -92,6 +129,11 @@ class TaskEventDispatcherTest {
             @Override
             public void onNotice(String text) {
                 delivered.add("notice:" + text);
+            }
+
+            @Override
+            public void onRoutineNotice(String text) {
+                delivered.add("progress:" + text);
             }
 
             @Override

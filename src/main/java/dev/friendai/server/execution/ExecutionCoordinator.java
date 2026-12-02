@@ -8,6 +8,7 @@ import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.ExecutionTiming;
 import dev.friendai.execution.log.TaskLogEvent;
 import dev.friendai.execution.log.TaskLogEvents;
+import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.GuardFacts;
 import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.IdleRepairPolicy;
@@ -116,7 +117,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     private dev.friendai.task.structure.StructureBuilder structureBuilder =
             new dev.friendai.features.construction.minecraft.build.ConstructionStructureBuilder();
-    private final java.util.Set<String> repairRequests = new java.util.HashSet<>();
+
+    private record RepairRequest(long jobId, String item, boolean stock) {}
+
+    private final java.util.Set<RepairRequest> repairRequests = new java.util.HashSet<>();
     /**
      * Each live automatic remedy and whether its hold was mirrored from the blocked step. The remedy-to-step link
      * itself is derived from the queue through {@link dev.friendai.execution.queue.AutomaticRepairs}, so a restored
@@ -524,8 +528,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return temporary == null ? "" : temporary.name().toLowerCase(java.util.Locale.ROOT);
     }
 
+    @Override
     public void notice(String text) {
         events.notice(text);
+    }
+
+    @Override
+    public void routineNotice(String text) {
+        events.routineNotice(text);
     }
 
     public void debug(String text) {
@@ -1988,23 +1998,33 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         var repair = selected.get();
         if (!(repair.prerequisite() instanceof PlanRepair.Item item)) return false;
         Job blocked = repair.blocked();
-        return insertRepair(blocked, item, admitted.get(blocked.id()).orElseThrow());
+        return insertRepair(blocked, item, admitted.get(blocked.id()).orElseThrow(), false, FailurePolicy.ASK);
     }
 
     private boolean repairMissingQueuedStock(Job job, Task task, TaskContext context) {
+        var queue = queueDriver.queue();
         if (repairFactory == null
                 || job.planId() == 0
                 || !job.after().isEmpty()
-                || !queueDriver.queue().plan(job.planId()).orElseThrow().autoRepair()) return false;
-        var missing = task.missingQueuedStock(context).orElse(null);
-        if (missing == null || missing.count() > ObtainTools.MAX_ITEM_COUNT) return false;
+                || queue.plan(job.planId()).filter(PlanRecord::autoRepair).isEmpty()) return false;
+        var stock = task.prepareQueuedStock(context).orElse(null);
+        if (stock == null) return false;
+        var missing = stock.item();
+        if (missing.count() > ObtainTools.MAX_ITEM_COUNT
+                || IdleRepairPolicy.alreadyRepairing(queue.jobs(), missing.item())) {
+            return false;
+        }
         RepairPlan admitted = admit(job, argsFor(missing));
-        return admitted != null && insertRepair(job, missing, admitted);
+        return admitted != null
+                && insertRepair(
+                        job, missing, admitted, true, stock.allowPartial() ? FailurePolicy.SKIP : FailurePolicy.ASK);
     }
 
-    private boolean insertRepair(Job blocked, PlanRepair.Item item, RepairPlan plan) {
+    private boolean insertRepair(
+            Job blocked, PlanRepair.Item item, RepairPlan plan, boolean stock, FailurePolicy onFailure) {
         var queue = queueDriver.queue();
-        String key = blocked.id() + ":" + item.item();
+        // The delivery job gets one attempt even if its item arguments are edited before it starts again.
+        var key = new RepairRequest(blocked.id(), stock ? "" : item.item(), stock);
         if (repairRequests.size() >= MAX_TRACKED_REPAIRS) pruneRepairRequests(facts());
         if (!repairRequests.add(key)) return false;
         var step = new dev.friendai.execution.queue.QueuedStep(
@@ -2013,7 +2033,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 blocked.priority(),
                 java.util.List.of(),
                 dev.friendai.execution.queue.GuardAction.WAIT,
-                dev.friendai.execution.queue.FailurePolicy.ASK,
+                onFailure,
                 1,
                 java.util.List.of(),
                 blocked.principal(),
@@ -2071,18 +2091,28 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return plan;
     }
 
+    /** Copies the live delivery attempts into the death carry, which is kept only for this server session. */
+    public java.util.Set<Long> deliveryRepairAttempts() {
+        var queue = queueDriver.queue();
+        return repairRequests.stream()
+                .filter(RepairRequest::stock)
+                .map(RepairRequest::jobId)
+                .filter(id ->
+                        queue.job(id).filter(job -> !JobQueue.terminal(job)).isPresent())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /** Restores the in-memory attempts before the carried queue is installed on the replacement body. */
+    public void restoreDeliveryRepairAttempts(java.util.Set<Long> attempts) {
+        attempts.forEach(id -> repairRequests.add(new RepairRequest(id, "", true)));
+    }
+
     /** The once-per-blocked-fact memory is bounded; a stale entry is dropped when its step moved on. */
     private void pruneRepairRequests(GuardFacts facts) {
         repairRequests.removeIf(key -> {
-            int colon = key.indexOf(':');
-            if (colon <= 0) return true;
-            Job blocked = queueDriver
-                    .queue()
-                    .job(Long.parseLong(key.substring(0, colon)))
-                    .orElse(null);
-            return blocked == null
-                    || blocked.state() != JobState.PENDING
-                    || !stillNeeds(blocked, key.substring(colon + 1), facts);
+            Job blocked = queueDriver.queue().job(key.jobId()).orElse(null);
+            if (blocked == null || JobQueue.terminal(blocked)) return true;
+            return !key.stock() && (blocked.state() != JobState.PENDING || !stillNeeds(blocked, key.item(), facts));
         });
     }
 
@@ -2161,8 +2191,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /** Drops the once-per-fact markers of a step whose remedy was cancelled, so a later repair may be tried again. */
     private void forgetRepairRequests(long blocked) {
-        String prefix = blocked + ":";
-        repairRequests.removeIf(key -> key.startsWith(prefix));
+        repairRequests.removeIf(key -> key.jobId() == blocked && !key.stock());
     }
 
     /** Whether this job still has the guard a remedy for {@code item} would satisfy. */

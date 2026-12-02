@@ -8,6 +8,7 @@ import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.plan.PlanProposal;
+import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -23,6 +24,7 @@ import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -143,10 +145,12 @@ public class PlannerTests {
         ServerRuntime state = GameTestSupport.runtime(server);
         CompanionSessions brains = state.sessions();
         AtomicInteger asked = new AtomicInteger();
+        AtomicReference<PlannerInput> captured = new AtomicReference<>();
         // "build a house" is the measurable part of this order: the proposal carries the build step, so it is
         // admitted and queued, while the planner's plan stays off the goal record.
         brains.setPlannerOverride(player.getUUID(), input -> {
             asked.incrementAndGet();
+            captured.set(input);
             return CompletableFuture.completedFuture(buildProposal());
         });
         brains.setGatewayOverride(
@@ -162,6 +166,11 @@ public class PlannerTests {
                         player.getUUID(), "Steve", "build a house and bring iron", BrainEvent.Source.CHAT));
         h.succeedWhen(() -> {
             h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
+            PlannerInput input = captured.get();
+            h.assertFalse(input.queueState().isPresent(), "a fresh order doesn't repeat the queue's detailed listing");
+            h.assertTrue(
+                    input.world().contains("Task queue:") || input.world().contains("Current task:"),
+                    "a fresh order still has the existing task summary in its world context");
             var goal = state.goals().board(player.getUUID()).primary();
             h.assertTrue(goal.isPresent(), "the goal was set");
             // This proposal serves the owner order, which had no persisted goal when the planner started.

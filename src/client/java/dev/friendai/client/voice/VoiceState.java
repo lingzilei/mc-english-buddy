@@ -13,13 +13,15 @@ public final class VoiceState {
         TRANSCRIBING,
         /** A recognized line reached the connection; the companion's answer follows on its own. */
         SENT,
+        LIVE_CONNECTING,
+        LIVE,
         ERROR
     }
 
     /** Longest recognition partial the HUD keeps; the recognizer caps before publishing, this is the display bound. */
     public static final int MAX_PARTIAL_CHARS = 240;
 
-    /** @param partial replaceable local recognition text during recording; never a translation key or a turn */
+    /** @param partial current local recognition or Live caption; never a translation key or a turn */
     public record Snapshot(Kind kind, UserMessage message, long sinceMillis, String partial) {}
 
     private static volatile Snapshot current = new Snapshot(Kind.IDLE, null, System.currentTimeMillis(), null);
@@ -44,6 +46,15 @@ public final class VoiceState {
             return;
         }
         current = new Snapshot(Kind.RECORDING, null, shown.sinceMillis(), capped);
+    }
+
+    static void setLiveCaption(String caption) {
+        Snapshot shown = current;
+        if (shown.kind() != Kind.LIVE) {
+            return;
+        }
+        String capped = TranscriptText.cap(caption, MAX_PARTIAL_CHARS);
+        current = new Snapshot(Kind.LIVE, null, shown.sinceMillis(), capped.isBlank() ? null : capped);
     }
 
     public static Snapshot current() {

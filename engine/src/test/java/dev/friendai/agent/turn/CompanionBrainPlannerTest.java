@@ -272,6 +272,25 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
+    void onlyAnExplicitOrderConsultsThePlannerWhenDialogueIsConfigured() {
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        dialogue.enqueue(text("Are you thinking about a house with iron doors?"));
+        gateway.enqueue(text("The work is queued."));
+
+        brain.post(said("Maybe we could build a house and bring iron."));
+        assertEquals(1, dialogue.requests.size());
+        assertTrue(port.proposed.isEmpty());
+        assertTrue(gateway.requests.isEmpty());
+
+        brain.post(said("Please " + BUILD_AND_BRING));
+        assertEquals(1, port.proposed.size());
+        assertEquals(1, port.appliedFor.size());
+        assertEquals(1, gateway.requests.size());
+        assertEquals(1, dialogue.requests.size(), "the executor acknowledges its own plan");
+    }
+
+    @Test
     void aPreTurnPlanIsShownOnceWithTheDoNotDuplicateRule() {
         gateway.enqueue(text("Running it."));
 

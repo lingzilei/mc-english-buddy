@@ -97,8 +97,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 
 /** Owns one {@link CompanionBrain} per player and the LLM client they share. All methods run on the server thread. */
 public final class CompanionSessions implements AutoCloseable, QueueToolAccess, GoalToolAccess, SkillToolAccess {
@@ -563,8 +565,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return result;
     }
 
-    /** Runs a local order with the caller's real access; a guest must not inherit the owner's level. */
+    /** Runs a direct tool call using its caller's actual access. */
     public ToolResult runTool(UUID owner, ToolCall call, Caller caller) {
+        return runTool(owner, call, caller, null);
+    }
+
+    /** Runs a native order and tracks the task for the requester's follow-up. */
+    public ToolResult runTool(UUID owner, ToolCall call, Caller caller, BrainEvent.Source source) {
         Optional<CompanionEntity> companion = CompanionManager.get(server).find(owner);
         if (companion.isEmpty()) {
             return ToolResult.error("No companion");
@@ -572,10 +579,60 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         entryFor(owner);
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local " + call.name() + " " + call.rawArguments());
-        ToolResult result = tools.bind(companion.get()).execute(call, caller);
+        var coordinator = companion.get().executionCoordinator();
+        int previousTaskId = coordinator.currentId();
+        var bound = tools.bind(companion.get());
+        ToolResult result = (source == null ? bound : endsFreeTime(owner, bound)).execute(call, caller);
+        if (source != null && !result.error()) {
+            if (coordinator.currentId() != previousTaskId && call.name().equals(coordinator.currentToolName())) {
+                session(owner).trackLocalTask(coordinator.currentId(), caller, source);
+            }
+            if (caller.access() == AccessLevel.OWNER && call.name().equals("stop")) {
+                cancel(owner);
+            }
+        }
         log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
         return result;
     }
+
+    /** A native order is part of the next conversation even though it never opened a provider turn. */
+    public void recordLocalExchange(UUID owner, BrainEvent.PlayerSaid order, AccessLevel level, String reply) {
+        session(owner).resetNudgeStreak();
+        if (owner.equals(order.playerUuid())) {
+            freeTime.ownerActivity(owner, FreeTimeDriver.now());
+        }
+        entryFor(owner).ifPresent(session -> session.brain().recordLocalExchange(order, level, reply));
+    }
+
+    private void reportLocalOutcome(
+            CompanionSession session,
+            CompanionSpeaker speaker,
+            CompanionSession.LocalTask local,
+            String tool,
+            TaskDisposition disposition,
+            String summary) {
+        if (disposition == TaskDisposition.SUCCESS
+                || currentCaller(session.owner(), local.requester()).access() != local.access()) {
+            return;
+        }
+        String detail =
+                gateways.redactor().apply(summary == null ? "" : summary).strip();
+        if (detail.length() > 160) detail = detail.substring(0, 160);
+        session.brain()
+                .recordLocalOutcome(
+                        new BrainEvent.LocalOutcome(local.requester(), local.access(), tool, disposition, detail));
+        // A Stop or a replacement already acknowledges the change itself. Only an actual failure needs new speech.
+        if (disposition.failure()) {
+            ServerPlayer requester = server.getPlayerList().getPlayer(local.requester());
+            if (requester != null) {
+                requester.sendSystemMessage(Component.translatable("friendai.local_order.failed", detail));
+                if (local.source() == BrainEvent.Source.VOICE) {
+                    speaker.speakLocalOrder(requester, "I couldn't finish that move.");
+                }
+            }
+        }
+    }
+
     /** Posts a chat-style message to the owner's brain. False if they have no companion. */
     public boolean sendMessage(UUID owner, String playerName, String text) {
         if (entryFor(owner).isEmpty()) {
@@ -1279,6 +1336,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .map(PlayerRecord::lastName)
                                 .orElse(""))));
         brain.setPlannerPort(plannersFacade.portFor(owner, companion, session));
+        brain.setDialogueGateway(() -> gateways.dialogue(session));
         brain.setAgentSettings(() -> new dev.friendai.agent.turn.AgentSettings(
                 config.agent.toolRouting,
                 dev.friendai.agent.turn.AgentSettings.Autonomy.parse(config.agent.autonomy),
@@ -1408,19 +1466,18 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .mapToLong(dev.friendai.agent.goal.Goal::id)
                                 .findFirst()
                                 .orElse(0);
+                String extra = agent.extra(disposition, execution, planId, toolName, summary, workResult);
+                var local = session.settleLocalTask(id);
+                if (local != null) {
+                    reportLocalOutcome(session, speaker, local, toolName, disposition, summary);
+                    return;
+                }
                 postFromSession(
                         session,
                         companion,
                         owner,
                         new BrainEvent.TaskFinished(
-                                id,
-                                planId,
-                                goalId,
-                                toolName,
-                                disposition,
-                                summary,
-                                agent.extra(disposition, execution, planId, toolName, summary, workResult),
-                                workResult));
+                                id, planId, goalId, toolName, disposition, summary, extra, workResult));
             }
 
             @Override
@@ -1434,6 +1491,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 // The structured lifecycle producer owns task.cancel; this callback keeps history and speech only.
                 agent.cancelled(execution);
                 debug.historyOf(owner).add(new TaskRecord(id, toolName, TaskDisposition.CANCELLED, reason));
+                var local = session.settleLocalTask(id);
+                if (local != null) {
+                    reportLocalOutcome(session, speaker, local, toolName, TaskDisposition.CANCELLED, reason);
+                    return;
+                }
                 postFromSession(session, companion, owner, new BrainEvent.TaskCancelled(id, toolName, reason));
             }
 
@@ -1560,8 +1622,12 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
             @Override
             public void onNotice(String text) {
-                if (!isCurrent(session, companion)) return;
                 postFromSession(session, companion, owner, new BrainEvent.WorldNotice(text));
+            }
+
+            @Override
+            public void onRoutineNotice(String text) {
+                if (isCurrent(session, companion)) post(owner, new BrainEvent.RoutineNotice(text));
             }
 
             @Override

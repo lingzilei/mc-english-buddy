@@ -1,5 +1,6 @@
 package dev.friendai.agent.plan;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,6 +53,22 @@ class PlannerPromptTest {
                 "Tools:\n- jump {}")) {
             assertTrue(user.contains(part), "missing: " + part + "\n" + user);
         }
+    }
+
+    @Test
+    void unchangedToolScopeFormsAnExactPrefixWhenWorldStateChanges() {
+        var tools = "- jump(force: integer): Jump in place.";
+        var before = PlannerInput.promptOnly(goal(), "Position: 1 2 3", tools, "", Optional.empty(), List.of(), "");
+        var after = PlannerInput.promptOnly(goal(), "Position: 1 2 4", tools, "", Optional.empty(), List.of(), "");
+
+        String firstRequest = PlannerPrompt.user(before, text -> text);
+        String secondRequest = PlannerPrompt.user(after, text -> text);
+        int firstGoal = firstRequest.indexOf("Goal: ");
+        int secondGoal = secondRequest.indexOf("Goal: ");
+        assertEquals("Tools:\n" + tools + "\n\n", firstRequest.substring(0, firstGoal));
+        assertEquals(firstRequest.substring(0, firstGoal), secondRequest.substring(0, secondGoal));
+        assertTrue(firstRequest.contains("Position: 1 2 3"));
+        assertTrue(secondRequest.contains("Position: 1 2 4"));
     }
 
     @Test
