@@ -7,6 +7,7 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
@@ -19,6 +20,7 @@ import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -109,7 +111,8 @@ public class PlannerTests {
         ServerRuntime state = GameTestSupport.runtime(server);
         CompanionSessions brains = state.sessions();
         AtomicInteger asked = new AtomicInteger();
-        brains.setPlannerOverride(player.getUUID(), jumpPlanner(asked));
+        AtomicReference<PlannerInput> captured = new AtomicReference<>();
+        brains.setPlannerOverride(player.getUUID(), jumpPlanner(asked, captured::set));
         brains.setGatewayOverride(
                 player.getUUID(),
                 new CompanionControlTests.Script()
@@ -122,6 +125,11 @@ public class PlannerTests {
                         player.getUUID(), "Steve", "build a house and bring iron", BrainEvent.Source.CHAT));
         h.succeedWhen(() -> {
             h.assertTrue(asked.get() == 1, "the planner is asked once, asked=" + asked.get());
+            PlannerInput input = captured.get();
+            h.assertFalse(input.queueState().isPresent(), "a fresh order doesn't repeat the queue's detailed listing");
+            h.assertTrue(
+                    input.world().contains("Task queue:") || input.world().contains("Current task:"),
+                    "a fresh order still has the existing task summary in its world context");
             var goal = state.goals().board(player.getUUID()).primary();
             h.assertTrue(goal.isPresent(), "the goal was set");
             CompanionEntity c =

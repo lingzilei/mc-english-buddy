@@ -53,7 +53,12 @@ public final class PlannerPrompt {
 
     /** @param redact removes configured secrets from the text before it leaves the server */
     public static String user(PlannerInput in, UnaryOperator<String> redact) {
-        StringBuilder out = new StringBuilder("Goal: ").append(in.goal().text()).append('\n');
+        // Keep the reusable tool catalog ahead of the goal and the live world snapshot for prefix caching.
+        StringBuilder out = new StringBuilder("Tools:\n")
+                .append(in.toolDigest().stripTrailing())
+                .append("\n\nGoal: ")
+                .append(in.goal().text())
+                .append('\n');
         if (!in.pendingNodePath().isBlank()) {
             out.append("Pending action: ").append(in.pendingNodePath()).append('\n');
         }
@@ -82,7 +87,6 @@ public final class PlannerPrompt {
         if (!in.failure().isBlank()) {
             out.append("What just failed:\n").append(in.failure()).append('\n');
         }
-        out.append("Tools:\n").append(in.toolDigest());
         return redact.apply(out.toString());
     }
 }

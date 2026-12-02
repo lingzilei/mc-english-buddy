@@ -180,9 +180,6 @@ public final class PlannerInputFactory {
                 described.add(new PlannerToolDigest.Tool(name, definition.description(), definition.schema()));
             }
         });
-        CompanionGuardFacts facts = new CompanionGuardFacts(companion);
-        facts.refresh();
-        String queue = QueueText.show(queue(), facts, null, 20, false);
         List<Place> known =
                 settings.places.enabled && caller.access().allows(AccessLevel.TRUSTED) ? places.get() : List.of();
         // allTools is the parser's "known" list and stays the full usable set, while schemas is what this occasion may
@@ -192,7 +189,7 @@ public final class PlannerInputFactory {
                 new CompanionPerception(companion, perception).describe(caller),
                 PlannerToolDigest.build(described),
                 PlaceText.planner(known, settings.places.plannerLimit),
-                Optional.of(queue),
+                detailedQueue(shift, targetPlanId),
                 objective.lessons(),
                 failure,
                 schemas,
@@ -204,6 +201,15 @@ public final class PlannerInputFactory {
                 targetPlanId == 0 ? "" : PlanFingerprint.of(queue(), targetPlanId),
                 pendingNodePath,
                 normalizers);
+    }
+
+    private Optional<String> detailedQueue(boolean shift, long targetPlanId) {
+        // Ordinary plans already see a queue summary in world perception; repairs need the target tree and arguments.
+        if (!shift && targetPlanId == 0) return Optional.empty();
+        CompanionGuardFacts facts = new CompanionGuardFacts(companion);
+        facts.refresh();
+        Long target = targetPlanId == 0 ? null : targetPlanId;
+        return Optional.of(QueueText.show(queue(), facts, target, 20, false));
     }
 
     private JobQueue queue() {

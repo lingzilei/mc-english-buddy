@@ -2,6 +2,7 @@ package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
@@ -15,15 +16,44 @@ import net.minecraft.server.level.ServerPlayer;
 public final class LocalOrderExecutor {
     private LocalOrderExecutor() {}
 
-    public static boolean tryRun(ServerRuntime runtime, ServerPlayer sender, UUID owner, String text) {
-        Optional<ToolCall> parsed = LocalOrders.parse(text);
-        if (parsed.isEmpty() || runtime.companions().find(owner).isEmpty()) {
+    public static boolean tryRun(ServerRuntime runtime, ServerPlayer sender, UUID owner, BrainEvent.PlayerSaid line) {
+        Optional<ToolCall> parsed = LocalOrders.parse(line.text());
+        if (parsed.isEmpty()) {
             return false;
         }
-        Caller caller = new Caller(sender.getUUID(), sender.getName().getString(), access(runtime, owner, sender));
-        ToolResult result = runtime.sessions().runTool(owner, parsed.get(), caller);
-        sender.sendSystemMessage(message(parsed.get().name(), result, caller));
+        var companion = runtime.companions().find(owner).orElse(null);
+        if (companion == null) {
+            return false;
+        }
+        Caller caller = new Caller(line.playerUuid(), line.playerName(), access(runtime, owner, sender));
+        String tool = parsed.get().name();
+        ToolResult result = runtime.sessions().runTool(owner, parsed.get(), caller, line.source());
+        sender.sendSystemMessage(message(tool, result, caller));
+        String reply = acknowledgement(tool, caller.access(), result.error());
+        if (!reply.isEmpty()) {
+            runtime.sessions().recordLocalExchange(owner, line, caller.access(), reply);
+            if (line.source() == BrainEvent.Source.VOICE) {
+                CompanionSpeaker.speakLocalOrder(
+                        runtime,
+                        sender,
+                        companion.getName().getString(),
+                        reply,
+                        companion.getUUID(),
+                        runtime.config().chat.hearingRadius);
+            }
+        }
         return true;
+    }
+
+    private static String acknowledgement(String tool, AccessLevel access, boolean failed) {
+        String line = switch (tool) {
+            case "follow_player" -> access == AccessLevel.OWNER ? "Following you." : "Following my owner.";
+            case "stay" -> "Staying here.";
+            case "go_to" -> access == AccessLevel.OWNER ? "Coming to you." : "Coming to my owner.";
+            case "stop" -> "Stopped.";
+            default -> "";
+        };
+        return failed && !line.isEmpty() ? "I couldn't do that." : line;
     }
 
     private static Component message(String tool, ToolResult result, Caller caller) {
@@ -32,6 +62,9 @@ public final class LocalOrderExecutor {
         }
         if (result.error()) {
             return Component.translatable("friendai.local_order.failed", result.content());
+        }
+        if (caller.access() != AccessLevel.OWNER && (tool.equals("follow_player") || tool.equals("go_to"))) {
+            return Component.translatable("friendai.local_order.result", result.content());
         }
         return switch (tool) {
             case "follow_player" -> Component.translatable("friendai.local_order.follow");

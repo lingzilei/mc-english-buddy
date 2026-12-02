@@ -240,6 +240,9 @@
   "friendai.voice.error.unknown_model": "The selected speech model is not available in this build. Choose another in Settings → Voice.",
   "friendai.voice.error.overflow": "The microphone sent audio faster than it could be recognised. Try again.",
   "friendai.voice.hud.recording": "Recording…",
+  "friendai.voice.hud.live_connecting": "Live voice is connecting or closing…",
+  "friendai.voice.hud.live": "Live microphone on · Double-tap Share to close",
+  "friendai.voice.hud.live_unavailable": "Live voice unavailable · Enable the microphone on the trial page first",
   "friendai.voice.hud.transcribing": "Transcribing…",
   "friendai.voice.hud.listening": "Listening for the wake word…",
 

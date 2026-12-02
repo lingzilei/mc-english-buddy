@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
+import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
@@ -187,5 +188,47 @@ class CompanionBrainHistoryTest {
         List<Message> history = gateway.requests.get(1).messages();
         assertEquals(1, history.size(), "the deferred clear applied at the turn's end: " + history);
         assertTrue(history.getFirst().text().contains("what now?"));
+    }
+
+    @Test
+    void aLocalOrderNeverCallsTheProviderAndStaysAfterAnInFlightExchange() {
+        var pending = gateway.enqueuePending();
+        brain.post(said(OWNER, "Steve", "Did you spot the iron?"));
+
+        brain.recordLocalExchange(
+                new BrainEvent.PlayerSaid(OWNER, "Steve", "Wait here.", BrainEvent.Source.VOICE),
+                AccessLevel.OWNER,
+                "Staying here.");
+        brain.post(said(OWNER, "Steve", "Why are you waiting?"));
+
+        assertEquals(1, gateway.requests.size());
+        gateway.enqueue(text("I am waiting while you check the cave."));
+        pending.complete(text("I saw iron near the entrance."));
+
+        assertEquals(2, gateway.requests.size());
+        List<Message> history = gateway.requests.getLast().messages();
+        assertEquals(
+                List.of(
+                        "[Steve (owner)]: Did you spot the iron?",
+                        "I saw iron near the entrance.",
+                        "[Steve (owner), by voice]: Wait here.",
+                        "Staying here.",
+                        "[Steve (owner)]: Why are you waiting?"),
+                history.stream().map(Message::text).toList());
+        assertTrue(history.stream().allMatch(message -> message.toolCalls().isEmpty()));
+    }
+
+    @Test
+    void aLocalOrderIsNeverRetoldToADifferentPlayer() {
+        brain.recordLocalExchange(
+                new BrainEvent.PlayerSaid(OWNER, "Steve", "Wait here.", BrainEvent.Source.VOICE),
+                AccessLevel.OWNER,
+                "Staying here.");
+        assertTrue(gateway.requests.isEmpty());
+        gateway.enqueue(text("Hello!"));
+        brain.post(said(GUEST, "Alex", "Hello"));
+
+        assertEquals(1, gateway.requests.getFirst().messages().size());
+        assertTrue(gateway.requests.getFirst().messages().getFirst().text().endsWith(": Hello"));
     }
 }

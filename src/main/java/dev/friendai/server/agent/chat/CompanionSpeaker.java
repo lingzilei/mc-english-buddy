@@ -9,6 +9,7 @@ import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechStreamView;
 import dev.friendai.protocol.speech.CompanionSpeechView;
 import dev.friendai.server.companion.CompanionNames;
+import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -72,17 +73,41 @@ public final class CompanionSpeaker implements Speaker {
         if (text.isBlank()) {
             return;
         }
-        CompanionSpeechView view = new CompanionSpeechView(
-                clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
-                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
-                addressee,
-                companionId.get(),
-                audibleRange.getAsInt());
+        byte[] encoded = speechReply(name.get(), text, addressee, companionId.get(), audibleRange.getAsInt());
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerRuntimeRegistry.getOrCreate(server)
                     .protocolConnections()
-                    .sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
+                    .sendView(player, ProtocolFamily.SPEECH, encoded);
         }
+    }
+
+    /** The same typed audio reply, limited to the caller of a local order. */
+    public void speakLocalOrder(ServerPlayer player, String text) {
+        speakLocalOrder(
+                ServerRuntimeRegistry.getOrCreate(server),
+                player,
+                name.get(),
+                text,
+                companionId.get(),
+                audibleRange.getAsInt());
+    }
+
+    static void speakLocalOrder(
+            ServerRuntime runtime, ServerPlayer player, String name, String text, UUID companionId, int audibleRange) {
+        runtime.protocolConnections()
+                .sendView(
+                        player,
+                        ProtocolFamily.SPEECH,
+                        speechReply(name, text, player.getUUID(), companionId, audibleRange));
+    }
+
+    private static byte[] speechReply(String name, String text, UUID addressee, UUID companionId, int audibleRange) {
+        return CompanionSpeechProtocolViewCodec.encode(new CompanionSpeechView(
+                clampUtf8(name, CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
+                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
+                addressee,
+                companionId,
+                audibleRange));
     }
 
     @Override

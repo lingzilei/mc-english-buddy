@@ -301,8 +301,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return holds.held();
     }
 
+    @Override
     public void notice(String text) {
         events.notice(text);
+    }
+
+    @Override
+    public void routineNotice(String text) {
+        events.routineNotice(text);
     }
 
     public void debug(String text) {

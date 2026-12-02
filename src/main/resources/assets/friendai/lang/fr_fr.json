@@ -240,6 +240,9 @@
   "friendai.voice.error.unknown_model": "Le modèle vocal sélectionné n'est pas disponible dans cette version. Choisissez-en un autre dans Réglages → Voix.",
   "friendai.voice.error.overflow": "Le micro a envoyé l'audio plus vite qu'il ne pouvait être reconnu. Réessayez.",
   "friendai.voice.hud.recording": "Enregistrement…",
+  "friendai.voice.hud.live_connecting": "Connexion ou fermeture de la voix en direct…",
+  "friendai.voice.hud.live": "Micro en direct · Appuyer deux fois sur Partager",
+  "friendai.voice.hud.live_unavailable": "Voix en direct indisponible · Autoriser d’abord la page de test",
   "friendai.voice.hud.transcribing": "Transcription…",
   "friendai.voice.hud.listening": "Écoute du mot d'activation…",
 

@@ -42,7 +42,7 @@ public final class CompanionRouting {
                 .orElse(false);
     }
 
-    /** Remembers that the sender spoke and posts the line to the owner's brain. */
+    /** Notes the speaker and dispatches one local order or one brain event. */
     public static void deliver(
             ServerRuntime runtime, ServerPlayer sender, UUID owner, String text, BrainEvent.Source source) {
         String name = sender.getName().getString();
@@ -52,6 +52,9 @@ public final class CompanionRouting {
             // The owner's own words may move the face; a guest line never does.
             runtime.companions().find(owner).ifPresent(companion -> companion.moodCue(text));
         }
-        runtime.sessions().post(owner, new BrainEvent.PlayerSaid(sender.getUUID(), name, text, source));
+        var line = new BrainEvent.PlayerSaid(sender.getUUID(), name, text, source);
+        if (!LocalOrderExecutor.tryRun(runtime, sender, owner, line)) {
+            runtime.sessions().post(owner, line);
+        }
     }
 }

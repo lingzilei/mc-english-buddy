@@ -90,6 +90,11 @@ public final class IntentVocabulary {
         return adviceQuestionMarkers.stream().anyMatch(lowerText::contains);
     }
 
+    /** Match a whole imperative word without the stems used for broader tool discovery. */
+    boolean hasActionWord(String word) {
+        return actionVerbs.containsKey(word);
+    }
+
     /** The groups of every action verb in the tokens, keyed by verb stem, in first-seen order. */
     public Map<String, Set<ToolGroup>> verbsIn(List<String> tokens) {
         return match(actionVerbs, tokens);

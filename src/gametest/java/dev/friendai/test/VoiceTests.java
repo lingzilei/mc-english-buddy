@@ -2,19 +2,33 @@ package dev.friendai.test;
 
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.protocol.DecodeResult;
+import dev.friendai.protocol.ProtocolAccept;
+import dev.friendai.protocol.ProtocolBootstrapCodec;
+import dev.friendai.protocol.ProtocolCapabilities;
+import dev.friendai.protocol.ProtocolVersion;
+import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
+import dev.friendai.transport.payload.ProtocolHelloS2CPayload;
+import dev.friendai.transport.payload.ProtocolViewS2CPayload;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.impl.networking.RegistrationPayload;
+import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 public class VoiceTests {
     private static final class Recorder implements LlmGateway {
@@ -39,8 +53,8 @@ public class VoiceTests {
     public void voiceTranscriptReachesBrain(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         Recorder recorder = setUp(h, player);
-        TestMenuRequests.voice(player, "stay");
-        String expected = "[" + player.getName().getString() + " (owner), by voice]: stay";
+        TestMenuRequests.voice(player, "Why did you stop?");
+        String expected = "[" + player.getName().getString() + " (owner), by voice]: Why did you stop?";
         h.succeedWhen(() -> {
             h.assertTrue(!recorder.requests.isEmpty(), "no LLM request yet");
             List<Message> first = recorder.requests.get(0);
@@ -48,6 +62,156 @@ public class VoiceTests {
                     first.get(first.size() - 1).text().equals(expected),
                     "message was " + first.get(first.size() - 1).text());
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void exactVoiceOrderStartsTheRealTaskWithoutAModelAndRemainsInTheNextTurn(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 70, 16);
+        ServerPlayer player = GameTestSupport.onlinePlayer(h, "voice-local-stay", 2, 71, 2).player();
+        Recorder recorder = setUp(h, player);
+        var companion = CompanionManager.get(h.getLevel().getServer())
+                .find(player.getUUID())
+                .orElseThrow();
+
+        TestMenuRequests.voice(player, "Please stay here.");
+
+        h.assertValueEqual(
+                companion.executionCoordinator().current().map(task -> task.type()).orElse(""), "stay", "native stay");
+        h.assertTrue(recorder.requests.isEmpty(), "the voice order must not make a provider request");
+
+        // These are separate push-to-talk presses, not a test of the real voice rate limit.
+        GameTestSupport.runtime(h).protocolConnections().voiceLimiter().forget(player.getUUID());
+        TestMenuRequests.voice(player, "Why are you waiting here?");
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(recorder.requests.size(), 1, "only the follow-up asks a model");
+            List<Message> history = recorder.requests.getFirst();
+            h.assertTrue(
+                    history.getFirst().role() == Role.USER && history.getFirst().text().endsWith(": Please stay here."),
+                    "local order is absent from the next turn");
+            h.assertValueEqual(history.get(1).text(), "Staying here.", "the confirmed local outcome remains in history");
+            h.assertTrue(history.get(1).toolCalls().isEmpty(), "an already executed order must not be a provider tool call");
+            h.assertTrue(
+                    history.getLast().text().endsWith(": Why are you waiting here?"), "follow-up is not the current turn");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 150)
+    public void aCompletedLocalWalkDoesNotCallTheModelToNarrateIt(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 72, 16);
+        ServerPlayer player = GameTestSupport.onlinePlayer(h, "voice-local-come", 2, 73, 2).player();
+        Recorder recorder = setUp(h, player);
+        var companion = CompanionManager.get(h.getLevel().getServer())
+                .find(player.getUUID())
+                .orElseThrow();
+
+        TestMenuRequests.voice(player, "Come here, please.");
+
+        h.assertValueEqual(companion.executionCoordinator().currentToolName(), "go_to", "native go-to task");
+        // The fixture starts close to its owner, so there is no obstacle or route complexity to wait for.
+        h.succeedWhen(() -> {
+            h.assertTrue(!companion.executionCoordinator().currentToolName().equals("go_to"), "walk still active");
+            h.assertTrue(recorder.requests.isEmpty(), "the local walk's start and completion cost no provider call");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 350)
+    public void failedVoiceOrderSpeaksOnceAndTheFollowUpKnowsItFailed(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 74, 16);
+        var requester = GameTestSupport.onlinePlayer(h, "voice-local-blocked", 12, 75, 2);
+        ServerPlayer player = requester.player();
+        Recorder recorder = setUp(h, player);
+        var companion = CompanionManager.get(h.getLevel().getServer()).find(player.getUUID()).orElseThrow();
+        var trapped = h.absoluteVec(new Vec3(2.5, 75, 2.5));
+        companion.teleportTo(trapped.x, trapped.y, trapped.z);
+        for (int x = 1; x <= 3; x++) {
+            for (int z = 1; z <= 3; z++) {
+                for (int y = 75; y <= 77; y++) {
+                    if (x != 2 || z != 2 || y == 77) h.setBlock(x, y, z, Blocks.BEDROCK);
+                }
+            }
+        }
+        enableSpeech(h, player);
+
+        TestMenuRequests.voice(player, "Come here.");
+        h.assertValueEqual(drainSpeech(requester), List.of("Coming to you."), "native start speech");
+        var failureSpeech = new ArrayList<String>();
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertFalse(
+                        companion.executionCoordinator().currentToolName().equals("go_to"), "walk still active"))
+                .thenWaitUntil(() -> {
+                    failureSpeech.addAll(drainSpeech(requester));
+                    h.assertFalse(failureSpeech.isEmpty(), "the requester has not received its failure speech");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    h.assertTrue(recorder.requests.isEmpty(), "failure alone must not call the model");
+                    failureSpeech.addAll(drainSpeech(requester));
+                    h.assertValueEqual(
+                            failureSpeech, List.of("I couldn't finish that move."), "one private failure reply");
+                    sayAgain(h, player, "Why couldn't you get here?");
+                })
+                .thenWaitUntil(() -> {
+                    h.assertValueEqual(recorder.requests.size(), 1, "only the follow-up needs a model");
+                    h.assertTrue(recorder.requests.getFirst().stream()
+                            .anyMatch(message -> message.text().contains("local go_to order failed")),
+                            "the follow-up must see the failed movement rather than an apparent success");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void replacementAndStopEachAcknowledgeOnceAndKeepBothOutcomes(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 78, 16);
+        var requester = GameTestSupport.onlinePlayer(h, "voice-local-replace", 2, 79, 2);
+        ServerPlayer player = requester.player();
+        Recorder recorder = setUp(h, player);
+        enableSpeech(h, player);
+
+        TestMenuRequests.voice(player, "Stay here.");
+        sayAgain(h, player, "Come here.");
+        sayAgain(h, player, "Stop.");
+        h.assertValueEqual(
+                drainSpeech(requester), List.of("Staying here.", "Coming to you.", "Stopped."), "one reply per order");
+        h.assertTrue(recorder.requests.isEmpty(), "native cancellations must not open model turns");
+        sayAgain(h, player, "Why did you stop moving?");
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(recorder.requests.size(), 1, "only the follow-up needs a model");
+            List<String> text = recorder.requests.getFirst().stream().map(Message::text).toList();
+            h.assertTrue(text.stream().anyMatch(line -> line.contains("local stay order cancelled")), "replaced stay");
+            h.assertTrue(text.stream().anyMatch(line -> line.contains("local go_to order cancelled")), "stopped walk");
+        });
+    }
+
+    private static void sayAgain(GameTestHelper h, ServerPlayer player, String text) {
+        GameTestSupport.runtime(h).protocolConnections().voiceLimiter().forget(player.getUUID());
+        TestMenuRequests.voice(player, text);
+    }
+
+    private static void enableSpeech(GameTestHelper h, ServerPlayer player) {
+        // The embedded fixture advertises the same receive channels and answers the same hello as a modded client.
+        ServerNetworkingImpl.getAddon(player.connection).handle(new RegistrationPayload(
+                RegistrationPayload.REGISTER,
+                List.of(ProtocolHelloS2CPayload.TYPE.id(), ProtocolViewS2CPayload.TYPE.id())));
+        var connections = GameTestSupport.runtime(h).protocolConnections();
+        connections.join(player);
+        h.assertTrue(connections.accept(player, ProtocolBootstrapCodec.encodeAccept(
+                new ProtocolAccept(ProtocolVersion.CURRENT, ProtocolCapabilities.friendai()))), "speech handshake");
+    }
+
+    private static List<String> drainSpeech(GameTestSupport.OnlinePlayer player) {
+        var texts = new ArrayList<String>();
+        Object packet;
+        while ((packet = player.channel().outboundMessages().poll()) != null) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof ProtocolViewS2CPayload view
+                    && CompanionSpeechProtocolViewCodec.decode(view.data()) instanceof DecodeResult.Valid(var result)
+                    && result.value().addressee().equals(player.id())) {
+                texts.add(result.value().text());
+            }
+        }
+        return texts;
     }
 
     @GameTest(maxTicks = 100)

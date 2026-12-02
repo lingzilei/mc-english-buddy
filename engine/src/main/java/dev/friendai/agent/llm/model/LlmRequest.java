@@ -11,7 +11,20 @@ public record LlmRequest(
         Double temperature,
         int maxTokens,
         boolean jsonObject,
-        dev.friendai.agent.llm.RequestTelemetry telemetry) {
+        dev.friendai.agent.llm.RequestTelemetry telemetry,
+        String reasoningEffort) {
+    public LlmRequest(
+            String model,
+            String system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            Double temperature,
+            int maxTokens,
+            boolean jsonObject,
+            dev.friendai.agent.llm.RequestTelemetry telemetry) {
+        this(model, system, messages, tools, temperature, maxTokens, jsonObject, telemetry, null);
+    }
+
     public LlmRequest(
             String model,
             String system,

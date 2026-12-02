@@ -21,6 +21,18 @@ public final class TurnRouter {
     /** Distinct kinds of work that make a request an objective rather than a single action. */
     static final int GOAL_SCORE = 2;
 
+    private static final Pattern ENGLISH_ADDRESS = Pattern.compile("^(?:hey|hi)[, ]+");
+    private static final Pattern ENGLISH_REQUEST = Pattern.compile(
+            "^(?:(?:can|could|would|will) you(?: please)?|please)\\s+");
+    private static final Pattern TASK_CONTROL = Pattern.compile(
+            "^(?:stop|wait)(?:[,!.]|$)|^(?:stop|cancel|resume|pause) "
+                    + "(?:working|following|mining|building|gathering|crafting|moving|fighting|that|"
+                    + "what you['’]re doing|(?:the |your |this )?(?:task|plan|work))\\b"
+                    + "|^(?:don['’]t|do not) (?:follow me|move)\\b");
+    private static final Pattern DECLARATIVE = Pattern.compile(
+            "^[a-z]+(?: [a-z]+){0,2} (?:is|are|was|were|has|have|looks?|seems?|can|could|will|would)\\b");
+    private static final Set<String> PRIMARY_COMMANDS = Set.of("take", "grab", "go", "find");
+
     private final IntentVocabulary vocabulary;
     private final PlanningPolicy planningPolicy;
 
@@ -39,6 +51,23 @@ public final class TurnRouter {
         String lower = playerText.length() > MAX_TEXT ? playerText.substring(0, MAX_TEXT) : playerText;
         return vocabulary.verbsIn(tokens(lower.toLowerCase(Locale.ROOT))).values().stream()
                 .anyMatch(groups -> groups.contains(ToolGroup.TRADING));
+    }
+
+    /** The optional dialogue profile sends only clear English imperatives or direct requests to the executor. */
+    public boolean explicitlyRequestsGameAction(String playerText) {
+        if (playerText == null || playerText.isBlank()) return false;
+        String text = playerText.length() > MAX_TEXT ? playerText.substring(0, MAX_TEXT) : playerText;
+        text = ENGLISH_ADDRESS.matcher(text.strip().toLowerCase(Locale.ROOT)).replaceFirst("");
+        if (vocabulary.isAdviceQuestion(text)) return false;
+        var request = ENGLISH_REQUEST.matcher(text);
+        boolean direct = request.find();
+        if (direct) text = text.substring(request.end());
+        if (!direct && (text.endsWith("?") || DECLARATIVE.matcher(text).find())) return false;
+        if (TASK_CONTROL.matcher(text).find()) return true;
+        var firstWord = FIRST_WORD.matcher(text);
+        if (!firstWord.find()) return false;
+        String verb = firstWord.group();
+        return vocabulary.hasActionWord(verb) || PRIMARY_COMMANDS.contains(verb);
     }
 
     public RouteDecision route(RouteSignals s) {
@@ -173,6 +202,7 @@ public final class TurnRouter {
     }
 
     private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
+    private static final Pattern FIRST_WORD = Pattern.compile("^[a-z]+\\b");
 
     private static List<String> tokens(String lower) {
         List<String> tokens = new ArrayList<>();

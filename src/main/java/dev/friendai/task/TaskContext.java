@@ -193,9 +193,14 @@ public record TaskContext(
     public void debug(String text) {
         if (execution != null) execution.debug(text);
     }
-    /** Posts a task progress notice through the active execution boundary. */
+
+    /** Posts a notable task observation through the active execution boundary. */
     public void notice(String text) {
         if (execution != null) execution.notice(text);
+    }
+
+    public void routineNotice(String text) {
+        if (execution != null) execution.routineNotice(text);
     }
 
     /** Opens a nested span for composed work; a detached span when there is no runner or depth is exhausted. */

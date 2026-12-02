@@ -24,6 +24,23 @@ class TurnRouterTest {
     }
 
     @Test
+    void separateDialogueRequiresADirectGameOrder() {
+        var router = new TurnRouter(IntentVocabulary.load());
+        for (String order : new String[] {
+            "Can you bring four torches?", "Hey, please follow me.", "Build a shelter and then craft torches",
+            "Don't follow me", "Stop!", "Stop mining.", "Go back home"
+        }) {
+            assertTrue(router.explicitlyRequestsGameAction(order), order);
+        }
+        for (String conversation : new String[] {
+            "Maybe we can build a shelter.", "What if we build it here?", "Would you recommend building here?",
+            "Do you have torches?", "Mine is bigger.", "Light levels are low.", "\"Follow me\"", "Yes, I think so"
+        }) {
+            assertFalse(router.explicitlyRequestsGameAction(conversation), conversation);
+        }
+    }
+
+    @Test
     void blockedEventRoutesToRecovery() {
         RouteDecision d = route(TurnKind.EVENT, "", true, true, true, true);
         assertEquals(TurnMode.RECOVERY, d.mode());

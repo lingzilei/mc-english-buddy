@@ -66,12 +66,33 @@ public final class VoiceHud {
         if (shownText == null) {
             return;
         }
-        draw(graphics, Minecraft.getInstance().font, shownText, shownKind, fade);
+        Font font = Minecraft.getInstance().font;
+        draw(graphics, font, shownText, shownKind, fade);
+        if (state.kind() == VoiceState.Kind.LIVE && state.partial() != null) {
+            drawCaption(graphics, font, state.partial(), fade);
+        }
+    }
+
+    private static void drawCaption(GuiGraphicsExtractor graphics, Font font, String caption, float visibility) {
+        int available = Math.max(24, graphics.guiWidth() - 24);
+        var lines = font.split(Component.literal(caption), available);
+        int first = Math.max(0, lines.size() - 2);
+        int rowHeight = font.lineHeight + 4;
+        int bottom = graphics.guiHeight() - 44 - HEIGHT - 5;
+        int y = bottom - (lines.size() - first) * rowHeight;
+        for (int index = first; index < lines.size(); index++) {
+            var line = lines.get(index);
+            int width = font.width(line);
+            int x = (graphics.guiWidth() - width) / 2;
+            graphics.fill(x - 4, y, x + width + 4, y + rowHeight, withAlpha(0xDD141920, visibility));
+            graphics.text(font, line, x, y + 2, withAlpha(0xFFFFFFFF, visibility), false);
+            y += rowHeight;
+        }
     }
 
     private static boolean isActive(VoiceState.Snapshot state) {
         return switch (state.kind()) {
-            case LISTENING, RECORDING, TRANSCRIBING -> true;
+            case LISTENING, RECORDING, TRANSCRIBING, LIVE_CONNECTING, LIVE -> true;
             case ERROR -> state.message() != null && System.currentTimeMillis() - state.sinceMillis() <= ERROR_MILLIS;
             default -> false;
         };
@@ -85,6 +106,8 @@ public final class VoiceHud {
                         ? Component.translatable("friendai.voice.hud.recording")
                         : Component.literal(state.partial());
             case TRANSCRIBING -> Component.translatable("friendai.voice.hud.transcribing");
+            case LIVE_CONNECTING -> Component.translatable("friendai.voice.hud.live_connecting");
+            case LIVE -> Component.translatable("friendai.voice.hud.live");
             case ERROR -> state.message() == null ? null : Components.of(state.message());
             default -> null;
         };
@@ -92,7 +115,7 @@ public final class VoiceHud {
 
     private static void draw(
             GuiGraphicsExtractor graphics, Font font, Component text, VoiceState.Kind kind, float visibility) {
-        boolean transcribing = kind == VoiceState.Kind.TRANSCRIBING;
+        boolean transcribing = kind == VoiceState.Kind.TRANSCRIBING || kind == VoiceState.Kind.LIVE_CONNECTING;
         boolean error = kind == VoiceState.Kind.ERROR;
         boolean listening = kind == VoiceState.Kind.LISTENING;
         int maxTextWidth = Math.max(24, graphics.guiWidth() - 16 - PADDING * 2 - INDICATOR_WIDTH - INDICATOR_GAP);

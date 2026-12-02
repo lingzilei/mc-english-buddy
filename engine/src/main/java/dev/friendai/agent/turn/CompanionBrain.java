@@ -84,6 +84,9 @@ public final class CompanionBrain {
     private final Supplier<Persona> persona;
     private final Supplier<BrainSettings> settings;
     private final Supplier<LlmGateway> gateway;
+    private Supplier<LlmGateway> dialogueGateway = () -> null;
+    /** Snapshot the selected dialogue provider for this turn, including any asynchronous return. */
+    private LlmGateway turnDialogue;
     private final ToolExecutor tools;
     private final PerceptionSource perception;
     private final Speaker speaker;
@@ -131,6 +134,9 @@ public final class CompanionBrain {
     private BiFunction<Caller, String, String> tradingPromptSource = (caller, text) -> "";
 
     private final Deque<BrainEvent> queue = new ArrayDeque<>();
+    private static final long ROUTINE_NOTICE_MAX_AGE_MILLIS = java.time.Duration.ofMinutes(1).toMillis();
+    private BrainEvent.RoutineNotice recentRoutineNotice;
+    private long recentRoutineNoticeAtMillis;
     private final Map<UUID, Long> lastAcceptedGuestMessage = new HashMap<>();
     private Caller turnCaller;
     private boolean thinking;
@@ -256,6 +262,14 @@ public final class CompanionBrain {
     }
 
     public void post(BrainEvent e) {
+        if (e instanceof BrainEvent.RoutineNotice notice) {
+            if (!notice.text().isEmpty()) {
+                recentRoutineNotice = notice;
+                recentRoutineNoticeAtMillis = scheduler.nowMillis();
+                observe(o -> o.onEvent(notice));
+            }
+            return;
+        }
         // Recorded before the drops below: a blockage the authority cooldown keeps out of the queue still belongs
         // to the incident it names, and a cancellation still ends one.
         feedIncidents(e);
@@ -271,6 +285,19 @@ public final class CompanionBrain {
             return;
         }
         queue.addLast(e);
+        maybeStartTurn();
+    }
+
+    /** Records the completed text exchange without requesting a model or exposing an executable tool call. */
+    public void recordLocalExchange(BrainEvent.PlayerSaid order, AccessLevel level, String reply) {
+        feedIncidents(order);
+        queue.addLast(new BrainEvent.LocalExchange(order, level, reply));
+        maybeStartTurn();
+    }
+
+    /** A late local task result corrects the next response without triggering a paid narration turn. */
+    public void recordLocalOutcome(BrainEvent.LocalOutcome outcome) {
+        queue.addLast(outcome);
         maybeStartTurn();
     }
 
@@ -343,6 +370,7 @@ public final class CompanionBrain {
             return true;
         }
         long pending = queue.stream()
+                .filter(BrainEvent.PlayerSaid.class::isInstance)
                 .filter(queued -> principalOf(queued).equals(guest))
                 .count();
         if (pending >= MAX_PENDING_PER_GUEST) {
@@ -353,7 +381,7 @@ public final class CompanionBrain {
         return false;
     }
 
-    /** Drops the in-flight request (its response will be ignored) and all queued events. */
+    /** Drops the in-flight request and queued model events while keeping already settled local history. */
     public void cancel() {
         long cancelled = turnSeq;
         // One turn ends once: only a request that is actually running has something to cancel. Queued events
@@ -369,14 +397,18 @@ public final class CompanionBrain {
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
         activePrincipal = null;
-        queue.clear();
+        queue.removeIf(event -> !(event instanceof BrainEvent.LocalNote));
+        recentRoutineNotice = null;
         incidents.cancelled();
         recoveryTurn = false;
+        turnDialogue = null;
         streamInFlight = false;
         if (thinking) {
             thinking = false;
             speakSafely("thinking", () -> speaker.thinking(false));
         }
+        applyPendingConversationClear();
+        drainLocalNotes();
     }
 
     public boolean isThinking() {
@@ -455,6 +487,11 @@ public final class CompanionBrain {
         return skillSession;
     }
 
+    /** Configured dialogue is optional; a supplier keeps changes for future turns only. */
+    public void setDialogueGateway(Supplier<LlmGateway> dialogueGateway) {
+        this.dialogueGateway = java.util.Objects.requireNonNull(dialogueGateway);
+    }
+
     public void setPlannerPort(PlannerPort plannerPort) {
         this.plannerPort = java.util.Objects.requireNonNull(plannerPort);
     }
@@ -473,6 +510,8 @@ public final class CompanionBrain {
      * ends; a queued turn then starts empty. Facts and other memory stores are not touched.
      */
     public void clearConversationHistory() {
+        recentRoutineNotice = null;
+        queue.removeIf(BrainEvent.LocalNote.class::isInstance);
         for (PrincipalHistory history : histories.values()) {
             history.memory.clear();
         }
@@ -506,13 +545,15 @@ public final class CompanionBrain {
                 turnKind,
                 goalSource.view(turnCaller),
                 agentSettings.get().promptBudget(),
-                catalog.hints(
-                        agentSettings.get().toolRouting() ? visibleGroups : EnumSet.allOf(ToolGroup.class),
-                        decision.mode() == TurnMode.CHAT),
+                turnDialogue == null
+                        ? catalog.hints(
+                                agentSettings.get().toolRouting() ? visibleGroups : EnumSet.allOf(ToolGroup.class),
+                                decision.mode() == TurnMode.CHAT)
+                        : List.of(),
                 placeSource.describe(turnCaller),
                 placedSource.describe(turnCaller),
                 note,
-                safeTradingPrompt(),
+                turnDialogue == null ? safeTradingPrompt() : "",
                 skillSession.sections(),
                 a -> {
                     skillSession.recordAssembly(a.keptSectionIds());
@@ -580,11 +621,20 @@ public final class CompanionBrain {
 
     /** The player a turn acts for. Task events belong to the owner. */
     private UUID principalOf(BrainEvent event) {
-        return event instanceof BrainEvent.PlayerSaid said ? said.playerUuid() : access.owner();
+        return switch (event) {
+            case BrainEvent.PlayerSaid said -> said.playerUuid();
+            case BrainEvent.LocalNote local -> local.principal();
+            default -> access.owner();
+        };
     }
 
     /** Selects the conversation for this turn; the same history serves every step of the turn. */
     private void beginHistory(UUID principal, AccessLevel level) {
+        memory = historyFor(principal, level);
+        activePrincipal = principal;
+    }
+
+    private ConversationMemory historyFor(UUID principal, AccessLevel level) {
         PrincipalHistory history = histories.get(principal);
         if (history == null) {
             evictHistorySlot();
@@ -597,8 +647,7 @@ public final class CompanionBrain {
             history.memory.clear();
             history.access = level;
         }
-        memory = history.memory;
-        activePrincipal = principal;
+        return history.memory;
     }
 
     /**
@@ -656,8 +705,29 @@ public final class CompanionBrain {
         }
     }
 
+    private void drainLocalNotes() {
+        while (queue.peekFirst() instanceof BrainEvent.LocalNote local) {
+            queue.removeFirst();
+            UUID principal = local.principal();
+            if (access.accessOf(principal) == local.access()) {
+                ConversationMemory history = historyFor(principal, local.access());
+                if (local instanceof BrainEvent.LocalExchange exchange) {
+                    history.add(Message.user(exchange.order().toPromptLine(exchange.access())));
+                    history.add(Message.assistant(exchange.reply(), List.of()));
+                    if (principal.equals(access.owner())) rememberSpoken(exchange.reply());
+                } else {
+                    history.add(Message.user(local.toPromptLine()));
+                }
+            }
+        }
+    }
+
     private void maybeStartTurn() {
-        if (thinking || queue.isEmpty()) {
+        if (thinking) {
+            return;
+        }
+        drainLocalNotes();
+        if (queue.isEmpty()) {
             return;
         }
         long wait = hasFinishedTurn ? settings.get().cooldownMs() - (scheduler.nowMillis() - lastTurnEnd) : 0;
@@ -675,13 +745,16 @@ public final class CompanionBrain {
         }
         UUID principal = principalOf(queue.peekFirst());
         List<BrainEvent> batch = new ArrayList<>();
-        queue.removeIf(event -> {
+        var pending = queue.iterator();
+        while (pending.hasNext()) {
+            BrainEvent event = pending.next();
             if (principalOf(event).equals(principal)) {
+                // A settled exchange separates the questions before it from the follow-up that can refer to it.
+                if (event instanceof BrainEvent.LocalNote) break;
                 batch.add(event);
-                return true;
+                pending.remove();
             }
-            return false;
-        });
+        }
         String name = "";
         turnPlayerTexts.clear();
         for (BrainEvent event : batch) {
@@ -752,6 +825,12 @@ public final class CompanionBrain {
                 0L);
         decision = withEventToolContext(
                 router.route(turnSignals, agentSettings.get().plannerMode()), batch);
+        socialTurn = isChatterOnly(batch);
+        turnDialogue = selectDialogue();
+        if (turnDialogue != null) {
+            decision = new RouteDecision(
+                    TurnMode.CHAT, Set.of(), PlanningDecision.none("reply without game actions"), "dialogue profile");
+        }
         observe(o -> o.onRouteDecision(decision));
         // Only an explicit owner trade action may mint a spend scope. Topics, fallback routing and queued
         // work cannot turn a read-only question into authority behind the chat tool filter.
@@ -790,13 +869,19 @@ public final class CompanionBrain {
                     .ifPresent(e -> teachingContext = new dev.friendai.foundation.teaching.TeachingContext(
                             access.owner(), e.outcomeId(), generation, e.kind()));
         }
-        socialTurn = isChatterOnly(batch);
         turnSpeechAllowed = CompanionSpeechPolicy.maySpeak(batch, !turnPlayerTexts.isEmpty());
         visibleGroups.clear();
         visibleGroups.addAll(decision.groups());
         thinking = true;
         speakSafely("thinking", () -> speaker.thinking(true));
         String lines = batch.stream().map(event -> event.toPromptLine(level)).collect(Collectors.joining("\n"));
+        if (ownerInitiated && recentRoutineNotice != null) {
+            long age = scheduler.nowMillis() - recentRoutineNoticeAtMillis;
+            if (age >= 0 && age <= ROUTINE_NOTICE_MAX_AGE_MILLIS) {
+                lines = recentRoutineNotice.toPromptLine() + "\n" + lines;
+            }
+            recentRoutineNotice = null;
+        }
         if (recoveryPaused) {
             // The blocker line belongs to the same message as the failure it explains: the model reads both, and
             // this turn has no tools to act on either.
@@ -834,6 +919,33 @@ public final class CompanionBrain {
         } else {
             plan(generation, planning.subject(), "");
         }
+    }
+
+    private LlmGateway selectDialogue() {
+        if (turnPlayerTexts.isEmpty()) return socialTurn ? dialogueGateway.get() : null;
+        LlmGateway dialogue = dialogueGateway.get();
+        if (dialogue == null || decision.mode() != TurnMode.CHAT
+                && router.explicitlyRequestsGameAction(turnPlayerTexts.getLast())) {
+            return null;
+        }
+        return dialogue;
+    }
+
+    /** Share spoken history, not earlier provider tool calls or their raw payloads. World facts come from perception. */
+    private static List<Message> dialogueHistory(List<Message> messages) {
+        List<Message> spoken = new ArrayList<>();
+        for (Message message : messages) {
+            if (message.role() == Role.USER) {
+                spoken.add(message);
+            } else if (message.role() == Role.ASSISTANT && !message.text().isBlank()) {
+                spoken.add(Message.assistant(message.text(), List.of()));
+            }
+        }
+        return spoken;
+    }
+
+    private boolean wordsOnly() {
+        return turnDialogue != null || socialTurn || (recoveryTurn && incidents.paused());
     }
 
     /** A known task outcome carries its own tool context; unrecognized events keep the router's full fallback. */
@@ -1032,7 +1144,7 @@ public final class CompanionBrain {
             Set<ToolGroup> groups = agentSettings.get().toolRouting() ? visibleGroups : EnumSet.allOf(ToolGroup.class);
             // A spent incident is answered in words: the failure line already names the blocker and the decision
             // the owner has to make, and another task would only restart the chain.
-            boolean wordsOnly = socialTurn || (recoveryTurn && incidents.paused());
+            boolean wordsOnly = wordsOnly();
             List<ToolSpec> sent =
                     wordsOnly ? List.of() : catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT);
             // ReplyGuard sanitizes internal names across the full registry, even when routing hid a schema.
@@ -1042,12 +1154,19 @@ public final class CompanionBrain {
             offeredTools = sent.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             String system = buildSystemPrompt(plannerNote);
             plannerNote = "";
-            LlmGateway active = gateway.get();
+            LlmGateway active = turnDialogue == null ? gateway.get() : turnDialogue;
+            List<Message> history = memory.snapshot();
+            if (turnDialogue != null) {
+                system += "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
+                        + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
+                        + "claim or promise a game action in this turn. You have no game controls.";
+                history = dialogueHistory(history);
+            }
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
             // must never overflow the provider and fail after a paid round trip.
             RequestBudget.Fit fitted = RequestBudget.fit(
                     system,
-                    memory.snapshot(),
+                    history,
                     sent,
                     active.contextTokens(),
                     active.maxOutputTokens(),
@@ -1274,8 +1393,7 @@ public final class CompanionBrain {
         }
         // A words-only turn has no schema to call: a call the provider typed anyway would start the very work the
         // turn exists to stop, so it is not accepted and not remembered as an answered call.
-        boolean wordsOnly = socialTurn || (recoveryTurn && incidents.paused());
-        List<ToolCall> calls = wordsOnly ? List.of() : response.toolCalls();
+        List<ToolCall> calls = wordsOnly() ? List.of() : response.toolCalls();
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
             memory.add(Message.assistant(remembered, calls));
@@ -1562,9 +1680,7 @@ public final class CompanionBrain {
         observe(o -> o.onTurnEnd(turnSeq, "delivered"));
     }
 
-    private void endTurn() {
-        teachingContext = null;
-        thinking = false;
+    private void applyPendingConversationClear() {
         if (clearConversationOnTurnEnd) {
             clearConversationOnTurnEnd = false;
             for (PrincipalHistory history : histories.values()) {
@@ -1572,6 +1688,13 @@ public final class CompanionBrain {
             }
             memory.clear();
         }
+    }
+
+    private void endTurn() {
+        teachingContext = null;
+        turnDialogue = null;
+        thinking = false;
+        applyPendingConversationClear();
         streamInFlight = false;
         requestFuture = null;
         hasFinishedTurn = true;

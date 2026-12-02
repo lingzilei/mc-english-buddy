@@ -240,6 +240,9 @@
   "friendai.voice.error.unknown_model": "Das ausgewählte Sprachmodell ist in diesem Build nicht verfügbar. Wähle in Einstellungen → Stimme ein anderes.",
   "friendai.voice.error.overflow": "Das Mikrofon lieferte Audio schneller, als es erkannt werden konnte. Versuche es erneut.",
   "friendai.voice.hud.recording": "Aufnahme läuft…",
+  "friendai.voice.hud.live_connecting": "Live-Sprache wird verbunden oder beendet…",
+  "friendai.voice.hud.live": "Live-Mikrofon an · Teilen zweimal drücken",
+  "friendai.voice.hud.live_unavailable": "Live-Sprache nicht verfügbar · Testseite zuerst freigeben",
   "friendai.voice.hud.transcribing": "Wird transkribiert…",
   "friendai.voice.hud.listening": "Warte auf das Wachwort…",
 

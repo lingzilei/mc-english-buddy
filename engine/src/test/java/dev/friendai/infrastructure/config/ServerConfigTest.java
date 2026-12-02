@@ -128,6 +128,32 @@ class ServerConfigTest {
     }
 
     @Test
+    void dialogueProfileIsOptionalAndUsesItsOwnSettings() {
+        ServerConfig c = ServerConfig.defaults();
+        assertNull(c.agent.dialogue);
+        var conversation = new ServerConfig.ProfileConfig();
+        conversation.provider = "anthropic";
+        conversation.model = "conversation-model";
+        c.profiles.put("conversation", conversation);
+        c.agent.dialogue = " conversation ";
+
+        assertTrue(c.validate().isEmpty());
+        assertEquals("conversation", c.agent.dialogue);
+        assertEquals("conversation-model", c.toLlmProfile(c.agent.dialogue, name -> null).model());
+        assertEquals("main", c.activeProfile);
+    }
+
+    @Test
+    void unknownDialogueProfileRemainsUnavailableUntilCorrected() {
+        ServerConfig c = ServerConfig.defaults();
+        c.agent.dialogue = "missing";
+
+        assertTrue(c.validate().stream().anyMatch(problem -> problem.contains("agent.dialogue")));
+        assertEquals("missing", c.agent.dialogue);
+        assertThrows(ConfigException.class, () -> c.toLlmProfile(c.agent.dialogue, name -> null));
+    }
+
+    @Test
     void guestDefaults() {
         var c = ServerConfig.defaults();
         assertTrue(c.chat.guestsEnabled);

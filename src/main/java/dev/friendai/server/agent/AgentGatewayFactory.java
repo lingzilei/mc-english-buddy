@@ -24,13 +24,14 @@ public final class AgentGatewayFactory {
     private ServerConfig config;
     private LlmGateway current;
     private LlmGateway planner;
+    private LlmGateway dialogue;
     private boolean usable;
     private String activeModel = "";
     private String activeProvider = "";
     private String plannerProfileName = "";
     private String plannerModel = "";
 
-    /** Rebuilds both clients from the live config; broken profiles become reportable gateways. */
+    /** Rebuilds configured clients; broken profiles become reportable gateways. */
     public void reload(ServerConfig cfg) {
         this.config = cfg;
         this.usable = false;
@@ -68,6 +69,18 @@ public final class AgentGatewayFactory {
                 FriendaiMod.LOGGER.warn("agent.planner names an unknown profile; the main profile plans instead");
             }
         }
+        dialogue = null;
+        if (cfg.agent.dialogue != null && !cfg.agent.dialogue.isBlank()) {
+            try {
+                dialogue = new LlmClient(
+                        ProviderRegistry.withBuiltins(transport),
+                        cfg.toLlmProfile(cfg.agent.dialogue, System::getenv),
+                        streaming);
+            } catch (ConfigException e) {
+                // Keep the conversation route tool-free even if its profile cannot be opened.
+                dialogue = (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);
+            }
+        }
         FriendaiMod.LOGGER.info(
                 "Planner profile: {} (model {})",
                 redactor.apply(String.valueOf(plannerProfileName)),
@@ -80,6 +93,10 @@ public final class AgentGatewayFactory {
 
     LlmGateway planner(CompanionSession session) {
         return planner == null ? main(session) : planner;
+    }
+
+    LlmGateway dialogue(CompanionSession session) {
+        return session.gatewayOverride() == null ? dialogue : null;
     }
 
     UnaryOperator<String> redactor() {

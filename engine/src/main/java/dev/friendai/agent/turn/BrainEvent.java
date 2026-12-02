@@ -72,6 +72,34 @@ public sealed interface BrainEvent {
         }
     }
 
+    /** A settled local note goes only to its original principal's history and never opens a model turn. */
+    sealed interface LocalNote extends BrainEvent {
+        UUID principal();
+
+        AccessLevel access();
+    }
+
+    /** A native order acknowledged at dispatch, waiting for its place in the principal's conversation. */
+    record LocalExchange(PlayerSaid order, AccessLevel access, String reply) implements LocalNote {
+        @Override
+        public UUID principal() {
+            return order.playerUuid();
+        }
+
+        @Override
+        public String toPromptLine() {
+            return order.toPromptLine();
+        }
+    }
+
+    record LocalOutcome(UUID principal, AccessLevel access, String tool, TaskDisposition disposition, String detail)
+            implements LocalNote {
+        @Override
+        public String toPromptLine() {
+            return "[event] The local " + tool + " order " + disposition.promptVerb() + withExtra(detail);
+        }
+    }
+
     /** @param extra verified facts and diagnosis appended to the line, or empty */
     record TaskFinished(
             int taskId,
@@ -321,6 +349,21 @@ public sealed interface BrainEvent {
                 line.append(" Do not ask a question this time.");
             }
             return line.toString();
+        }
+    }
+
+    /** An unsolicited execution status, useful as context for the owner but not as a reason to start a turn. */
+    record RoutineNotice(String text) implements BrainEvent {
+        private static final int MAX_CHARS = 400;
+
+        public RoutineNotice {
+            text = text == null ? "" : text.strip();
+            if (text.length() > MAX_CHARS) text = text.substring(0, MAX_CHARS);
+        }
+
+        @Override
+        public String toPromptLine() {
+            return "[recent game update] " + text;
         }
     }
 
