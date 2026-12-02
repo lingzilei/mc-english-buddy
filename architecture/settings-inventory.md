@@ -12,12 +12,13 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Companion | companion.name | String | "Friendai" |  | companion.name | no |
 | Companion | companion.description | String | "A friendly and resourceful Minecraft companion. Keeps answers short and helpful." |  | companion.description | no |
 | Companion | companion.language | String | "auto" |  | companion.language | yes |
+| Companion | companion.hintLanguage | String | "" | empty or zh | companion.hint_language | yes |
 | Chat | chat.prefix | String | "@" |  | chat.prefix | no |
 | Chat | chat.respondToName | boolean | true |  | chat.respond_to_name | no |
 | Chat | chat.listenAll | boolean | false |  | chat.listen_all | yes |
 | Chat | chat.maxReplyChars | int | 256 | 32..256 | chat.max_reply_chars | yes |
 | Chat | chat.guestsEnabled | boolean | true |  | chat.guests_enabled | yes |
-| Chat | chat.hearingRadius | int | 64 | 4..64 | chat.hearing_radius | yes |
+| Chat | chat.hearingRadius | int | 64 | 4..256 for owner input | chat.hearing_radius | yes |
 | Chat | chat.guestCooldownMs | int | 5000 | 0..60000 | chat.guest_cooldown_seconds | yes |
 | Chat | chat.ambientSpeech | boolean | true | — | chat.ambient_speech | yes |
 | Brain | brain.maxToolStepsPerTurn | int | 8 | 1..32 | brain.max_tool_steps | yes |

@@ -210,6 +210,8 @@
   "friendai.config.companion.description": "Опис",
   "friendai.config.companion.language": "Мова відповідей",
   "friendai.config.companion.language.tooltip": "«auto» означає мову, якою пише гравець.",
+  "friendai.config.companion.hint_language": "Підказки китайською",
+  "friendai.config.companion.hint_language.tooltip": "Значення zh за потреби додає коротку китайську підказку після англійської відповіді. Мова помічника має бути en. Типово порожньо. Діє після збереження або перезавантаження.",
   "friendai.config.companion.interaction_style": "Стиль спілкування",
   "friendai.config.companion.interaction_style.tooltip": "Як помічник говорить: «Стисло» — короткі відповіді без непроханих реплік, «Збалансовано» — природна мова й розповідь лише про важливе, «Виразно» — більше деталей, невеликі реакції та легка балачка. Типово: збалансовано. Застосовується при збереженні; не змінює права, факти, інструменти чи правила безпеки.",
   "friendai.config.chat.prefix": "Префікс",
@@ -228,6 +230,10 @@
   "friendai.config.voice.enabled": "Увімкнути розпізнавання мовлення",
   "friendai.config.voice.model": "Модель розпізнавання",
   "friendai.config.voice.language": "Мова мовлення",
+  "friendai.config.voice.stt.keywords": "Ключові слова для розпізнавання",
+  "friendai.config.voice.stt.keywords.tooltip": "Підказки для OpenAI gpt-transcribe через кому. Типово Max і терміни Minecraft. Порожнє поле вимикає підказки. Діє після збереження.",
+  "friendai.config.voice.stt.prompt": "Контекст розпізнавання",
+  "friendai.config.voice.stt.prompt.tooltip": "Необов’язковий контекст для OpenAI gpt-transcribe. Типово порожньо. Діє після збереження.",
   "friendai.config.voice.device": "Мікрофон",
   "friendai.config.voice.device.default": "Системний за замовчуванням",
 
@@ -264,6 +270,7 @@
   "friendai.voice.error.auth": "Сервіс мовлення відхилив API-ключ.",
   "friendai.voice.error.quota": "Сервіс мовлення зайнятий або квоту вичерпано. Спробуйте пізніше.",
   "friendai.voice.error.network": "Не вдалося зв'язатися із сервісом мовлення.",
+  "friendai.voice.error.try_again": "Проблема з мережею. Скажи ще раз.",
 
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Спершу викличте компаньйона: /friendai summon",
@@ -320,6 +327,7 @@
   "friendai.config.voice.tts.provider": "Провайдер",
   "friendai.config.voice.tts.provider.local": "Локально (безкоштовно, офлайн)",
   "friendai.config.voice.tts.provider.openai": "OpenAI (платно)",
+  "friendai.config.voice.tts.provider.openai_realtime": "OpenAI Realtime (платний)",
   "friendai.config.voice.tts.provider.elevenlabs": "ElevenLabs (платно)",
   "friendai.config.voice.tts.provider.yandex": "Yandex SpeechKit (платно)",
   "friendai.config.voice.tts.local.voice": "Голос",
@@ -969,7 +977,7 @@
   "friendai.config.companion.chunk_loading": "Тримати чанки навколо помічника завантаженими",
   "friendai.config.companion.chunk_radius": "Радіус завантажених чанків",
   "friendai.config.companion.chunk_radius.tooltip": "Скільки чанків навколо помічника продовжують працювати (0–4, типово 1). 0 — лише власний чанк. Більші значення коштують продуктивності сервера.",
-  "friendai.config.chat.hearing_radius.tooltip": "Наскільки далеко сягає чат гравця до помічника (4–64 блоки, типово 64).",
+  "friendai.config.chat.hearing_radius.tooltip": "На якій відстані помічник чує власника (4–256 блоків, типово 64). Близьке мовлення та гості обмежені 64. Діє після збереження або перезавантаження.",
   "friendai.config.chat.max_reply_chars": "Найдовша відповідь (символи)",
   "friendai.config.chat.max_reply_chars.tooltip": "Максимум символів в одній відповіді в чаті; довші відповіді обрізаються (32–256, типово 256).",
   "friendai.config.chat.guest_cooldown_seconds": "Пауза для гостей (секунди)",
@@ -1146,7 +1154,7 @@
   "friendai.config.memory.enabled.tooltip": "Чи зберігає помічник тривалі факти про гравців і світ та пам'ятає минулий чат. Типово увімкнено. Застосовується при збереженні.",
   "friendai.config.memory.compaction_enabled.tooltip": "Чи може модель переписувати майже повну книгу фактів для стиснення; пробний прогін дозволено завжди. Типово увімкнено. Застосовується при збереженні.",
   "friendai.config.voice.enabled.tooltip": "Чи записує й розпізнає push-to-talk ваш голос. Вимкнено — лише текст, без моделі й API. Типово увімкнено. Застосовується при збереженні.",
-  "friendai.config.voice.language.tooltip": "Тег мови для розпізнавання, напр. en-US або ru-RU, чи auto — визначити провайдеру. Вільний текст, типово auto. Застосовується при збереженні.",
+  "friendai.config.voice.language.tooltip": "В OpenAI gpt-transcribe режим auto підказує англійську та китайську. Вкажи en, zh або дволітерні коди через кому. Інші служби приймають одну позначку мови або auto. Діє після збереження.",
   "friendai.config.voice.max_record.tooltip": "Найдовший запис push-to-talk; запис спиняється на цій межі (1–120 секунд, типово 30). Застосовується при збереженні.",
   "friendai.config.voice.device.tooltip": "З якого мікрофона пише push-to-talk; «Системний типово» йде за налаштуванням ОС. Застосовується при збереженні.",
   "friendai.config.voice.model.tooltip": "Локальна модель розпізнавання. Whisper працює через whisper.cpp; Parakeet, Nemotron і GigaAM — через вбудоване середовище sherpa-onnx. Завантажте вибрану модель перед записом.",
@@ -1161,5 +1169,5 @@
   "friendai.config.voice.field.model.tooltip": "Назва моделі цього провайдера, заповнена його типовим значенням. Хмарна мова оплачується за запити або символи; локальна точка доступу безкоштовна. Застосовується при збереженні.",
   "friendai.config.voice.field.voice.tooltip": "Голос цього провайдера з його списку; типовий вибрано заздалегідь. Хмарні голоси оплачуються за символи. Застосовується при збереженні.",
   "friendai.config.voice.field.voice_id.tooltip": "Ідентифікатор голосу з панелі провайдера. Обов'язковий для ElevenLabs; вільний текст. Хмарні голоси оплачуються за символи. Застосовується при збереженні.",
-  "friendai.config.voice.tts.speed.cloud.tooltip": "Як швидко говорить хмарний голос. Межі повзунка залежать від провайдера: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Типово 1.0."
+  "friendai.config.voice.tts.speed.cloud.tooltip": "Як швидко говорить хмарний голос. Межі повзунка залежать від провайдера: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Типово 1.0. OpenAI Realtime підтримує 0,25–1,5."
 }

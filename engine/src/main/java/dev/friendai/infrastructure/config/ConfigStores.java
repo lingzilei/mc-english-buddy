@@ -32,7 +32,8 @@ public final class ConfigStores {
                     ADDITIVE, // 19 -> 20: ambient speech, enabled by default
                     ADDITIVE, // 20 -> 21: logging, normal by default
                     ADDITIVE, // 21 -> 22: lexical memory retrieval, off by default
-                    ConfigStores::plannerModeAndTimeout)); // 22 -> 23: planner mode and a 20 s timeout
+                    ConfigStores::plannerModeAndTimeout, // 22 -> 23: planner mode and timeout
+                    ADDITIVE)); // 23 -> 24: optional Chinese hints
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(
@@ -45,7 +46,8 @@ public final class ConfigStores {
                     ADDITIVE, // 7 -> 8: client logging, normal by default
                     ADDITIVE, // 8 -> 9: hands-free wake word, disabled by default
                     ConfigStores::removeSocialOutline, // 9 -> 10: the outline is stored with the companion
-                    ADDITIVE)); // 10 -> 11: speech playback backend, automatic by default
+                    ADDITIVE, // 10 -> 11: speech playback backend, automatic by default
+                    ADDITIVE)); // 11 -> 12: transcription hints and a Realtime synthesis preset
 
     private ConfigStores() {}
 

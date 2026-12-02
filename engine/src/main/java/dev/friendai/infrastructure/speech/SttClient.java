@@ -2,12 +2,14 @@ package dev.friendai.infrastructure.speech;
 
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
+import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.stt.DeepgramSttProtocol;
 import dev.friendai.features.speech.stt.GoogleSttProtocol;
 import dev.friendai.features.speech.stt.OpenAiSttProtocol;
 import dev.friendai.features.speech.stt.SttPresets;
 import dev.friendai.features.speech.stt.SttProtocol;
 import dev.friendai.features.speech.stt.YandexSttProtocol;
+import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.Map;
@@ -50,6 +52,13 @@ public final class SttClient {
                             ? userFacing
                             : new UserFacingException(UserMessage.of("friendai.voice.error.failed")));
         }
-        return http.postJson(request).thenApply(protocol::parse);
+        var response = http.postJson(request);
+        var transcript = response.thenApply(protocol::parse);
+        CancelLink.link(transcript, response);
+        if (!OpenAiSttProtocol.usesTranscriptionHints(settings)) return transcript;
+        var withRetryHint = transcript.exceptionallyCompose(error -> CompletableFuture.failedFuture(
+                VoiceErrors.NETWORK.equals(VoiceErrors.userMessage(error).key()) ? VoiceErrors.tryAgain() : error));
+        CancelLink.link(withRetryHint, transcript);
+        return withRetryHint;
     }
 }

@@ -210,6 +210,8 @@
   "friendai.config.companion.description": "Description",
   "friendai.config.companion.language": "Reply language",
   "friendai.config.companion.language.tooltip": "\"auto\" means the language the player writes in.",
+  "friendai.config.companion.hint_language": "Chinese hints",
+  "friendai.config.companion.hint_language.tooltip": "Set to zh to show a short Chinese hint after English when needed. Requires the companion language en. Empty by default. Applies on Save or reload.",
   "friendai.config.companion.interaction_style": "Interaction style",
   "friendai.config.companion.interaction_style.tooltip": "How the companion talks: Concise keeps replies short and skips unprompted chatter, Balanced speaks naturally and narrates only when something matters, Expressive adds detail, small reactions and light chatter. Default: Balanced. Applies on Save; never changes permissions, facts, tools or safety rules.",
   "friendai.config.chat.prefix": "Prefix",
@@ -228,6 +230,10 @@
   "friendai.config.voice.enabled": "Enable speech recognition",
   "friendai.config.voice.model": "Speech model",
   "friendai.config.voice.language": "Speech language",
+  "friendai.config.voice.stt.keywords": "Recognition keywords",
+  "friendai.config.voice.stt.keywords.tooltip": "Comma-separated hints for OpenAI gpt-transcribe. Defaults to Max and Minecraft terms. Clear to disable. Applies on Save.",
+  "friendai.config.voice.stt.prompt": "Recognition context",
+  "friendai.config.voice.stt.prompt.tooltip": "Optional context sent to OpenAI gpt-transcribe. Empty by default. Applies on Save.",
   "friendai.config.voice.device": "Microphone",
   "friendai.config.voice.device.default": "System default",
 
@@ -264,6 +270,7 @@
   "friendai.voice.error.auth": "The speech service rejected the API key.",
   "friendai.voice.error.quota": "The speech service is busy or the quota is exhausted. Try again later.",
   "friendai.voice.error.network": "Could not reach the speech service.",
+  "friendai.voice.error.try_again": "Network problem. Please say it again.",
 
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Summon your companion first: /friendai summon",
@@ -320,6 +327,7 @@
   "friendai.config.voice.tts.provider": "Provider",
   "friendai.config.voice.tts.provider.local": "Local (free, offline)",
   "friendai.config.voice.tts.provider.openai": "OpenAI (paid)",
+  "friendai.config.voice.tts.provider.openai_realtime": "OpenAI Realtime (paid)",
   "friendai.config.voice.tts.provider.elevenlabs": "ElevenLabs (paid)",
   "friendai.config.voice.tts.provider.yandex": "Yandex SpeechKit (paid)",
   "friendai.config.voice.tts.local.voice": "Voice",
@@ -972,7 +980,7 @@
   "friendai.config.companion.chunk_loading": "Keep chunks loaded around the companion",
   "friendai.config.companion.chunk_radius": "Loaded chunk radius",
   "friendai.config.companion.chunk_radius.tooltip": "How many chunks around the companion keep ticking (0–4, default 1). 0 keeps only the companion's own chunk. Higher values cost server performance.",
-  "friendai.config.chat.hearing_radius.tooltip": "How far a player's chat reaches the companion (4–64 blocks, default 64).",
+  "friendai.config.chat.hearing_radius.tooltip": "How far the companion hears its owner (4–256 blocks, default 64). Nearby speech and guest hearing are capped at 64. Applies on Save or reload.",
   "friendai.config.chat.max_reply_chars": "Longest reply (characters)",
   "friendai.config.chat.max_reply_chars.tooltip": "Maximum characters in one chat reply; longer answers are cut (32–256, default 256).",
   "friendai.config.chat.guest_cooldown_seconds": "Guest cooldown (seconds)",
@@ -1149,7 +1157,7 @@
   "friendai.config.memory.enabled.tooltip": "Whether the companion stores long-term facts about players and the world and recalls past chat. Default on. Applies on Save.",
   "friendai.config.memory.compaction_enabled.tooltip": "Whether the model may rewrite a nearly full fact book to compact it; a dry run is always allowed. Default on. Applies on Save.",
   "friendai.config.voice.enabled.tooltip": "Whether push-to-talk records and recognizes your voice. Off leaves chat typed only and uses no model or API. Default on. Applies on Save.",
-  "friendai.config.voice.language.tooltip": "Language tag used for recognition, e.g. en-US or ru-RU, or auto to let the provider detect it. Free text, default auto. Applies on Save.",
+  "friendai.config.voice.language.tooltip": "For OpenAI gpt-transcribe, auto hints English and Chinese. Use en, zh or a comma-separated list of two-letter codes. Other services accept one language tag or auto. Applies on Save.",
   "friendai.config.voice.max_record.tooltip": "Longest one push-to-talk recording; recording stops at this limit (1–120 seconds, default 30). Applies on Save.",
   "friendai.config.voice.device.tooltip": "Which microphone push-to-talk records from; System default follows your operating system. Applies on Save.",
   "friendai.config.voice.model.tooltip": "Local speech model. Whisper models run through whisper.cpp; Parakeet, Nemotron and GigaAM run through the bundled sherpa-onnx runtime. Download the selected model before recording.",
@@ -1164,5 +1172,5 @@
   "friendai.config.voice.field.model.tooltip": "Model name this provider uses, pre-filled with its default. Cloud speech bills per request or character; a local endpoint is free. Applies on Save.",
   "friendai.config.voice.field.voice.tooltip": "Voice this provider uses, from its own list; the default is pre-selected. Cloud voices bill per character. Applies on Save.",
   "friendai.config.voice.field.voice_id.tooltip": "Voice id from the provider's dashboard. Required for ElevenLabs; free text. Cloud voices bill per character. Applies on Save.",
-  "friendai.config.voice.tts.speed.cloud.tooltip": "How fast the cloud voice speaks. Slider limits follow the provider: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Default 1.0."
+  "friendai.config.voice.tts.speed.cloud.tooltip": "How fast the cloud voice speaks. Slider limits follow the provider: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Default 1.0. OpenAI Realtime allows 0.25–1.5."
 }

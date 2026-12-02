@@ -6,6 +6,7 @@ import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.tts.ElevenLabsTtsProtocol;
 import dev.friendai.features.speech.tts.GoogleTtsProtocol;
 import dev.friendai.features.speech.tts.OpenAiTtsProtocol;
+import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.TtsProtocol;
 import dev.friendai.features.speech.tts.YandexTtsProtocol;
 import dev.friendai.foundation.concurrent.CancelLink;
@@ -35,6 +36,9 @@ public final class TtsClient {
     }
 
     public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text) {
+        if (TtsPresets.OPENAI_REALTIME.equals(settings.protocol())) {
+            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text);
+        }
         TtsProtocol protocol = protocols.get(settings.protocol());
         if (protocol == null) {
             return CompletableFuture.failedFuture(

@@ -10,6 +10,10 @@ import java.util.Set;
 /** Speech-recognition providers available to a client. */
 public final class SttPresets {
     public static final String LOCAL = "local";
+    public static final String OPENAI = "openai";
+    public static final String GPT_TRANSCRIBE = "gpt-transcribe";
+    public static final String DEFAULT_KEYWORDS =
+            "Max, Minecraft, creeper, Enderman, redstone, torch, crafting table, pickaxe, Nether";
 
     private static final List<VoicePreset> ALL = List.of(
             new VoicePreset(
@@ -27,12 +31,12 @@ public final class SttPresets {
                     List.of(),
                     Set.of()),
             new VoicePreset(
-                    "openai",
+                    OPENAI,
                     "OpenAI",
                     "openai_transcriptions",
                     "https://api.openai.com/v1",
                     VoiceAuth.BEARER,
-                    "gpt-transcribe",
+                    GPT_TRANSCRIBE,
                     null,
                     null,
                     "env:OPENAI_API_KEY",

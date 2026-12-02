@@ -51,6 +51,22 @@ public class VoiceTests {
         return recorder;
     }
 
+    @GameTest(maxTicks = 100, environment = "friendai-gametest:owner_voice_range")
+    public void ownerVoiceCarriesAcrossEightyBlocks(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.hearingRadius = 200;
+        runtime.applyConfig(config);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        Recorder recorder = setUp(h, owner);
+        owner.setPos(owner.getX(), owner.getY() + 80, owner.getZ());
+        TestMenuRequests.voice(owner, "hello from up here");
+        h.succeedWhen(() -> h.assertTrue(
+                recorder.requests.stream()
+                        .anyMatch(request -> request.getLast().text().contains("hello from up here")),
+                "the companion did not hear the distant owner"));
+    }
+
     @GameTest(maxTicks = 100)
     public void voiceTranscriptReachesBrain(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
@@ -125,18 +141,25 @@ public class VoiceTests {
                 .orElse("");
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100, environment = "friendai-gametest:owner_voice_range")
     public void exactVoiceOrderStartsTheRealTaskWithoutAModelAndRemainsInTheNextTurn(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.hearingRadius = 256;
+        runtime.applyConfig(config);
         GameTestSupport.platformAt(h, 70, 16);
-        ServerPlayer player =
-                GameTestSupport.onlinePlayer(h, "voice-local-stay", 2, 71, 2).player();
+        var requester = GameTestSupport.onlinePlayer(h, "voice-local-stay", 2, 71, 2);
+        ServerPlayer player = requester.player();
         Recorder recorder = setUp(h, player);
         var companion = CompanionManager.get(h.getLevel().getServer())
                 .find(player.getUUID())
                 .orElseThrow();
+        enableSpeech(h, player);
 
         TestMenuRequests.voice(player, "Please stay here.");
 
+        h.assertValueEqual(
+                drainSpeech(requester), List.of("Staying here."), "spoken acknowledgement at 256 input range");
         h.assertValueEqual(
                 companion
                         .executionCoordinator()

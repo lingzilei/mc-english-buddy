@@ -1141,7 +1141,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 () -> config.chat.maxReplyChars,
                 companion::setThinking,
                 companion::getUUID,
-                () -> config.chat.hearingRadius);
+                () -> config.chat.nearbyRadius());
         // With the owner away (free time can keep working) the companion has nobody to talk to.
         Speaker effective = session.speakerWrapper()
                 .apply(new dev.friendai.agent.turn.OwnerPresentSpeaker(
@@ -1161,7 +1161,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 ? config.companion.description
                                 : profiles.profile(owner).description().summary(),
                         config.companion.language,
-                        memory.book(owner).ownerLanguage(owner).orElse(null)),
+                        memory.book(owner).ownerLanguage(owner).orElse(null),
+                        config.companion.hintLanguage),
                 () -> new BrainSettings(
                         config.brain.maxToolStepsPerTurn,
                         config.brain.historyMessages,

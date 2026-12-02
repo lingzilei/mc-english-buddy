@@ -7,6 +7,15 @@ import org.junit.jupiter.api.Test;
 
 class SpeechTextTest {
     @Test
+    void chineseHintsAreSilentEvenWhenTheyContainPunctuation() {
+        assertEquals(
+                List.of("Let's make a torch. Ready?"),
+                SpeechText.cleanAndSplit("Let's make a torch. [做火把！] Ready?", 150));
+        assertEquals(List.of(), SpeechText.cleanAndSplit("[往家走]", 150));
+        assertEquals(List.of("Pick [torch]."), SpeechText.cleanAndSplit("Pick [torch].", 150));
+    }
+
+    @Test
     void stripsMarkdownEmphasisAndCode() {
         assertEquals(List.of("Hello world"), SpeechText.cleanAndSplit("**Hello** `world`", 100));
         assertEquals(List.of("Hello"), SpeechText.cleanAndSplit("```java\nint x = 1;\n```\nHello", 100));

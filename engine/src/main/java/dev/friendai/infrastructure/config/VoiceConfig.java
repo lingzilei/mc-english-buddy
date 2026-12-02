@@ -36,7 +36,9 @@ public final class VoiceConfig {
                 resolveKey(cloud, preset, env),
                 pick(cloud == null ? null : cloud.model, preset.defaultModel()),
                 VoiceLanguages.sttLanguage(preset.id(), section.language, gameLanguage),
-                cloud == null ? null : cloud.folderId);
+                cloud == null ? null : cloud.folderId,
+                section.keywords == null ? SttPresets.DEFAULT_KEYWORDS : section.keywords,
+                section.prompt == null ? "" : section.prompt);
     }
 
     public static ResolvedTts resolveTts(

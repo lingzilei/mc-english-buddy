@@ -239,6 +239,7 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.companion.name", "companion", "name", "nickname"));
         entries.add(basic("friendai.config.companion.description", "companion", "description", "personality"));
         entries.add(basic("friendai.config.companion.language", "companion", "language", "locale"));
+        entries.add(advanced("friendai.config.companion.hint_language", "companion", "hint", "chinese", "language"));
         entries.add(basic("friendai.config.companion.chunk_loading", "companion", "chunk", "loading", "keep"));
         entries.add(advanced("friendai.config.companion.chunk_radius", "companion", "radius", "distance", "chunks"));
         entries.add(basic("friendai.config.skills.enabled", "companion", "skills", "learning"));
@@ -368,6 +369,8 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.voice.enabled", "voice", "voice", "microphone", "mic", "stt"));
         entries.add(basic("friendai.config.voice.stt.provider", "voice", "provider", "recognition", "stt"));
         entries.add(basic("friendai.config.voice.language", "voice", "language", "locale"));
+        entries.add(advanced("friendai.config.voice.stt.keywords", "voice", "recognition", "keyword", "vocabulary"));
+        entries.add(advanced("friendai.config.voice.stt.prompt", "voice", "recognition", "context", "prompt"));
         entries.add(basic("friendai.config.voice.model", "voice", "model", "whisper"));
         entries.add(basic("friendai.config.voice.device", "voice", "device", "microphone", "input"));
         entries.add(basic("friendai.config.voice.max_record", "voice", "record", "seconds", "length"));

@@ -2,6 +2,11 @@
 
 Things automated tests cannot cover. Tick an item only after you have actually done it, and record the model and date.
 
+## English practice with OpenAI
+
+- [ ] In a disposable world configured for English practice, speak one English and one Chinese line using OpenAI recognition. Check the transcript and confirm the optional Chinese hint is visible in chat and silent in narration.
+- [ ] Select OpenAI Realtime with Cedar. Compare it to Cedar in live chat and confirm one full clip plays per utterance. Disconnect the test client's provider connection during separate recognition and synthesis attempts. Check for one retry hint per attempt, and that the original attempt produces no local speech or delayed playback.
+
 ## Providers — "Test connection" for each preset
 
 | Preset | Model | Date | Result |

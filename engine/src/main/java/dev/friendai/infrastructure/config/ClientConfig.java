@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 
 /** friendai-client.json. */
 public class ClientConfig {
-    public static final int CURRENT_VERSION = 11;
+    public static final int CURRENT_VERSION = 12;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/config");
     public int version = CURRENT_VERSION;
@@ -73,6 +73,8 @@ public class ClientConfig {
         public String language = "auto";
         public String inputDevice = null;
         public int maxRecordSec = 30;
+        public String keywords = SttPresets.DEFAULT_KEYWORDS;
+        public String prompt = "";
         public LocalStt local = new LocalStt();
         public Map<String, CloudSettings> cloud = new LinkedHashMap<>();
     }
@@ -168,6 +170,8 @@ public class ClientConfig {
         if (stt.language == null || stt.language.isBlank()) {
             stt.language = "auto";
         }
+        stt.keywords = stt.keywords == null ? SttPresets.DEFAULT_KEYWORDS : stt.keywords.strip();
+        stt.prompt = stt.prompt == null ? "" : stt.prompt.strip();
         // A stored or hand-edited 0 means the field was never set, not the clamping minimum.
         stt.maxRecordSec = stt.maxRecordSec <= 0 ? 30 : Math.min(120, stt.maxRecordSec);
         if (stt.cloud == null) {
@@ -258,6 +262,7 @@ public class ClientConfig {
     private static double clampSpeed(String provider, double speed) {
         return switch (provider) {
             case "elevenlabs" -> clamp(speed, 0.7, 1.2);
+            case TtsPresets.OPENAI_REALTIME -> clamp(speed, 0.25, 1.5);
             case "yandex" -> clamp(speed, 0.1, 3.0);
             default -> clamp(speed, 0.5, 2.0);
         };

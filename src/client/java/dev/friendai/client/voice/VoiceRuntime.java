@@ -280,7 +280,7 @@ public final class VoiceRuntime {
     private static String cloudKey(ResolvedStt resolved) {
         return resolved.providerId() + "|" + resolved.baseUrl() + "|" + resolved.model() + "|"
                 + (resolved.hasKey() ? Integer.toHexString(resolved.apiKey().hashCode()) : "") + "|"
-                + resolved.language() + "|" + resolved.folderId();
+                + resolved.language() + "|" + resolved.folderId() + "|" + resolved.keywords() + "|" + resolved.prompt();
     }
 
     private static ExecutorService worker(String name) {

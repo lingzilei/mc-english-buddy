@@ -6,7 +6,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.237.24-family.2] - 2026-12-03
+## [0.238.0-family.1] - 2026-12-03
+
+### Added
+
+- Companion owners can extend their own hearing range up to 256 blocks. Guest hearing and nearby speech still use a maximum of 64 blocks.
+- English practice can show one short Chinese hint in chat while keeping narration in English.
+- OpenAI recognition can use English and Chinese language hints plus Minecraft vocabulary. OpenAI Realtime synthesis adds the Cedar voice by default and plays only finished audio clips.
 
 ### Fixed
 

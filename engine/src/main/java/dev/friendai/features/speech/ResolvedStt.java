@@ -8,7 +8,20 @@ public record ResolvedStt(
         String apiKey,
         String model,
         String language,
-        String folderId) {
+        String folderId,
+        String keywords,
+        String prompt) {
+
+    public ResolvedStt(
+            String providerId,
+            String protocol,
+            String baseUrl,
+            String apiKey,
+            String model,
+            String language,
+            String folderId) {
+        this(providerId, protocol, baseUrl, apiKey, model, language, folderId, "", "");
+    }
 
     public boolean local() {
         return "local".equals(protocol);

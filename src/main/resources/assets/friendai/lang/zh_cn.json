@@ -210,6 +210,8 @@
   "friendai.config.companion.description": "描述",
   "friendai.config.companion.language": "回复语言",
   "friendai.config.companion.language.tooltip": "“auto”表示使用玩家书写的语言。",
+  "friendai.config.companion.hint_language": "中文提示",
+  "friendai.config.companion.hint_language.tooltip": "填 zh 可在需要时于英语后显示极短的中文提示。伙伴语言须为 en。默认留空，保存或重新加载后生效。",
   "friendai.config.companion.interaction_style": "互动风格",
   "friendai.config.companion.interaction_style.tooltip": "同伴的说话方式：简洁——回答简短，不主动闲聊；平衡——自然表达，只在重要时主动讲述；丰富——更多细节、细微反应和轻松闲聊。默认：平衡。保存后生效；绝不改变权限、事实、工具或安全规则。",
   "friendai.config.chat.prefix": "前缀",
@@ -228,6 +230,10 @@
   "friendai.config.voice.enabled": "启用语音识别",
   "friendai.config.voice.model": "语音模型",
   "friendai.config.voice.language": "语音语言",
+  "friendai.config.voice.stt.keywords": "识别关键词",
+  "friendai.config.voice.stt.keywords.tooltip": "用逗号分隔 OpenAI gpt-transcribe 的提示词。默认含 Max 和 Minecraft 常用词，清空后关闭。保存后生效。",
+  "friendai.config.voice.stt.prompt": "识别上下文",
+  "friendai.config.voice.stt.prompt.tooltip": "发送给 OpenAI gpt-transcribe 的可选上下文。默认留空，保存后生效。",
   "friendai.config.voice.device": "麦克风",
   "friendai.config.voice.device.default": "系统默认",
 
@@ -264,6 +270,7 @@
   "friendai.voice.error.auth": "语音服务拒绝了该 API 密钥。",
   "friendai.voice.error.quota": "语音服务繁忙或配额已用尽，请稍后再试。",
   "friendai.voice.error.network": "无法连接到语音服务。",
+  "friendai.voice.error.try_again": "网络不好，请再说一次。",
 
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "请先召唤你的伙伴：/friendai summon",
@@ -320,6 +327,7 @@
   "friendai.config.voice.tts.provider": "提供方",
   "friendai.config.voice.tts.provider.local": "本地（免费，离线）",
   "friendai.config.voice.tts.provider.openai": "OpenAI（付费）",
+  "friendai.config.voice.tts.provider.openai_realtime": "OpenAI Realtime (付费)",
   "friendai.config.voice.tts.provider.elevenlabs": "ElevenLabs（付费）",
   "friendai.config.voice.tts.provider.yandex": "Yandex SpeechKit（付费）",
   "friendai.config.voice.tts.local.voice": "声音",
@@ -969,7 +977,7 @@
   "friendai.config.companion.chunk_loading": "保持同伴周围区块加载",
   "friendai.config.companion.chunk_radius": "已加载区块半径",
   "friendai.config.companion.chunk_radius.tooltip": "同伴周围继续运行的区块数（0–4，默认 1）。0 只保留自身区块。数值越大越消耗服务器性能。",
-  "friendai.config.chat.hearing_radius.tooltip": "玩家聊天能传达到同伴的距离（4–64 方块，默认 64）。",
+  "friendai.config.chat.hearing_radius.tooltip": "同伴能听到主人的距离（4–256 方块，默认 64）。附近播报和访客听距最多 64 方块。保存或重新加载后生效。",
   "friendai.config.chat.max_reply_chars": "最长回复（字符）",
   "friendai.config.chat.max_reply_chars.tooltip": "一条聊天回复的最大字符数，更长的回答会被截断（32–256，默认 256）。",
   "friendai.config.chat.guest_cooldown_seconds": "访客冷却（秒）",
@@ -1146,7 +1154,7 @@
   "friendai.config.memory.enabled.tooltip": "同伴是否保存关于玩家和世界的长期事实并回忆过去的聊天。默认开启。保存后生效。",
   "friendai.config.memory.compaction_enabled.tooltip": "模型是否可改写快满的事实簿以压缩它；试运行始终允许。默认开启。保存后生效。",
   "friendai.config.voice.enabled.tooltip": "按住说话是否录音并识别你的声音。关闭则只能打字，不使用模型或 API。默认开启。保存后生效。",
-  "friendai.config.voice.language.tooltip": "识别使用的语言标签，例如 en-US 或 ru-RU；auto 表示由提供商自动判断。自由文本，默认 auto。保存后生效。",
+  "friendai.config.voice.language.tooltip": "OpenAI gpt-transcribe 的 auto 会提示识别英语和中文。可填 en、zh 或逗号分隔的两字母代码。其他服务使用单个语言标签或 auto。保存后生效。",
   "friendai.config.voice.max_record.tooltip": "单次按住说话的最长录音；到达上限即停止（1–120 秒，默认 30）。保存后生效。",
   "friendai.config.voice.device.tooltip": "按住说话使用哪个麦克风；“系统默认”跟随操作系统设置。保存后生效。",
   "friendai.config.voice.model.tooltip": "本地语音模型。Whisper 使用 whisper.cpp；Parakeet、Nemotron 和 GigaAM 使用内置的 sherpa-onnx 运行时。录制前请下载所选模型。",
@@ -1161,5 +1169,5 @@
   "friendai.config.voice.field.model.tooltip": "此提供商使用的模型名，已填入其默认值。云端语音按请求或字符计费；本地端点免费。保存后生效。",
   "friendai.config.voice.field.voice.tooltip": "此提供商列表中的语音；默认值已预先选中。云端语音按字符计费。保存后生效。",
   "friendai.config.voice.field.voice_id.tooltip": "提供商控制台中的语音 ID。ElevenLabs 必填；自由文本。云端语音按字符计费。保存后生效。",
-  "friendai.config.voice.tts.speed.cloud.tooltip": "云端语音的语速。滑块范围随提供商而定：0.5–2.0、ElevenLabs 0.7–1.2、Yandex 0.1–3.0。默认 1.0。"
+  "friendai.config.voice.tts.speed.cloud.tooltip": "云端语音的语速。滑块范围随提供商而定：0.5–2.0、ElevenLabs 0.7–1.2、Yandex 0.1–3.0。默认 1.0。 OpenAI Realtime 支持 0.25–1.5 倍。"
 }

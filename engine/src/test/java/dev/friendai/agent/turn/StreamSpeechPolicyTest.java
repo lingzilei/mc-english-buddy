@@ -17,6 +17,14 @@ class StreamSpeechPolicyTest {
     }
 
     @Test
+    void aFragmentInsideAChineseHintCannotBeSpokenEarly() {
+        var policy = StreamSpeechPolicy.create();
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, policy.offer("Go home. [回家！", true));
+        var finish = assertInstanceOf(StreamSpeechPolicy.Speak.class, policy.finish("]", true, "Go home. [回家！]"));
+        assertEquals("Go home. [回家！]", finish.text());
+    }
+
+    @Test
     void releasesASentenceThatIsSafeOnItsOwn() {
         StreamSpeechPolicy.Speak speak = spoken(policy().offer("The sparrow is on the fence.", true));
 

@@ -10,6 +10,7 @@ import java.util.Set;
 /** Speech-synthesis providers available to a client. */
 public final class TtsPresets {
     public static final String LOCAL = "local";
+    public static final String OPENAI_REALTIME = "openai_realtime";
     /** The OpenAI preset's base URL; a blank configured base URL falls back to it. */
     public static final String OPENAI_DEFAULT_BASE = "https://api.openai.com/v1";
     /** The ElevenLabs preset's base URL; a blank configured base URL falls back to it. */
@@ -18,6 +19,8 @@ public final class TtsPresets {
     private static final List<String> OPENAI_VOICES = List.of(
             "alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse", "marin",
             "cedar");
+    private static final List<String> REALTIME_VOICES =
+            List.of("alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar");
     private static final List<String> YANDEX_VOICES =
             List.of("alena", "filipp", "ermil", "jane", "omazh", "zahar", "madirus");
 
@@ -36,6 +39,20 @@ public final class TtsPresets {
                     null,
                     List.of(),
                     Set.of()),
+            new VoicePreset(
+                    OPENAI_REALTIME,
+                    "OpenAI Realtime",
+                    OPENAI_REALTIME,
+                    OPENAI_DEFAULT_BASE,
+                    VoiceAuth.BEARER,
+                    "gpt-realtime-2.1-mini",
+                    "cedar",
+                    null,
+                    "env:OPENAI_API_KEY",
+                    true,
+                    "https://platform.openai.com/api-keys",
+                    REALTIME_VOICES,
+                    Set.of(CloudField.API_KEY, CloudField.MODEL, CloudField.VOICE, CloudField.BASE_URL)),
             new VoicePreset(
                     "openai",
                     "OpenAI",

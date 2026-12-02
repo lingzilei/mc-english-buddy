@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 public final class SpeechText {
     private static final Pattern FENCED_CODE = Pattern.compile("(?s)```.*?```");
     private static final Pattern LINK = Pattern.compile("\\[([^]]*)]\\([^)]*\\)");
+    private static final Pattern CHINESE_HINT = Pattern.compile("\\[[^\\[\\]]*\\p{IsHan}[^\\[\\]]*\\]");
     private static final Pattern URL = Pattern.compile("(?i)\\b(?:https?|ftp)://\\S+");
     private static final Pattern HEADING = Pattern.compile("(?m)^[ \\t]{0,3}#{1,6}[ \\t]*");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
@@ -25,6 +26,7 @@ public final class SpeechText {
         }
         String clean = FENCED_CODE.matcher(text).replaceAll(" ");
         clean = LINK.matcher(clean).replaceAll("$1");
+        clean = CHINESE_HINT.matcher(clean).replaceAll(" ");
         clean = URL.matcher(clean).replaceAll(" ");
         clean = HEADING.matcher(clean).replaceAll("");
         clean = stripMarkdown(clean);
