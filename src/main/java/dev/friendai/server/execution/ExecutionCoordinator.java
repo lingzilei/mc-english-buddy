@@ -19,6 +19,7 @@ import dev.friendai.execution.queue.PlanInterpreter;
 import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.PlanRecord;
+import dev.friendai.execution.queue.PlanRepair;
 import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.queue.QueuePolicy;
@@ -30,6 +31,7 @@ import dev.friendai.execution.queue.RetryResume;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.acquisition.minecraft.tool.ObtainTools;
 import dev.friendai.features.creative.CreativeAction;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
@@ -1672,6 +1674,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             TaskContext activationContext =
                     new TaskContext(companion, (ServerLevel) companion.level(), this, actionContext, settings);
             Task task = resumed != null ? resumed : factory.create(activationContext);
+            if (resumed == null && repairMissingQueuedStock(job, task, activationContext))
+                return startNextQueued(settled + 1);
             queueDriver.markRunning(job.id());
             queueDriver.removeAwaitingDecision(job.planId());
             activeTasks.start(
@@ -1982,16 +1986,30 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                                 .isPresent());
         if (selected.isEmpty()) return false;
         var repair = selected.get();
-        if (!(repair.prerequisite() instanceof dev.friendai.execution.queue.PlanRepair.Item item)) return false;
+        if (!(repair.prerequisite() instanceof PlanRepair.Item item)) return false;
         Job blocked = repair.blocked();
-        RepairPlan plan = admitted.get(blocked.id()).orElseThrow();
-        JsonObject args = argsFor(item);
+        return insertRepair(blocked, item, admitted.get(blocked.id()).orElseThrow());
+    }
+
+    private boolean repairMissingQueuedStock(Job job, Task task, TaskContext context) {
+        if (repairFactory == null
+                || job.planId() == 0
+                || !job.after().isEmpty()
+                || !queueDriver.queue().plan(job.planId()).orElseThrow().autoRepair()) return false;
+        var missing = task.missingQueuedStock(context).orElse(null);
+        if (missing == null || missing.count() > ObtainTools.MAX_ITEM_COUNT) return false;
+        RepairPlan admitted = admit(job, argsFor(missing));
+        return admitted != null && insertRepair(job, missing, admitted);
+    }
+
+    private boolean insertRepair(Job blocked, PlanRepair.Item item, RepairPlan plan) {
+        var queue = queueDriver.queue();
         String key = blocked.id() + ":" + item.item();
         if (repairRequests.size() >= MAX_TRACKED_REPAIRS) pruneRepairRequests(facts());
         if (!repairRequests.add(key)) return false;
         var step = new dev.friendai.execution.queue.QueuedStep(
                 dev.friendai.execution.queue.IdleRepairPolicy.REMEDY_TOOL,
-                args,
+                argsFor(item),
                 blocked.priority(),
                 java.util.List.of(),
                 dev.friendai.execution.queue.GuardAction.WAIT,

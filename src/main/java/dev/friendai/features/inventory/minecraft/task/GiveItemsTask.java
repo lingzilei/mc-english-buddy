@@ -2,6 +2,8 @@ package dev.friendai.features.inventory.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.IdleRepairPolicy;
+import dev.friendai.execution.queue.PlanRepair;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -103,6 +105,14 @@ public final class GiveItemsTask implements Task {
 
     private String itemLabel() {
         return matcher.label();
+    }
+
+    @Override
+    public Optional<PlanRepair.Item> missingQueuedStock(TaskContext c) {
+        int required = retain + (strict ? count : 1);
+        // Acquisition can request a concrete item in one batch. A tag has no single item to ask for.
+        if (itemLabel().startsWith("#") || carried(c.companion()) >= required) return Optional.empty();
+        return Optional.of(new PlanRepair.Item(itemLabel(), required, IdleRepairPolicy.REMEDY_TOOL));
     }
 
     @Override

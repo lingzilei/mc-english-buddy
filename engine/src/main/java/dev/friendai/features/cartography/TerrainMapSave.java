@@ -15,8 +15,11 @@ import java.util.Optional;
  */
 public final class TerrainMapSave {
     public static final int FORMAT_VERSION = 2;
-    /** Largest accepted encoded record; well above {@link TerrainGrid#MAX_CELLS} cells. */
-    public static final int MAX_INPUT = 256 * 1024;
+    /**
+     * Allows a full grid, including three 64-character fields at six JSON bytes per character in each cell or site.
+     * The cell, site and road limits still apply independently when reading.
+     */
+    public static final int MAX_INPUT = 6 * 1024 * 1024;
 
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 

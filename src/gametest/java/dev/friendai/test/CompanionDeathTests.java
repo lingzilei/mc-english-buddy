@@ -1,11 +1,13 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
@@ -17,6 +19,8 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.combat.ProtectionPolicy;
 import dev.friendai.features.cooking.minecraft.FurnaceJob;
 import dev.friendai.features.crafting.Station;
@@ -61,6 +65,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Death keeps what the companion carries, resumes its work and leaves one prompt line behind. */
 public class CompanionDeathTests {
@@ -121,6 +126,119 @@ public class CompanionDeathTests {
 
     private static Optional<CompanionEntity> replacement(CompanionManager manager, UUID owner, UUID dead) {
         return manager.find(owner).filter(entity -> !entity.getUUID().equals(dead));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_400)
+    public void lostLogsAreGatheredAgainAndPickedUpByTheOwner(GameTestHelper h) {
+        ServerPlayer owner = ready(h);
+        UUID ownerId = owner.getUUID();
+        var server = h.getLevel().getServer();
+        var manager = CompanionManager.get(server);
+        var runtime = GameTestSupport.runtime(server);
+        var sessions = runtime.sessions();
+        sessions.setGatewayOverride(ownerId, new Script());
+        CompanionEntity companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        var caller = new Caller(ownerId, "Owner", AccessLevel.OWNER);
+        var firstLogs = List.of(new BlockPos(4, 2, 3), new BlockPos(4, 3, 3));
+        var spareLogs = List.of(new BlockPos(8, 2, 5), new BlockPos(8, 3, 5));
+        for (BlockPos log : firstLogs) {
+            h.setBlock(log, Blocks.CHERRY_LOG);
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, companion, h.absolutePos(log)), "the first logs must be visible");
+        }
+        String objective = "Bring me 2 cherry logs";
+        var goal = sessions.runTool(ownerId, toolCall("set_goal", "{\"text\":\"" + objective + "\"}"), caller);
+        h.assertFalse(goal.error(), "the owner's goal was refused: " + goal.content());
+        long goalId = runtime.goals().board(ownerId).primary().orElseThrow().id();
+        var plan = sessions.runTool(ownerId, toolCall("queue_add", """
+                        {
+                          "goal": "%s",
+                          "goal_id": %d,
+                          "steps": [
+                            {"tool":"mine_blocks","args":"{\\"block\\":\\"minecraft:cherry_log\\",\\"count\\":2,\\"collect\\":true}"},
+                            {"tool":"wait","args":"{\\"seconds\\":10}"},
+                            {"tool":"give_items","args":"{\\"item\\":\\"minecraft:cherry_log\\",\\"count\\":2,\\"strict\\":true}"}
+                          ]
+                        }
+                        """.formatted(objective, goalId)), caller);
+        h.assertFalse(plan.error(), "the original gather and delivery plan was refused: " + plan.content());
+        AABB arena = new AABB(h.absoluteVec(new Vec3(0, 1, 0)), h.absoluteVec(new Vec3(12, 8, 12)));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    h.assertTrue(
+                            companion
+                                    .executionCoordinator()
+                                    .activeJob()
+                                    .filter(job -> job.tool().equals("wait"))
+                                    .isPresent(),
+                            "the initial mining job must settle before death");
+                    h.assertValueEqual(
+                            companion.inventory().countItem(Items.CHERRY_LOG), 2, "the first two logs were gathered");
+                    h.assertValueEqual(
+                            owner.getInventory().countItem(Items.CHERRY_LOG), 0, "death must precede delivery");
+                })
+                .thenExecute(() -> {
+                    kill(companion, h);
+                    var lost = cherryDrops(h, arena);
+                    h.assertValueEqual(
+                            lost.stream()
+                                    .mapToInt(drop -> drop.getItem().getCount())
+                                    .sum(),
+                            2,
+                            "death dropped both logs");
+                    lost.forEach(ItemEntity::discard);
+                    spareLogs.forEach(log -> h.setBlock(log, Blocks.CHERRY_LOG));
+                })
+                .thenWaitUntil(() -> h.assertTrue(
+                        replacement(manager, ownerId, dead).isPresent(), "the replacement body must respawn"))
+                .thenExecute(() -> {
+                    var back = replacement(manager, ownerId, dead).orElseThrow();
+                    h.assertValueEqual(
+                            back.inventory().countItem(Items.CHERRY_LOG),
+                            0,
+                            "the replacement starts without the lost logs");
+                    h.assertValueEqual(
+                            runtime.goals()
+                                    .board(ownerId)
+                                    .primary()
+                                    .orElseThrow()
+                                    .id(),
+                            goalId,
+                            "the original goal survives");
+                    spareLogs.forEach(log -> GameTestSupport.observeVisible(h, back, h.absolutePos(log)));
+                })
+                .thenWaitUntil(() -> {
+                    // Mock players do not walk to the toss. Perform the normal pickup after the drop's delay.
+                    var back = replacement(manager, ownerId, dead).orElseThrow();
+                    for (var delivery : back.delivered().entries()) {
+                        if (!delivery.itemId().equals("minecraft:cherry_log")
+                                || !(h.getLevel().getEntity(delivery.drop()) instanceof ItemEntity drop)
+                                || drop.hasPickUpDelay()) continue;
+                        owner.snapTo(drop.getX(), drop.getY(), drop.getZ(), 0, 0);
+                        drop.playerTouch(owner);
+                    }
+                    h.assertValueEqual(
+                            owner.getInventory().countItem(Items.CHERRY_LOG),
+                            2,
+                            "the owner must receive both replacement logs; jobs="
+                                    + back.executionCoordinator().queue().jobs());
+                    h.assertTrue(
+                            spareLogs.stream()
+                                    .allMatch(log -> h.getBlockState(log).isAir()),
+                            "the replacement logs must come from mining");
+                })
+                .thenSucceed();
+    }
+
+    private static List<ItemEntity> cherryDrops(GameTestHelper h, AABB arena) {
+        return h.getLevel()
+                .getEntitiesOfClass(
+                        ItemEntity.class, arena, drop -> drop.getItem().is(Items.CHERRY_LOG));
+    }
+
+    private static ToolCall toolCall(String name, String args) {
+        return new ToolCall(name, name, JsonParser.parseString(args).getAsJsonObject(), args, null);
     }
 
     /**

@@ -14,6 +14,8 @@ import java.nio.file.Path;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TerrainStoreTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-0000000000c1");
@@ -52,6 +54,33 @@ class TerrainStoreTest {
             assertEquals(42, loaded.generation());
             assertEquals("oak hollow", loaded.sites().getFirst().name());
             assertEquals("path", loaded.roads().getFirst().kind());
+        }
+    }
+
+    @ParameterizedTest
+    // The smaller map fits the old file envelope but exceeds the old decoder limit.
+    @ValueSource(ints = {2_300, TerrainGrid.MAX_CELLS})
+    void reopensTheTerrainCollectedAcrossALargeMap(int cells) {
+        TerrainGrid travelled = new TerrainGrid();
+        for (int i = 0; i < cells; i++) {
+            travelled.observe(new TerrainCell(
+                    new TerrainCell.CellKey("minecraft:overworld", 1000 + i, -1200),
+                    "minecraft:old_growth_birch_forest",
+                    71,
+                    false,
+                    "",
+                    24_000L + i));
+        }
+        try (var writer = new OwnerStoreWriter();
+                var store = new TerrainStore(dir, writer)) {
+            store.save(OWNER, travelled);
+        }
+        assertTrue(Files.isRegularFile(dir.resolve(OWNER + ".json")), "the map was saved");
+        try (var writer = new OwnerStoreWriter();
+                var reopened = new TerrainStore(dir, writer)) {
+            TerrainGrid loaded = reopened.grid(OWNER);
+            assertEquals(cells, loaded.size());
+            assertEquals(travelled.cells(), loaded.cells());
         }
     }
 
