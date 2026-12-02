@@ -1461,7 +1461,7 @@ public class CompanionEntity extends PathfinderMob {
     }
 
     /** One stack that left the body, with the id of the entity that now carries it. */
-    public record DeathDrop(UUID entity, String stack) {}
+    public record DeathDrop(UUID entity, String stack, String deliveryItemId) {}
 
     /**
      * Empties every slot the companion owns onto the ground at the death spot and returns what left, in one pass.
@@ -1477,7 +1477,7 @@ public class CompanionEntity extends PathfinderMob {
             }
             ItemStack copy = stack.copy();
             inventory.setItem(slot, ItemStack.EMPTY);
-            spawnDeathDrop(level, copy, dropped);
+            spawnDeathDrop(level, copy, dropped, true);
         }
         inventory.clearContent();
         for (EquipmentSlot slot : EquipmentSlot.values()) {
@@ -1487,15 +1487,21 @@ public class CompanionEntity extends PathfinderMob {
             }
             ItemStack copy = stack.copy();
             setItemSlot(slot, ItemStack.EMPTY);
-            spawnDeathDrop(level, copy, dropped);
+            spawnDeathDrop(level, copy, dropped, slot == EquipmentSlot.MAINHAND || slot == EquipmentSlot.OFFHAND);
         }
         return dropped;
     }
 
-    private void spawnDeathDrop(ServerLevel level, ItemStack stack, List<DeathDrop> dropped) {
+    private void spawnDeathDrop(ServerLevel level, ItemStack stack, List<DeathDrop> dropped, boolean deliverable) {
         ItemEntity entity = spawnAtLocation(level, stack);
         dropped.add(new DeathDrop(
-                entity == null ? null : entity.getUUID(), stack.getHoverName().getString() + " x" + stack.getCount()));
+                entity == null ? null : entity.getUUID(),
+                stack.getHoverName().getString() + " x" + stack.getCount(),
+                deliverable
+                        ? net.minecraft.core.registries.BuiltInRegistries.ITEM
+                                .getKey(stack.getItem())
+                                .toString()
+                        : null));
     }
 
     public void dropInventory() {

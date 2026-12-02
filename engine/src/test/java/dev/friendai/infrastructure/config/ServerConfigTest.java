@@ -460,4 +460,21 @@ class ServerConfigTest {
         assertNotNull(c.agent);
         assertTrue(problems.contains("agent was missing"), problems.toString());
     }
+
+    @Test
+    void validatesReasoningEffortForEachProvider() {
+        var config = ServerConfig.defaults();
+        var claude = new ServerConfig.ProfileConfig();
+        claude.provider = "anthropic";
+        claude.reasoningEffort = "minimal";
+        var openai = new ServerConfig.ProfileConfig();
+        openai.provider = "openai";
+        openai.reasoningEffort = " MINIMAL ";
+        config.profiles.put("claude", claude);
+        config.profiles.put("openai", openai);
+
+        config.validate();
+        org.junit.jupiter.api.Assertions.assertNull(claude.reasoningEffort);
+        assertEquals("minimal", openai.reasoningEffort);
+    }
 }

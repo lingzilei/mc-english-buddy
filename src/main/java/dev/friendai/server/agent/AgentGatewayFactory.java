@@ -78,7 +78,8 @@ public final class AgentGatewayFactory {
                 dialogue = new LlmClient(
                         ProviderRegistry.withBuiltins(transport),
                         cfg.toLlmProfile(cfg.agent.dialogue, System::getenv),
-                        streaming);
+                        streaming,
+                        timeout);
             } catch (ConfigException e) {
                 // Keep the conversation route tool-free even if its profile cannot be opened.
                 dialogue = (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);

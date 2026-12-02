@@ -224,7 +224,9 @@ public final class StreamSpeechPolicy {
                 || endsAtLineBreak(text)
                 || endsInsideNumber(text)
                 || hasOpenFence(text)
-                || text.lastIndexOf('[') > text.lastIndexOf(']')) {
+                || text.lastIndexOf('[') > text.lastIndexOf(']')
+                || text.lastIndexOf('（') > text.lastIndexOf('）')
+                || text.lastIndexOf('【') > text.lastIndexOf('】')) {
             return false;
         }
         String trimmed = text.strip();

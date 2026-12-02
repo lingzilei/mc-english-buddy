@@ -26,7 +26,23 @@ public final class VoiceState {
 
     private static volatile Snapshot current = new Snapshot(Kind.IDLE, null, System.currentTimeMillis(), null);
 
+    // Kept separate so a press that resumes local capture on the same tick cannot overwrite the notice.
+    private static volatile Snapshot liveDisconnect;
+
     private VoiceState() {}
+
+    static void showLiveDisconnect() {
+        liveDisconnect = new Snapshot(
+                Kind.ERROR, UserMessage.of("friendai.voice.hud.live_disconnected"), System.currentTimeMillis(), null);
+    }
+
+    static void clearLiveDisconnect() {
+        liveDisconnect = null;
+    }
+
+    static Snapshot liveDisconnect() {
+        return liveDisconnect;
+    }
 
     public static void set(Kind kind, UserMessage message) {
         current = new Snapshot(kind, message, System.currentTimeMillis(), null);

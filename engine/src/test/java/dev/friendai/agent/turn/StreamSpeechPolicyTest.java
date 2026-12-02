@@ -22,6 +22,8 @@ class StreamSpeechPolicyTest {
         assertInstanceOf(StreamSpeechPolicy.Hold.class, policy.offer("Go home. [回家！", true));
         var finish = assertInstanceOf(StreamSpeechPolicy.Speak.class, policy.finish("]", true, "Go home. [回家！]"));
         assertEquals("Go home. [回家！]", finish.text());
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, policy().offer("Go home. （回家！", true));
+        assertInstanceOf(StreamSpeechPolicy.Hold.class, policy().offer("Go home. 【回家！", true));
     }
 
     @Test

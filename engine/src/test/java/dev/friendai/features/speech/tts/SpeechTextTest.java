@@ -10,9 +10,9 @@ class SpeechTextTest {
     void chineseHintsAreSilentEvenWhenTheyContainPunctuation() {
         assertEquals(
                 List.of("Let's make a torch. Ready?"),
-                SpeechText.cleanAndSplit("Let's make a torch. [做火把！] Ready?", 150));
-        assertEquals(List.of(), SpeechText.cleanAndSplit("[往家走]", 150));
-        assertEquals(List.of("Pick [torch]."), SpeechText.cleanAndSplit("Pick [torch].", 150));
+                SpeechText.cleanAndSplit("Let's make a torch. [做火把！] Ready?", 150, true));
+        assertEquals(List.of(), SpeechText.cleanAndSplit("[往家走]", 150, true));
+        assertEquals(List.of("Pick [torch]."), SpeechText.cleanAndSplit("Pick [torch].", 150, true));
     }
 
     @Test
@@ -39,5 +39,12 @@ class SpeechTextTest {
     void blankInputProducesNothing() {
         assertEquals(List.of(), SpeechText.cleanAndSplit("   ", 100));
         assertEquals(List.of(), SpeechText.cleanAndSplit(null, 100));
+    }
+
+    @Test
+    void ordinaryChineseInBracketsIsSpokenByDefault() {
+        assertEquals(List.of("Say [你好]."), SpeechText.cleanAndSplit("Say [你好].", 100));
+        assertEquals(List.of("Go now."), SpeechText.cleanAndSplit("Go （走）【快走】 now. [往家走", 100, true));
+        assertEquals(List.of("Go （走）【快走】 now. [往家走"), SpeechText.cleanAndSplit("Go （走）【快走】 now. [往家走", 100));
     }
 }

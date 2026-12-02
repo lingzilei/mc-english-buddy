@@ -368,4 +368,43 @@ public class VoiceTests {
             h.succeed();
         });
     }
+
+    @GameTest
+    public void ownerPrivateReplyAtOneHundredBlocksCarriesAudibleSpeech(GameTestHelper h) {
+        var receiver = GameTestSupport.onlinePlayer(h, "voice-private-far", 2, 75, 2);
+        var owner = receiver.player();
+        var server = h.getLevel().getServer();
+        var companion = CompanionManager.get(server).summon(owner);
+        enableSpeech(h, owner);
+        owner.setPos(companion.getX(), companion.getY() + 100, companion.getZ());
+        var speaker = new dev.friendai.server.agent.chat.CompanionSpeaker(
+                server, owner.getUUID(), () -> "Max", () -> 100, ignored -> {}, companion::getUUID, () -> 64);
+        speaker.say("Can you hear me?", dev.friendai.features.conversation.Audience.PRIVATE, owner.getUUID());
+        speaker.say("Nearby only.", dev.friendai.features.conversation.Audience.PUBLIC, owner.getUUID());
+
+        var spoken = new ArrayList<dev.friendai.protocol.speech.CompanionSpeechView>();
+        Object packet;
+        while ((packet = receiver.channel().outboundMessages().poll()) != null) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof ProtocolViewS2CPayload view
+                    && CompanionSpeechProtocolViewCodec.decode(view.data()) instanceof DecodeResult.Valid(var result)) {
+                spoken.add(result.value());
+            }
+        }
+        h.assertValueEqual(spoken.size(), 1, "only the private reply travels beyond the nearby range");
+        var reply = spoken.getFirst();
+        var mix = dev.friendai.features.speech.SpatialAudio.mix(
+                owner.getX(),
+                owner.getY(),
+                owner.getZ(),
+                0,
+                companion.getX(),
+                companion.getY(),
+                companion.getZ(),
+                reply.audibleRange(),
+                reply.privateOwner());
+        h.assertValueEqual(mix.level(), 1d, "the private reply is audible at 100 blocks");
+        h.assertValueEqual(reply.text(), "Can you hear me?", "the owner's reply");
+        h.succeed();
+    }
 }

@@ -39,7 +39,8 @@ public final class LocalOrderExecutor {
                         companion.getName().getString(),
                         reply,
                         companion.getUUID(),
-                        runtime.config().chat.nearbyRadius());
+                        runtime.config().chat.nearbyRadius(),
+                        owner.equals(sender.getUUID()));
             }
         }
         return true;

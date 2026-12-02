@@ -16,11 +16,11 @@ import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.SpeechGate;
-import dev.friendai.features.speech.tts.SpeechQueue;
 import dev.friendai.features.speech.tts.SpeechText;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.features.speech.tts.VoiceModel;
 import dev.friendai.features.speech.tts.VoiceModels;
+import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
@@ -51,8 +51,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The client's speech output: one worker synthesizes and plays replies in order. The render thread only
- * resolves the settings, enqueues text, and shows toasts; everything else happens on the worker.
+ * The client's speech output plays replies in order and overlaps speech with one queued synthesis.
+ * The render thread resolves settings, enqueues text and updates the spatial snapshot.
  * Spatial replies sample the world on the client tick and the worker reads the volatile mix snapshot.
  */
 public final class SpeechRuntime {
@@ -65,12 +65,17 @@ public final class SpeechRuntime {
         thread.setDaemon(true);
         return thread;
     });
+    private static final ExecutorService SYNTHESIS = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "friendai-tts-synthesis");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static final HttpClient HTTP =
             HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
     private static final TtsClient TTS = TtsClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(20)));
     private static final SpeechOutput OUTPUT = new SpeechOutput();
 
-    private static final SpeechQueue<Chunk> QUEUE = new SpeechQueue<>();
+    private static final SpeechPrefetch<Chunk> QUEUE = new SpeechPrefetch<>(SpeechRuntime::submitSynthesis);
     private static boolean draining;
     private static int generation;
     private static SpeechEngine cachedEngine;
@@ -78,9 +83,6 @@ public final class SpeechRuntime {
     private static long lastToastAt;
     private static String lastToastKey;
     private static volatile Plan playingPlan;
-    /** The synthesis a stop would otherwise have to wait for; cancelling it releases the speech worker at once. */
-    private static volatile CompletableFuture<TtsClip> pendingClip;
-
     private static volatile SpatialAudio.Mix mix = SpatialAudio.CENTER;
     private static ClientSessionId sessionId;
     private static boolean externalPlaybackActive;
@@ -103,7 +105,9 @@ public final class SpeechRuntime {
             String backend,
             boolean spatial,
             UUID companionId,
-            int range) {}
+            int range,
+            boolean privateOwner,
+            SpatialAudio.Mix initialMix) {}
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
     private record Chunk(String text, Plan plan, ClientSessionId sessionId) {}
@@ -135,7 +139,7 @@ public final class SpeechRuntime {
         if (chunks.isEmpty()) {
             return;
         }
-        enqueue(chunks, resolve(cfg, false, null, 0), currentSession());
+        enqueue(chunks, resolve(cfg, false, null, 0, false, SpatialAudio.CENTER), currentSession());
     }
 
     /** Speaks the localized sample sentence, whether or not speech is enabled, and reports the outcome. */
@@ -151,7 +155,7 @@ public final class SpeechRuntime {
     public static void test(ClientConfig.TtsSection cfg) {
         if (!allowsLocalPlayback()) return;
         stop();
-        Plan plan = resolve(cfg, false, null, 0);
+        Plan plan = resolve(cfg, false, null, 0, false, SpatialAudio.CENTER);
         String sample = Component.translatable("friendai.voice.tts.sample").getString();
         int gen;
         ClientSessionId expectedSession;
@@ -163,7 +167,12 @@ public final class SpeechRuntime {
         }
         WORKER.execute(() -> {
             try {
-                playOne(sample, plan, gen, expectedSession, permit);
+                SpeechPrefetch.Work<Chunk> work;
+                synchronized (LOCK) {
+                    if (!isCurrentLocked(gen, expectedSession)) return;
+                    work = QUEUE.begin(new Chunk(sample, plan, expectedSession));
+                }
+                playOne(work, gen, permit, false);
                 if (isCurrent(gen, expectedSession)) {
                     Minecraft.getInstance().execute(() -> {
                         if (isCurrent(gen, expectedSession)) {
@@ -171,6 +180,8 @@ public final class SpeechRuntime {
                         }
                     });
                 }
+            } catch (CancellationException stopped) {
+                // Stopping a preview is intentional.
             } catch (UserFacingException e) {
                 UserMessage message = e.userMessage();
                 if (isCurrent(gen, expectedSession)) {
@@ -179,7 +190,7 @@ public final class SpeechRuntime {
                     });
                 }
             } catch (RuntimeException e) {
-                LOGGER.warn("Speech test failed: {}", e.toString());
+                LOGGER.warn("Speech test failed: {}", e.getClass().getSimpleName());
                 if (isCurrent(gen, expectedSession)) {
                     Minecraft.getInstance().execute(() -> {
                         if (isCurrent(gen, expectedSession)) {
@@ -200,7 +211,7 @@ public final class SpeechRuntime {
             return true;
         }
         synchronized (LOCK) {
-            return QUEUE.size() > 0;
+            return QUEUE.size() > 0 || QUEUE.isSynthesizing();
         }
     }
 
@@ -218,26 +229,14 @@ public final class SpeechRuntime {
         synchronized (LOCK) {
             generation++;
             QUEUE.clear();
+            mix = SpatialAudio.CENTER;
+            playingPlan = null;
+            OUTPUT.stop();
         }
         reportIncompleteStream();
         STREAM.invalidate();
         streamSession = -1;
         deferredSpeech.clear();
-        playingPlan = null;
-        mix = SpatialAudio.CENTER;
-        cancelPendingSynthesis();
-        OUTPUT.stop();
-    }
-
-    /**
-     * Releases the speech worker from a provider that has not answered yet. The worker's {@code join} then throws, the
-     * stale chunk is dropped by the generation check, and the queue is drained for the next reply.
-     */
-    private static void cancelPendingSynthesis() {
-        CompletableFuture<TtsClip> pending = pendingClip;
-        if (pending != null) {
-            pending.cancel(true);
-        }
     }
 
     /** Called when the settings change: releases the engine so the next reply uses the new one. */
@@ -251,7 +250,7 @@ public final class SpeechRuntime {
         }
         if (closing != null) {
             // Closing a local engine waits for a synthesis holding it, so it must not run on the render thread.
-            WORKER.execute(closing::close);
+            SYNTHESIS.execute(closing::close);
         }
     }
 
@@ -262,9 +261,9 @@ public final class SpeechRuntime {
             externalPlaybackActive = false;
             generation++;
             QUEUE.clear();
+            playingPlan = null;
+            OUTPUT.stop();
         }
-        cancelPendingSynthesis();
-        OUTPUT.stop();
     }
 
     public static void onDisconnect(ClientSessionId disconnectedSession) {
@@ -290,6 +289,7 @@ public final class SpeechRuntime {
         }
         invalidate();
         OUTPUT.close();
+        SYNTHESIS.shutdown();
         WORKER.shutdown();
         try {
             WORKER.awaitTermination(2, TimeUnit.SECONDS);
@@ -301,11 +301,12 @@ public final class SpeechRuntime {
     /** A speech packet from the server, on the client thread, tied to its originating connection. */
     public static void onCompanionSpeech(ClientSessionId expectedSession, CompanionSpeechView payload) {
         speak(
-                payload.companion(),
                 payload.text(),
                 payload.addressee(),
                 payload.companionId(),
                 payload.audibleRange(),
+                payload.privateOwner(),
+                payload.chineseHints(),
                 expectedSession);
     }
 
@@ -333,11 +334,12 @@ public final class SpeechRuntime {
             }
             if (streaming) {
                 speak(
-                        payload.companion(),
                         sentence.text(),
                         payload.addressee(),
                         payload.companionId(),
                         payload.audibleRange(),
+                        payload.privateOwner(),
+                        payload.chineseHints(),
                         expectedSession);
             } else {
                 deferredSpeech.add(sentence.text());
@@ -346,11 +348,12 @@ public final class SpeechRuntime {
         if (payload.last() && !streaming) {
             for (String text : deferredSpeech) {
                 speak(
-                        payload.companion(),
                         text,
                         payload.addressee(),
                         payload.companionId(),
                         payload.audibleRange(),
+                        payload.privateOwner(),
+                        payload.chineseHints(),
                         expectedSession);
             }
             deferredSpeech.clear();
@@ -358,11 +361,12 @@ public final class SpeechRuntime {
     }
 
     private static void speak(
-            String companion,
             String text,
             UUID addressee,
             UUID companionId,
             int audibleRange,
+            boolean privateOwner,
+            boolean chineseHints,
             ClientSessionId expectedSession) {
         if (!allowsLocalPlayback()) return;
         Minecraft minecraft = Minecraft.getInstance();
@@ -381,24 +385,18 @@ public final class SpeechRuntime {
         if (!shouldSpeak) {
             return;
         }
-        Entity source = null;
-        if (cfg.spatial) {
-            source = minecraft.level.getEntity(companionId);
-            if (!(source instanceof CompanionEntity)) {
-                return;
-            }
-        }
-        List<String> chunks = SpeechText.cleanAndSplit(text, cfg.maxChars);
+        boolean ownerReply = privateOwner && addressee.equals(minecraft.player.getUUID());
+        Entity source = cfg.spatial ? minecraft.level.getEntity(companionId) : null;
+        if (cfg.spatial && !ownerReply && !(source instanceof CompanionEntity)) return;
+        List<String> chunks = SpeechText.cleanAndSplit(text, cfg.maxChars, chineseHints);
         if (chunks.isEmpty()) {
             return;
         }
         int range = Math.max(1, Math.min(128, audibleRange));
-        if (source != null) {
-            mix = mixFor(minecraft.player, source, range);
-        } else {
-            mix = SpatialAudio.CENTER;
-        }
-        enqueue(chunks, resolve(cfg, source != null, companionId, range), expectedSession);
+        SpatialAudio.Mix initial = source instanceof CompanionEntity
+                ? mixFor(minecraft.player, source, range, ownerReply)
+                : SpatialAudio.CENTER;
+        enqueue(chunks, resolve(cfg, cfg.spatial, companionId, range, ownerReply, initial), expectedSession);
     }
 
     /**
@@ -414,14 +412,19 @@ public final class SpeechRuntime {
         if (minecraft.level == null || minecraft.player == null) {
             return;
         }
-        if (!(minecraft.level.getEntity(plan.companionId()) instanceof CompanionEntity source)
-                || source.isDeadOrDying()
-                || source.isRemoved()) {
+        Entity entity = minecraft.level.getEntity(plan.companionId());
+        if (entity instanceof CompanionEntity source && !source.isDeadOrDying() && !source.isRemoved()) {
+            if (plan.spatial()) updateMix(plan, mixFor(minecraft.player, source, plan.range(), plan.privateOwner()));
+        } else if (plan.privateOwner() && !(entity instanceof CompanionEntity)) {
+            updateMix(plan, SpatialAudio.CENTER);
+        } else if (playingPlan == plan) {
             stop();
-            return;
         }
-        if (plan.spatial()) {
-            mix = mixFor(minecraft.player, source, plan.range());
+    }
+
+    private static void updateMix(Plan plan, SpatialAudio.Mix current) {
+        synchronized (LOCK) {
+            if (playingPlan == plan) mix = current;
         }
     }
 
@@ -444,36 +447,32 @@ public final class SpeechRuntime {
     private static void drain() {
         try {
             while (true) {
-                Chunk chunk;
+                SpeechPrefetch.Work<Chunk> work;
                 int gen;
                 PlaybackGate.Permit permit;
                 synchronized (LOCK) {
-                    chunk = QUEUE.poll();
-                    if (chunk == null) {
-                        return;
-                    }
-                    if (closed || !chunk.sessionId().equals(sessionId)) continue;
+                    work = QUEUE.poll();
+                    if (work == null) return;
                     gen = generation;
                     // The permit is taken before synthesis; a stop invalidates it before the device opens.
                     permit = OUTPUT.permit();
                 }
+                Chunk chunk = work.item();
                 try {
-                    playOne(chunk.text(), chunk.plan(), gen, chunk.sessionId(), permit);
+                    playOne(work, gen, permit, true);
                 } catch (UserFacingException e) {
-                    if (!isCurrent(gen, chunk.sessionId())) continue;
                     synchronized (LOCK) {
+                        if (!isCurrentLocked(gen, chunk.sessionId())) continue;
                         QUEUE.clear();
                     }
                     toastOnce(e.userMessage(), gen, chunk.sessionId());
                 } catch (RuntimeException e) {
-                    if (!isCurrent(gen, chunk.sessionId())) continue;
-                    LOGGER.warn("Speech failed: {}", e.toString());
                     synchronized (LOCK) {
+                        if (!isCurrentLocked(gen, chunk.sessionId())) continue;
                         QUEUE.clear();
                     }
+                    LOGGER.warn("Speech failed: {}", e.getClass().getSimpleName());
                     toastOnce(UserMessage.of("friendai.voice.tts.error.failed"), gen, chunk.sessionId());
-                } finally {
-                    playingPlan = null;
                 }
             }
         } finally {
@@ -490,14 +489,26 @@ public final class SpeechRuntime {
         }
     }
 
-    private static void playOne(
-            String text, Plan plan, int gen, ClientSessionId expectedSession, PlaybackGate.Permit permit) {
-        if (!isCurrent(gen, expectedSession)) return;
-        if (plan == null) {
-            throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
-        }
-        playingPlan = plan;
-        ResolvedTts settings = plan.settings();
+    private static CompletableFuture<TtsClip> submitSynthesis(Chunk chunk) {
+        CompletableFuture<TtsClip> result = new CompletableFuture<>();
+        SYNTHESIS.execute(() -> {
+            if (result.isDone()) return;
+            try {
+                CompletableFuture<TtsClip> synthesis = synthesize(chunk);
+                CancelLink.link(result, synthesis);
+                synthesis.whenComplete((clip, error) -> {
+                    if (error == null) result.complete(clip);
+                    else result.completeExceptionally(error);
+                });
+            } catch (RuntimeException failure) {
+                result.completeExceptionally(failure);
+            }
+        });
+        return result;
+    }
+
+    private static CompletableFuture<TtsClip> synthesize(Chunk chunk) {
+        ResolvedTts settings = chunk.plan().settings();
         boolean installed = true;
         if (settings.local()) {
             VoiceModel model = VoiceModels.byId(settings.voice())
@@ -505,48 +516,31 @@ public final class SpeechRuntime {
             installed = models().isInstalled(model);
         }
         UserMessage readiness = VoiceReadiness.tts(settings, installed);
-        if (readiness != null) {
-            throw new UserFacingException(readiness);
-        }
-        SpeechEngine engine = engine(settings);
+        if (readiness != null) throw new UserFacingException(readiness);
+        return engine(settings).synthesize(chunk.text());
+    }
+
+    private static void playOne(
+            SpeechPrefetch.Work<Chunk> work, int gen, PlaybackGate.Permit permit, boolean prefetch) {
+        Chunk chunk = work.item();
+        Plan plan = chunk.plan();
         TtsClip clip;
-        CompletableFuture<TtsClip> synthesis = engine.synthesize(text);
-        // A stop cancels this future; the join below then returns at once instead of waiting out the provider.
-        pendingClip = synthesis;
-        synchronized (LOCK) {
-            // A stop between the request and the assignment above would otherwise be missed, leaving the worker to
-            // wait for an answer nobody will hear.
-            if (!isCurrentLocked(gen, expectedSession)) {
-                synthesis.cancel(true);
-            }
-        }
         try {
-            clip = synthesis.join();
-        } catch (CancellationException stopped) {
-            // The reply was stopped before the provider answered; there is nothing to report and nothing to play.
-            throw stopped;
+            clip = work.clip().join();
         } catch (CompletionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof UserFacingException uf) {
-                throw uf;
-            }
-            LOGGER.warn("Speech synthesis failed: {}", cause == null ? e.toString() : cause.toString());
-            throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
-        } finally {
-            if (pendingClip == synthesis) {
-                pendingClip = null;
-            }
+            if (e.getCause() instanceof UserFacingException userFacing) throw userFacing;
+            throw e;
         }
         synchronized (LOCK) {
-            if (!isCurrentLocked(gen, expectedSession)) {
-                return;
-            }
+            if (!isCurrentLocked(gen, chunk.sessionId())) return;
+            playingPlan = plan;
+            mix = plan.initialMix();
+            QUEUE.playing(work, prefetch);
         }
-        playingPlan = plan;
         try {
             OUTPUT.play(
                     clip,
-                    plan.backend(),
+                    plan.privateOwner() ? "builtin" : plan.backend(),
                     new SpeechBackend.Request(
                             plan.volume(),
                             plan.device(),
@@ -555,7 +549,10 @@ public final class SpeechRuntime {
                             plan.range()),
                     permit);
         } finally {
-            playingPlan = null;
+            synchronized (LOCK) {
+                QUEUE.finished();
+                playingPlan = null;
+            }
         }
     }
 
@@ -564,10 +561,11 @@ public final class SpeechRuntime {
         return current == null ? SpatialAudio.CENTER : current;
     }
 
-    private static SpatialAudio.Mix mixFor(Player player, Entity source, int range) {
+    private static SpatialAudio.Mix mixFor(Player player, Entity source, int range, boolean privateOwner) {
         Vec3 ears = player.getEyePosition();
         Vec3 mouth = source.getEyePosition();
-        return SpatialAudio.mix(ears.x, ears.y, ears.z, player.getYRot(), mouth.x, mouth.y, mouth.z, range);
+        return SpatialAudio.mix(
+                ears.x, ears.y, ears.z, player.getYRot(), mouth.x, mouth.y, mouth.z, range, privateOwner);
     }
 
     private static SpeechEngine engine(ResolvedTts settings) {
@@ -676,7 +674,13 @@ public final class SpeechRuntime {
         return config == null || config.voice == null || config.voice.streamReplies;
     }
 
-    private static Plan resolve(ClientConfig.TtsSection cfg, boolean spatial, UUID companionId, int range) {
+    private static Plan resolve(
+            ClientConfig.TtsSection cfg,
+            boolean spatial,
+            UUID companionId,
+            int range,
+            boolean privateOwner,
+            SpatialAudio.Mix initialMix) {
         return new Plan(
                 VoiceConfig.resolveTts(
                         cfg, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv),
@@ -685,6 +689,8 @@ public final class SpeechRuntime {
                 cfg.playback,
                 spatial,
                 companionId,
-                range);
+                range,
+                privateOwner,
+                initialMix);
     }
 }

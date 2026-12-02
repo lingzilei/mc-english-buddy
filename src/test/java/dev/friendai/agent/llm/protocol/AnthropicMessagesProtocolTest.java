@@ -166,7 +166,9 @@ class AnthropicMessagesProtocolTest {
                         .stopReason());
         assertEquals(
                 StopReason.MAX_TOKENS,
-                protocol.fromWire(json("{\"stop_reason\":\"max_tokens\",\"content\":[]}"))
+                protocol.fromWire(
+                                json(
+                                        "{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"Partial reply\"}]}"))
                         .stopReason());
     }
 
@@ -203,6 +205,106 @@ class AnthropicMessagesProtocolTest {
             assertEquals("/messages", r.path());
             assertEquals("2023-06-01", r.header("anthropic-version"));
             assertEquals("k", r.header("x-api-key"));
+        }
+    }
+
+    @Test
+    void thinkingAndVisibleTextShareTheOutputBudget() {
+        var messages = List.of(Message.user("go"));
+        var tool = new ToolSpec("stay", "Stay put", new JsonObject());
+        var system = SystemPrompt.of("SYS");
+        var telemetry = dev.friendai.agent.llm.RequestTelemetry.NONE;
+        JsonObject action = protocol.toWire(
+                new LlmRequest("claude-x", system, messages, List.of(tool), null, 512, false, telemetry, "high"));
+        assertEquals("adaptive", action.getAsJsonObject("thinking").get("type").getAsString());
+        assertEquals(
+                "high", action.getAsJsonObject("output_config").get("effort").getAsString());
+        org.junit.jupiter.api.Assertions.assertTrue(action.get("max_tokens").getAsInt() > 512);
+
+        JsonObject dialogue = protocol.toWire(
+                new LlmRequest("claude-x", system, messages, List.of(), null, 512, false, telemetry, "high"));
+        assertEquals(
+                "adaptive", dialogue.getAsJsonObject("thinking").get("type").getAsString());
+        org.junit.jupiter.api.Assertions.assertTrue(dialogue.get("max_tokens").getAsInt() > 512);
+    }
+
+    @Test
+    void aThinkingOnlyTruncationIsReportedAsAProviderFailure() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                dev.friendai.agent.llm.model.LlmException.class, () -> protocol.fromWire(json("""
+                        {"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"max_tokens"}
+                        """)));
+    }
+
+    @Test
+    void sendsSignedThinkingUnmodifiedAlongsideTheCorrespondingToolCallAndResult() throws Exception {
+        try (var server = new MockHttpServer()) {
+            var endpoint = new Endpoint(server.baseUrl(), "synthetic", AuthStyle.X_API_KEY);
+            var content = json("""
+                    {"stop_reason":"tool_use","content":[
+                      {"type":"thinking","thinking":"","signature":"first"},
+                      {"type":"tool_use","id":"a","name":"stay","input":{}},
+                      {"type":"redacted_thinking","data":"opaque"},
+                      {"type":"thinking","thinking":"progress","signature":"second"},
+                      {"type":"tool_use","id":"b","name":"stay","input":{}}]}
+                    """);
+            server.enqueue(200, content.toString());
+            server.enqueue(200, """
+                    {"stop_reason":"end_turn","content":[{"type":"text","text":"I stayed."}]}
+                    """);
+            var tool = new ToolSpec("stay", "Stay put", new JsonObject());
+            var prompt = SystemPrompt.of("SYS");
+            var telemetry = dev.friendai.agent.llm.RequestTelemetry.NONE;
+            var line = Message.user("Stay.");
+            var first = protocol.complete(
+                            endpoint,
+                            new LlmRequest(
+                                    "claude-sonnet-5-5",
+                                    prompt,
+                                    List.of(line),
+                                    List.of(tool),
+                                    0.7,
+                                    1024,
+                                    false,
+                                    telemetry,
+                                    "high"))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            var memory = new dev.friendai.agent.turn.ConversationMemory(8);
+            memory.add(line);
+            var assistant = Message.assistant("A claim the tool did not confirm.", first.toolCalls(), first.thinking());
+            memory.add(assistant);
+            memory.amendText(assistant, "[silent]");
+            memory.add(Message.toolResult("a", "stay", "ok"));
+            memory.add(Message.toolResult("b", "stay", "ok"));
+            var second = protocol.complete(
+                            endpoint,
+                            new LlmRequest(
+                                    "claude-sonnet-5-5",
+                                    prompt,
+                                    memory.snapshot(),
+                                    List.of(tool),
+                                    0.7,
+                                    1024,
+                                    false,
+                                    telemetry,
+                                    "high"))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("I stayed.", second.text());
+            var wire = json(server.requests().getLast().body());
+            assertFalse(wire.has("temperature"));
+            assertEquals(
+                    "adaptive", wire.getAsJsonObject("thinking").get("type").getAsString());
+            var messages = wire.getAsJsonArray("messages");
+            var echoed = messages.get(1).getAsJsonObject().getAsJsonArray("content");
+            var expected = new JsonArray();
+            var signed = content.getAsJsonArray("content");
+            expected.add(signed.get(0));
+            expected.add(json("{\"type\":\"text\",\"text\":\"[silent]\"}"));
+            for (int index = 1; index < signed.size(); index++) expected.add(signed.get(index));
+            assertEquals(expected, echoed);
+            assertEquals(
+                    2,
+                    messages.get(2).getAsJsonObject().getAsJsonArray("content").size());
         }
     }
 }

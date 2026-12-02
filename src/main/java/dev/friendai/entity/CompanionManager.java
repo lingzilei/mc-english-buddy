@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
@@ -47,7 +46,7 @@ public final class CompanionManager {
     private record TransientCarry(
             List<dev.friendai.features.cooking.minecraft.FurnaceJob> furnaces,
             List<dev.friendai.features.crafting.StationLease.Kept> leases,
-            Set<Long> deliveryRepairAttempts) {}
+            ExecutionCoordinator.DeliveryDeathCarry delivery) {}
 
     private final MinecraftServer server;
     private ServerRuntime runtime;
@@ -152,7 +151,12 @@ public final class CompanionManager {
                 new TransientCarry(
                         companion.furnaceJobs().all(),
                         companion.stationLease().snapshot(),
-                        companion.executionCoordinator().deliveryRepairAttempts()));
+                        companion
+                                .executionCoordinator()
+                                .captureDeliveryDeathCarry(dropped.stream()
+                                        .map(CompanionEntity.DeathDrop::deliveryItemId)
+                                        .filter(java.util.Objects::nonNull)
+                                        .collect(java.util.stream.Collectors.toUnmodifiableSet()))));
         pendingDeaths.put(owner, companion.getUUID());
     }
 
@@ -278,7 +282,7 @@ public final class CompanionManager {
     private void restoreCarry(CompanionEntity companion, UUID owner) {
         TransientCarry carried = transientCarry.remove(owner);
         if (carried != null) {
-            companion.executionCoordinator().restoreDeliveryRepairAttempts(carried.deliveryRepairAttempts());
+            companion.executionCoordinator().restoreDeliveryDeathCarry(carried.delivery());
         }
         CompanionCarryData.get(server).carry(owner).ifPresent(companion::restoreCarry);
         if (carried != null) {

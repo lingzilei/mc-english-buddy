@@ -169,6 +169,7 @@ public final class QueueSave {
                         FailurePolicy.valueOf(p.get("onFailure").getAsString()),
                         definition,
                         cursor,
+                        // Older plans keep guard repair enabled. Delivery stock also requires live death evidence.
                         !p.has("autoRepair") || p.get("autoRepair").getAsBoolean()));
             }
             for (int planIndex = 0; planIndex < plans.size(); planIndex++) {

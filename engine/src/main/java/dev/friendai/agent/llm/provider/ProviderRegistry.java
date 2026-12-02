@@ -142,10 +142,7 @@ public final class ProviderRegistry {
 
     public Route resolve(LlmProfile profile) {
         ProviderPreset preset = requirePreset(profile);
-        List<RoutingRule> rules = profile.routingOverride() != null ? profile.routingOverride() : preset.routing();
-        RoutingRule rule = rules.stream()
-                .filter(r -> r.matches(profile.model()))
-                .findFirst()
+        RoutingRule rule = matchingRule(preset, profile.model(), profile.routingOverride())
                 .orElseThrow(
                         () -> new ConfigException(UserMessage.of("friendai.error.config.no_route", profile.model())));
         LlmProtocol protocol = protocols.get(rule.protocol());
@@ -154,6 +151,20 @@ public final class ProviderRegistry {
         }
         String base = firstNonBlank(profile.baseUrl(), rule.baseUrlOverride(), preset.defaultBaseUrl());
         return route(protocol, preset, profile, base);
+    }
+
+    /** Identifies the actual request protocol without constructing an endpoint or resolving credentials. */
+    public Optional<String> requestProtocol(String provider, String model, List<RoutingRule> override) {
+        return preset(provider)
+                .flatMap(preset -> matchingRule(preset, model, override))
+                .map(RoutingRule::protocol);
+    }
+
+    private static Optional<RoutingRule> matchingRule(ProviderPreset preset, String model, List<RoutingRule> override) {
+        List<RoutingRule> rules = override == null ? preset.routing() : override;
+        return rules.stream()
+                .filter(rule -> rule != null && rule.modelGlob() != null && rule.matches(model))
+                .findFirst();
     }
 
     public Route resolveModels(LlmProfile profile) {

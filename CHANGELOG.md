@@ -6,6 +6,17 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+
+- Live voice releases the local microphone and narration after a sustained bridge disconnect.
+- Chinese requests and common English requests for help reach the profile that can act in the world.
+- Queued deliveries with a short supply hand over what is available. Automatic delivery recovery requires loss recorded during a death in the current server session.
+- Anthropic tool calls work with reasoning configured. The dialogue profile uses the shared request deadline.
+- Cloud speech distinguishes authentication, quota and network failures.
+- Owners can hear private replies beyond nearby range or when the companion is outside their view.
+- The next utterance can synthesize during playback. Stopping speech also cancels the prefetched utterance.
+- Narration keeps ordinary Chinese text and skips bracketed Chinese hints when English practice hints are enabled.
+
 ## [0.238.0-family.1] - 2026-12-03
 
 ### Added

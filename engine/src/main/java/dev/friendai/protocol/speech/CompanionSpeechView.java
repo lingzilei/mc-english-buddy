@@ -4,7 +4,18 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** A bounded speech event addressed to one authenticated client. */
-public record CompanionSpeechView(String companion, String text, UUID addressee, UUID companionId, int audibleRange) {
+public record CompanionSpeechView(
+        String companion,
+        String text,
+        UUID addressee,
+        UUID companionId,
+        int audibleRange,
+        boolean privateOwner,
+        boolean chineseHints) {
+    public CompanionSpeechView(String companion, String text, UUID addressee, UUID companionId, int audibleRange) {
+        this(companion, text, addressee, companionId, audibleRange, false, false);
+    }
+
     public CompanionSpeechView {
         Objects.requireNonNull(companion);
         Objects.requireNonNull(text);

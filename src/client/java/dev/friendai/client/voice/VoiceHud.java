@@ -53,7 +53,8 @@ public final class VoiceHud {
 
     private static void render(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         float dt = Math.min(0.1f, Math.max(0f, delta.getRealtimeDeltaTicks()) / 20f);
-        VoiceState.Snapshot state = VoiceState.current();
+        VoiceState.Snapshot notice = VoiceState.liveDisconnect();
+        VoiceState.Snapshot state = notice != null && isActive(notice) ? notice : VoiceState.current();
         boolean active = isActive(state);
         if (active) {
             shownKind = state.kind();

@@ -251,6 +251,7 @@
   "friendai.voice.hud.recording_private.partial": "私密：%s",
   "friendai.voice.hud.live_connecting": "实时语音正在连接或关闭…",
   "friendai.voice.hud.live": "实时麦克风已开启 · 双击分享键关闭",
+  "friendai.voice.hud.live_disconnected": "实时语音已断开，可以继续按住说话",
   "friendai.voice.hud.live_unavailable": "实时语音不可用 · 请先在试用网页启用麦克风",
   "friendai.voice.hud.transcribing": "转写中…",
   "friendai.voice.hud.sent": "已发送给你的伙伴",

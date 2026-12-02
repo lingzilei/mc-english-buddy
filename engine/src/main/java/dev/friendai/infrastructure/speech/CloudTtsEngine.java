@@ -47,13 +47,17 @@ public final class CloudTtsEngine implements SpeechEngine {
      * The shared HTTP layer reports the recognition keys; a failed synthesis must read as a
      * synthesis failure instead. Readiness and protocol errors keep their own message.
      */
-    private static UserFacingException synthesisFailure(Throwable error) {
+    private UserFacingException synthesisFailure(Throwable error) {
         UserMessage message = VoiceErrors.userMessage(error);
         String key = switch (message.key()) {
             case "friendai.voice.error.failed" -> "friendai.voice.tts.error.failed";
             case "friendai.voice.error.auth" -> "friendai.voice.tts.error.auth";
             case "friendai.voice.error.quota" -> "friendai.voice.tts.error.quota";
             case "friendai.voice.error.network" -> "friendai.voice.tts.error.network";
+            case VoiceErrors.TRY_AGAIN ->
+                "openai_realtime".equals(settings.providerId())
+                        ? VoiceErrors.TRY_AGAIN
+                        : "friendai.voice.tts.error.failed";
             default -> message.key();
         };
         return new UserFacingException(key.equals(message.key()) ? message : UserMessage.of(key));

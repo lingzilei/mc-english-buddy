@@ -1759,7 +1759,8 @@ public final class CompanionBrain {
             }
             return;
         }
-        List<String> sentences = dev.friendai.features.speech.tts.SpeechText.cleanAndSplit(spoken, 300);
+        List<String> sentences = dev.friendai.features.speech.tts.SpeechText.cleanAndSplit(
+                spoken, 300, "zh".equals(persona.get().hintLanguage()));
         for (int i = 0; i < sentences.size(); i++) {
             sendStreamed(sentences.get(i), i == sentences.size() - 1);
         }
@@ -1854,7 +1855,7 @@ public final class CompanionBrain {
         Message heldAssistant = null;
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
-            heldAssistant = Message.assistant(remembered, calls);
+            heldAssistant = Message.assistant(remembered, calls, calls.isEmpty() ? List.of() : response.thinking());
             memory.add(heldAssistant);
         }
         if (calls.isEmpty()) {

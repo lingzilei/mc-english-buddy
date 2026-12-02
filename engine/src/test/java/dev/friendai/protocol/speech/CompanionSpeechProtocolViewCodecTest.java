@@ -30,4 +30,21 @@ final class CompanionSpeechProtocolViewCodecTest {
         java.util.Arrays.fill(negativeRange, rangeStart, rangeStart + Integer.BYTES, (byte) 0xff);
         assertInstanceOf(DecodeResult.Malformed.class, CompanionSpeechProtocolViewCodec.decode(negativeRange));
     }
+
+    @Test
+    void roundTripsOwnerAndHintOptionsOnBothKindsOfSpeech() {
+        UUID owner = UUID.randomUUID();
+        UUID companion = UUID.randomUUID();
+        var reply = new CompanionSpeechView("Ada", "Bring a torch. [火把]", owner, companion, 64, true, true);
+        var replyDecoded = assertInstanceOf(
+                DecodeResult.Valid.class,
+                CompanionSpeechProtocolViewCodec.decode(CompanionSpeechProtocolViewCodec.encode(reply)));
+        assertEquals(reply, ((ProtocolView<?>) replyDecoded.value()).value());
+        var sentence =
+                new CompanionSpeechStreamView("Ada", reply.text(), owner, companion, 64, 1, 2, 0, true, true, true);
+        var sentenceDecoded = assertInstanceOf(
+                DecodeResult.Valid.class,
+                CompanionSpeechProtocolViewCodec.decodeStream(CompanionSpeechProtocolViewCodec.encodeStream(sentence)));
+        assertEquals(sentence, ((ProtocolView<?>) sentenceDecoded.value()).value());
+    }
 }

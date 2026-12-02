@@ -251,6 +251,7 @@
   "friendai.voice.hud.recording_private.partial": "Particular: %s",
   "friendai.voice.hud.live_connecting": "Conectando ou encerrando a voz ao vivo…",
   "friendai.voice.hud.live": "Microfone ao vivo · Pressione Compartilhar duas vezes",
+  "friendai.voice.hud.live_disconnected": "Voz ao vivo desconectada · A voz local está disponível novamente",
   "friendai.voice.hud.live_unavailable": "Voz ao vivo indisponível · Autorize primeiro a página de teste",
   "friendai.voice.hud.transcribing": "Transcrevendo…",
   "friendai.voice.hud.sent": "Enviado ao seu companheiro",

@@ -46,7 +46,12 @@ public final class ConversationMemory {
                 messages.set(
                         i,
                         new Message(
-                                message.role(), text, message.toolCalls(), message.toolCallId(), message.toolName()));
+                                message.role(),
+                                text,
+                                message.toolCalls(),
+                                message.toolCallId(),
+                                message.toolName(),
+                                message.thinking()));
                 return;
             }
         }

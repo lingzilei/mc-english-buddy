@@ -25,6 +25,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -97,10 +98,14 @@ class RealtimeTtsClientTest {
     }
 
     private static CompletableFuture<TtsClip> speak(LoopbackSocket server, Duration timeout) {
+        return speak("http://127.0.0.1:" + server.socket.getLocalPort() + "/v1/", timeout);
+    }
+
+    private static CompletableFuture<TtsClip> speak(String baseUrl, Duration timeout) {
         var section = new ClientConfig.TtsSection();
         section.provider = "openai_realtime";
         var openai = new ClientConfig.CloudSettings();
-        openai.baseUrl = "http://127.0.0.1:" + server.socket.getLocalPort() + "/v1/";
+        openai.baseUrl = baseUrl;
         openai.apiKey = "synthetic";
         section.cloud.put(section.provider, openai);
         var settings = VoiceConfig.resolveTts(section, "en_us", name -> null);
@@ -213,6 +218,40 @@ class RealtimeTtsClientTest {
         @Override
         public void close() throws IOException {
             socket.close();
+        }
+    }
+
+    @Test
+    void sendsTheCloudAuthAndQuotaMessagesOnFailedHandshakes() throws Exception {
+        try (var server = new dev.friendai.testutil.MockHttpServer()) {
+            for (int status : List.of(401, 403, 429, 503, 400)) {
+                server.enqueue(status, "{\"private\":\"must never appear\"}");
+                var clip = speak(server.baseUri().resolve("/v1/").toString(), Duration.ofSeconds(5));
+                var error = assertThrows(ExecutionException.class, () -> clip.get(5, TimeUnit.SECONDS));
+                String expected = switch (status) {
+                    case 401, 403 -> "friendai.voice.tts.error.auth";
+                    case 429 -> "friendai.voice.tts.error.quota";
+                    case 503 -> VoiceErrors.TRY_AGAIN;
+                    default -> "friendai.voice.tts.error.failed";
+                };
+                assertEquals(expected, VoiceErrors.userMessage(error).key());
+            }
+        }
+    }
+
+    @Test
+    void aProviderQuotaErrorDiscardsTheClip() throws Exception {
+        try (var server = new LoopbackSocket()) {
+            var clip = speak(server, Duration.ofSeconds(5));
+            try (var peer = server.acceptSpeech()) {
+                peer.send(true, 1, """
+                        {"type":"error","error":{"code":"insufficient_quota","message":"private"}}
+                        """);
+                var error = assertThrows(ExecutionException.class, () -> clip.get(5, TimeUnit.SECONDS));
+                assertEquals(
+                        "friendai.voice.tts.error.quota",
+                        VoiceErrors.userMessage(error).key());
+            }
         }
     }
 }

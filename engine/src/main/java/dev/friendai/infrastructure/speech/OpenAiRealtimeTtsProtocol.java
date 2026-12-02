@@ -8,20 +8,29 @@ import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.VoiceAuth;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.text.UserFacingException;
+import dev.friendai.foundation.text.UserMessage;
 import java.io.ByteArrayOutputStream;
+import java.net.ProtocolException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** A one-utterance Realtime session. Only a successfully completed response produces a playable clip. */
 final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
+    private static final Logger LOGGER = LoggerFactory.getLogger(OpenAiRealtimeTtsProtocol.class);
     private static final Gson GSON = new Gson();
     private static final int SAMPLE_RATE = 24_000;
     private static final int MAX_EVENT_CHARS = VoiceHttp.MAX_RESPONSE_BYTES * 2;
@@ -65,17 +74,17 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
             VoiceAuth.BEARER.headers(settings.apiKey()).forEach(builder::header);
             var connection = builder.buildAsync(endpoint(settings), listener);
             connection.whenComplete((socket, error) -> {
-                if (error != null) listener.fail();
+                if (error != null) listener.finished.completeExceptionally(error);
             });
             var finished = listener.finished.orTimeout(http.timeout().toMillis(), TimeUnit.MILLISECONDS);
             finished.whenComplete((clip, error) -> connection.cancel(true));
             var clip = finished.exceptionally(error -> {
-                throw VoiceErrors.tryAgain();
+                throw speechFailure(error);
             });
             CancelLink.link(clip, finished);
             return clip;
         } catch (IllegalArgumentException | NullPointerException invalidSettings) {
-            return CompletableFuture.failedFuture(VoiceErrors.tryAgain());
+            return CompletableFuture.failedFuture(speechFailure(invalidSettings));
         }
     }
 
@@ -112,7 +121,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
         if (finished.isDone()) return null;
         try {
             if (fragment.length() > MAX_EVENT_CHARS - event.length()) {
-                fail();
+                finished.completeExceptionally(new ProtocolException());
             } else {
                 event.append(fragment);
                 if (last) {
@@ -122,7 +131,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
             }
         } catch (RuntimeException malformedEvent) {
             // Provider event bodies can contain user text and are never included in the failure.
-            fail();
+            finished.completeExceptionally(malformedEvent);
         }
         if (!finished.isDone()) socket.request(1);
         return null;
@@ -138,19 +147,26 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
             }
             case "response.output_audio.delta" -> {
                 byte[] chunk = Base64.getDecoder().decode(message.get("delta").getAsString());
-                if (chunk.length > VoiceHttp.MAX_RESPONSE_BYTES - audio.size()) fail();
+                if (chunk.length > VoiceHttp.MAX_RESPONSE_BYTES - audio.size())
+                    finished.completeExceptionally(new ProtocolException());
                 else audio.writeBytes(chunk);
             }
             case "response.done" -> {
-                String status =
-                        message.getAsJsonObject("response").get("status").getAsString();
+                JsonObject response = message.getAsJsonObject("response");
+                String status = response.get("status").getAsString();
                 if ("completed".equals(status) && audio.size() > 0 && audio.size() % 2 == 0) {
                     finished.complete(new PcmAudio(audio.toByteArray(), SAMPLE_RATE));
+                } else if (response.has("status_details")
+                        && response.get("status_details").isJsonObject()) {
+                    JsonObject details = response.getAsJsonObject("status_details");
+                    providerError(details.has("error") ? details.getAsJsonObject("error") : details);
+                } else if ("incomplete".equals(status) || "cancelled".equals(status)) {
+                    finished.completeExceptionally(new java.io.EOFException());
                 } else {
-                    fail();
+                    finished.completeExceptionally(new ProtocolException());
                 }
             }
-            case "error" -> fail();
+            case "error" -> providerError(message.getAsJsonObject("error"));
             default -> {
                 // Session metadata and per-part completion cannot release audio.
             }
@@ -159,22 +175,79 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
 
     private void send(WebSocket socket, String json) {
         socket.sendText(json, true).whenComplete((sent, error) -> {
-            if (error != null) fail();
+            if (error != null) finished.completeExceptionally(error);
         });
     }
 
     @Override
     public CompletionStage<?> onClose(WebSocket socket, int status, String reason) {
-        fail();
+        finished.completeExceptionally(new SocketClosed(status));
         return null;
     }
 
     @Override
     public void onError(WebSocket socket, Throwable error) {
-        fail();
+        finished.completeExceptionally(error);
     }
 
-    private void fail() {
-        finished.completeExceptionally(VoiceErrors.tryAgain());
+    private void providerError(JsonObject error) {
+        int status = providerStatus(error, "code");
+        if (status == 400) status = providerStatus(error, "type");
+        finished.completeExceptionally(new ProviderFailure(status));
+    }
+
+    private static int providerStatus(JsonObject error, String field) {
+        String value = error != null && error.has(field) && error.get(field).isJsonPrimitive()
+                ? error.get(field).getAsString()
+                : "";
+        return switch (value) {
+            case "invalid_api_key", "authentication_error" -> 401;
+            case "insufficient_permissions", "permission_denied" -> 403;
+            case "rate_limit_exceeded", "rate_limit_error", "insufficient_quota", "billing_hard_limit_reached" -> 429;
+            case "server_error" -> 500;
+            case "server_is_overloaded", "service_unavailable_error" -> 503;
+            default -> 400;
+        };
+    }
+
+    private static RuntimeException speechFailure(Throwable error) {
+        while (error instanceof CompletionException && error.getCause() != null) error = error.getCause();
+        if (error instanceof CancellationException stopped) return stopped;
+        int status = switch (error) {
+            case WebSocketHandshakeException handshake ->
+                handshake.getResponse().statusCode();
+            case ProviderFailure provider -> provider.status;
+            case SocketClosed closed -> closed.status;
+            default -> 0;
+        };
+        LOGGER.warn("Realtime speech failed: {} (status {})", error.getClass().getSimpleName(), status);
+        if (status == 401 || status == 403 || status == 429) return VoiceErrors.forStatus(status);
+        boolean network = switch (error) {
+            case WebSocketHandshakeException ignored -> status == 408 || status >= 500 && status < 600;
+            case ProviderFailure ignored -> status >= 500 && status < 600;
+            case SocketClosed ignored -> status == 1000 || status == 1001 || status == 1006 || status == 1011;
+            case ProtocolException ignored -> false;
+            case java.io.IOException ignored -> true;
+            case java.util.concurrent.TimeoutException ignored -> true;
+            default -> false;
+        };
+        if (network) return VoiceErrors.tryAgain();
+        return new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
+    }
+
+    private static final class ProviderFailure extends RuntimeException {
+        private final int status;
+
+        private ProviderFailure(int status) {
+            this.status = status;
+        }
+    }
+
+    private static final class SocketClosed extends java.io.EOFException {
+        private final int status;
+
+        private SocketClosed(int status) {
+            this.status = status;
+        }
     }
 }

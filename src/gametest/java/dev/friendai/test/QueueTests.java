@@ -288,16 +288,17 @@ public final class QueueTests {
     }
 
     @GameTest
-    public void aFailedDeliveryRepairIsNotRepeatedAndTheOwnerCanPickUpThePartialShare(GameTestHelper h) {
+    public void aShortDeliveryWithoutADeathHandsOverTheFiveCarriedItems(GameTestHelper h) {
         var fixture = deliveryFixture(h);
-        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 2));
-        queueDiamondDelivery(h, fixture, true);
-        h.assertValueEqual(fixture.runner().idleRepairInserted(), 1, "one acquisition was queued");
-        Job acquisition = fixture.runner().queue().jobs().stream()
-                .filter(job -> job.tool().equals("obtain_item"))
-                .findFirst()
-                .orElseThrow();
-        h.assertValueEqual(acquisition.args().get("count").getAsInt(), 3, "two for the owner plus one kept");
+        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 5));
+        var result = run(fixture.tools(), "queue_add", """
+                {"priority":1,"auto_repair":true,"steps":[{"tool":"give_items",
+                  "args":"{\\"item\\":\\"minecraft:diamond\\",\\"count\\":64,\\"strict\\":false}"}]}
+                """, fixture.caller());
+        h.assertFalse(result.error(), "delivery was refused: " + result.content());
+        fixture.runner().resume();
+        fixture.runner().tick();
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "no death means no acquisition");
 
         h.succeedWhen(() -> {
             fixture.runner().tick();
@@ -308,7 +309,29 @@ public final class QueueTests {
                 fixture.owner().snapTo(drop.getX(), drop.getY(), drop.getZ(), 0, 0);
                 drop.playerTouch(fixture.owner());
             }
-            h.assertValueEqual(fixture.runner().idleRepairInserted(), 1, "failed acquisition must not be queued again");
+            h.assertValueEqual(fixture.owner().getInventory().countItem(Items.DIAMOND), 5, "all five arrive");
+            h.assertValueEqual(
+                    fixture.runner().idleRepairInserted(), 0, "the short delivery did not queue acquisition");
+        });
+    }
+
+    @GameTest
+    public void aShortDeliveryPreservesTheReserveAndHandsOverThePartialShare(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 2));
+        queueDiamondDelivery(h, fixture, true);
+        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "no acquisition was queued");
+
+        h.succeedWhen(() -> {
+            fixture.runner().tick();
+            for (var delivery : fixture.companion().delivered().entries()) {
+                if (!(h.getLevel().getEntity(delivery.drop())
+                                instanceof net.minecraft.world.entity.item.ItemEntity drop)
+                        || drop.hasPickUpDelay()) continue;
+                fixture.owner().snapTo(drop.getX(), drop.getY(), drop.getZ(), 0, 0);
+                drop.playerTouch(fixture.owner());
+            }
+            h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "short deliveries do not start acquisition");
             h.assertValueEqual(
                     fixture.owner().getInventory().countItem(Items.DIAMOND), 1, "the available share arrives");
             h.assertValueEqual(fixture.companion().inventory().countItem(Items.DIAMOND), 1, "the reserve stays");

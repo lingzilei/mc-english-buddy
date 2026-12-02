@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The configured LLM: resolves the route for the profile and sends requests through it. */
@@ -176,7 +177,6 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                         }
                     });
             long started = System.nanoTime();
-            long exchangeStarted = System.nanoTime();
             // The ordinary request a refused stream falls back to, so cancelling the caller cancels it too.
             java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> fallback =
                     new java.util.concurrent.atomic.AtomicReference<>();
@@ -200,7 +200,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             body.whenComplete((ignored, error) -> {
                 try {
                     // A stop wins over every late frame, including the one that refills the assembled response.
-                    if (result.isCancelled()) return;
+                    if (result.isDone()) return;
                     Throwable failure = error instanceof CompletionException wrapped ? wrapped.getCause() : error;
                     if (failure instanceof LlmException llm && llm.kind() == LlmErrorKind.TIMEOUT) {
                         result.completeExceptionally(llm);
@@ -218,9 +218,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     if (!assembly.started()) {
                         // Nothing usable streamed: one ordinary request, exactly as a non-streaming profile does,
                         // but only while the request's own budget still has room for it.
-                        if (budgetSpent(exchangeStarted)) {
-                            result.completeExceptionally(new LlmException(
-                                    LlmErrorKind.TIMEOUT, "the request budget was spent before the fallback"));
+                        if (requestBudget != null && System.nanoTime() - started >= requestBudget.toNanos()) {
+                            result.completeExceptionally(new TimeoutException());
                             return;
                         }
                         fallback(system, messages, tools, telemetry, result, fallback);
@@ -235,21 +234,20 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 }
             });
             result.whenComplete((response, error) -> {
-                if (result.isCancelled()) {
+                if (result.isCancelled() || error instanceof TimeoutException) {
                     body.cancel(true);
                     CompletableFuture<LlmResponse> active = fallback.get();
                     if (active != null) active.cancel(true);
                 }
             });
+            if (requestBudget != null) {
+                result.orTimeout(
+                        Math.max(0L, requestBudget.toNanos() - (System.nanoTime() - started)), TimeUnit.NANOSECONDS);
+            }
             return result;
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
-    }
-
-    /** Whether one request's whole time budget is already gone, so no second paid request may start. */
-    private boolean budgetSpent(long exchangeStarted) {
-        return requestBudget != null && System.nanoTime() - exchangeStarted >= requestBudget.toNanos();
     }
 
     /** One ordinary request when the stream carried nothing usable; the caller's cancel reaches it. */
@@ -260,12 +258,12 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             RequestTelemetry telemetry,
             CompletableFuture<LlmResponse> result,
             java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> active) {
-        if (result.isCancelled()) return;
+        if (result.isDone()) return;
         CompletableFuture<LlmResponse> request =
                 complete(system, messages, tools, false, profile.maxTokens(), telemetry);
         active.set(request);
-        if (result.isCancelled()) {
-            // Cancelled between the check above and the hand-over: the fallback must not outlive its caller.
+        if (result.isDone()) {
+            // The fallback must not outlive a stop or deadline racing the hand-over.
             request.cancel(true);
             return;
         }

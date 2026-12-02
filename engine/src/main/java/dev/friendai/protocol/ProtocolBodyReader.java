@@ -66,6 +66,10 @@ public final class ProtocolBodyReader {
         }
     }
 
+    public boolean hasRemaining() {
+        return in.hasRemaining();
+    }
+
     public void requireEnd() {
         if (in.hasRemaining()) throw new ProtocolDataException(DecodeResult.Reason.TRAILING_BYTES);
     }

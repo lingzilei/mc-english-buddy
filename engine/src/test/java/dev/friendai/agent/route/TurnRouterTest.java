@@ -452,4 +452,31 @@ class TurnRouterTest {
         assertFalse(router.marksCorrection("And also bring me coal."));
         assertFalse(router.marksCorrection("The wall is fine, no need to change it."));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(textBlock = """
+            true|Can you get wood?
+            true|I want a sword.
+            true|Let's go mine.
+            true|Help me build a house.
+            true|Give me food please.
+            true|Could you please bring some torches?
+            true|I need an axe.
+            false|Hi Max!
+            false|What's your favorite color?
+            false|I like pigs.
+            true|帮我砍点木头
+            true|你能给我一把剑吗？
+            true|我们去挖矿吧
+            true|帮我盖个房子
+            true|请给我一点吃的
+            true|Max，跟我来
+            true|别挖了
+            true|我需要一把斧头
+            true|你好 Max！
+            true|你喜欢什么颜色？
+            """, delimiter = '|', quoteCharacter = '"')
+    void routesChildrensRequestsAndKeepsEnglishSmallTalkInDialogue(boolean executor, String line) {
+        assertEquals(executor, router.explicitlyRequestsGameAction(line), line);
+    }
 }

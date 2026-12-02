@@ -16,6 +16,9 @@ public final class ErrorMessages {
         while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
             t = t.getCause();
         }
+        if (t instanceof java.util.concurrent.TimeoutException) {
+            return UserMessage.of("friendai.error.llm.timeout");
+        }
         if (t instanceof LlmException e) {
             if (e.kind() == LlmErrorKind.BAD_REQUEST) {
                 return UserMessage.of("friendai.error.llm.bad_request", e.getMessage());

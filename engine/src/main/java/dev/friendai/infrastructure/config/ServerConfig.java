@@ -2,6 +2,7 @@ package dev.friendai.infrastructure.config;
 
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.llm.provider.LlmProfile;
+import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.llm.provider.RoutingRule;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.features.conversation.CompanionPicker;
@@ -397,11 +398,24 @@ public class ServerConfig {
             profiles = new LinkedHashMap<>();
             problems.add("profiles was missing");
         }
+        var providers = ProviderRegistry.withBuiltins(null);
         for (ProfileConfig profile : profiles.values()) {
             if (profile == null || profile.reasoningEffort == null) continue;
             String effort = profile.reasoningEffort.strip().toLowerCase(Locale.ROOT);
-            if (List.of("none", "low", "medium", "high", "xhigh", "max").contains(effort)
-                    && (!"anthropic".equals(profile.provider) || !"none".equals(effort))) {
+            String protocol = profile.model == null
+                    ? ""
+                    : providers
+                            .requestProtocol(profile.provider, profile.model, profile.routing)
+                            .orElse("");
+            boolean valid = switch (protocol) {
+                case "anthropic_messages" ->
+                    List.of("low", "medium", "high", "xhigh", "max").contains(effort);
+                case "openai_responses", "openai_chat" ->
+                    List.of("none", "minimal", "low", "medium", "high", "xhigh", "max")
+                            .contains(effort);
+                default -> false;
+            };
+            if (valid) {
                 profile.reasoningEffort = effort;
             } else {
                 problems.add("Invalid model reasoningEffort; using the provider default");

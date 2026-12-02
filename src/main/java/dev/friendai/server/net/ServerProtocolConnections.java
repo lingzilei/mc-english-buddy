@@ -156,6 +156,12 @@ public final class ServerProtocolConnections implements AutoCloseable {
                 .orElse(false);
     }
 
+    public boolean allowsCapability(ServerPlayer player, String capability) {
+        return current(player)
+                .filter(connection -> connection.gate().allowsCapability(capability))
+                .isPresent();
+    }
+
     public boolean allowsAppearance(ServerPlayer player) {
         return current(player)
                 .map(connection -> connection.gate().allowsAppearance())

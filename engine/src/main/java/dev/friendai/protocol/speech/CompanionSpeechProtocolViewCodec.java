@@ -17,6 +17,9 @@ public final class CompanionSpeechProtocolViewCodec {
     /** The operation id of a streamed speech sentence, distinct from the complete view's 128. */
     public static final int STREAM_OPERATION = 129;
 
+    private static final int PRIVATE_OWNER = 1;
+    private static final int CHINESE_HINTS = 2;
+
     private CompanionSpeechProtocolViewCodec() {}
 
     public static byte[] encode(CompanionSpeechView view) {
@@ -31,6 +34,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeUuid(view.addressee());
         body.writeUuid(view.companionId());
         body.writeInt(view.audibleRange());
+        writeOptions(body, view.privateOwner(), view.chineseHints());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, 128, requestId, body.toByteArray());
     }
 
@@ -50,6 +54,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeLong(view.sessionId());
         body.writeLong(view.sequence());
         body.writeBoolean(view.last());
+        writeOptions(body, view.privateOwner(), view.chineseHints());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, STREAM_OPERATION, requestId, body.toByteArray());
     }
 
@@ -74,8 +79,19 @@ public final class CompanionSpeechProtocolViewCodec {
         long sessionId = body.readLong();
         long sequence = body.readLong();
         boolean last = body.readBoolean();
+        int options = readOptions(body);
         return new CompanionSpeechStreamView(
-                companion, text, addressee, companionId, range, streamId, sessionId, sequence, last);
+                companion,
+                text,
+                addressee,
+                companionId,
+                range,
+                streamId,
+                sessionId,
+                sequence,
+                last,
+                (options & PRIVATE_OWNER) != 0,
+                (options & CHINESE_HINTS) != 0);
     }
 
     private static CompanionSpeechView decodeBody(ProtocolBodyReader body) {
@@ -85,6 +101,26 @@ public final class CompanionSpeechProtocolViewCodec {
         var companionId = body.readUuid();
         int range = body.readInt();
         if (range < 0 || range > MAX_AUDIBLE_RANGE) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
-        return new CompanionSpeechView(companion, text, addressee, companionId, range);
+        int options = readOptions(body);
+        return new CompanionSpeechView(
+                companion,
+                text,
+                addressee,
+                companionId,
+                range,
+                (options & PRIVATE_OWNER) != 0,
+                (options & CHINESE_HINTS) != 0);
+    }
+
+    private static void writeOptions(ProtocolBodyWriter body, boolean privateOwner, boolean chineseHints) {
+        int options = (privateOwner ? PRIVATE_OWNER : 0) | (chineseHints ? CHINESE_HINTS : 0);
+        if (options != 0) body.writeUnsignedByte(options);
+    }
+
+    private static int readOptions(ProtocolBodyReader body) {
+        int options = body.hasRemaining() ? body.readUnsignedByte() : 0;
+        if ((options & ~(PRIVATE_OWNER | CHINESE_HINTS)) != 0)
+            throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        return options;
     }
 }

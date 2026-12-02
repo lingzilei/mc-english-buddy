@@ -16,6 +16,10 @@ public final class SpeechQueue<T> {
         items.addLast(item);
     }
 
+    public T peek() {
+        return items.peekFirst();
+    }
+
     public T poll() {
         return items.pollFirst();
     }

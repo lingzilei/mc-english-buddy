@@ -29,4 +29,10 @@ class VoiceErrorsTest {
                 VoiceErrors.userMessage(new IllegalStateException("boom")));
         assertEquals(UserMessage.of("friendai.voice.error.failed"), VoiceErrors.userMessage(null));
     }
+
+    @Test
+    void serverErrorsAskForAnotherUtterance() {
+        assertEquals(
+                VoiceErrors.TRY_AGAIN, VoiceErrors.forStatus(503).userMessage().key());
+    }
 }

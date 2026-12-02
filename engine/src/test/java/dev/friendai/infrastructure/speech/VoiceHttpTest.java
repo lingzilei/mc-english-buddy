@@ -81,7 +81,7 @@ class VoiceHttpTest {
         CompletionException failed = assertThrows(
                 CompletionException.class, () -> client.postBytes(request()).join());
         assertEquals(
-                "friendai.voice.error.failed",
+                "friendai.voice.error.try_again",
                 ((UserFacingException) failed.getCause()).userMessage().key());
         assertEquals(2, server.requests().size());
     }

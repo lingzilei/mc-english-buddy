@@ -25,12 +25,26 @@ public final class SpatialAudio {
             double sourceY,
             double sourceZ,
             double range) {
+        return mix(listenerX, listenerY, listenerZ, yawDegrees, sourceX, sourceY, sourceZ, range, false);
+    }
+
+    public static Mix mix(
+            double listenerX,
+            double listenerY,
+            double listenerZ,
+            double yawDegrees,
+            double sourceX,
+            double sourceY,
+            double sourceZ,
+            double range,
+            boolean privateOwner) {
         double dx = sourceX - listenerX;
         double dy = sourceY - listenerY;
         double dz = sourceZ - listenerZ;
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double level = range <= 0 ? 1.0 : Math.max(0.0, Math.min(1.0, 1.0 - distance / range));
         if (level <= 0) {
+            if (privateOwner) return CENTER;
             return new Mix(0.0, 0.0, 0.0, distance);
         }
         double horizontal = Math.hypot(dx, dz);

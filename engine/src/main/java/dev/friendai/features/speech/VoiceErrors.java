@@ -33,7 +33,7 @@ public final class VoiceErrors {
         String key = switch (status) {
             case 401, 403 -> "friendai.voice.error.auth";
             case 429 -> "friendai.voice.error.quota";
-            default -> "friendai.voice.error.failed";
+            default -> status >= 500 && status < 600 ? TRY_AGAIN : "friendai.voice.error.failed";
         };
         return new UserFacingException(UserMessage.of(key));
     }

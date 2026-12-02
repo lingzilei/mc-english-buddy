@@ -143,7 +143,7 @@ const CATS = [
       "~Push-to-talk|16 kHz, 16-bit, mono capture.", "~Local Whisper|tiny, base or small, size and SHA-256 checked.",
       "~Wake word|Off by default; an explicitly armed local detector, with bounded pre-wake audio.",
       "~Command outcome|A spoken command reports whether it reached the companion, and why not when it did not; an oversized one is refused, never shortened.",
-      "~Live voice|With the local bridge enabled, double-tap the push-to-talk key for live voice. The browser handles audio while the game can report nearby danger.",
+      "~Live voice|Double-tap push-to-talk for live voice through the local bridge. The game returns audio to local controls if the bridge stops responding.",
       "~Command order|Two commands spoken one after another both run, in the order you said them, even when the second finishes recognizing first; up to three wait, and a fourth is refused with a notice.",
       "~Parakeet V3|25 European languages, offline.", "~Nemotron 3.5|Streaming partials, 19 locales.", "~GigaAM v3|Russian with punctuation, offline.",
       "~Verified bundles|Pinned revision, size and SHA-256, atomic install.", "~OpenAI STT|Cloud recognition with English and Chinese hints and configurable vocabulary.",
@@ -152,7 +152,7 @@ const CATS = [
     desc: "Replies can be spoken locally or through a cloud voice, panned and attenuated by where the companion is.",
     items: [
       "~Streamed sentences|Ordered per stream and session, with one cut-off report.", "~Early sentence|Only ordinary conversation speaks its first safe sentence before the provider finishes; a claim about work waits for the tool result.", "~Grounded reply|A reply that arrives with tool calls is spoken only after every call is accepted, so a refused order is answered by what really happened.", "~One line per plan|A successful step inside a plan stays quiet; the plan's final result is what the owner hears.", "~Local Piper voices|Five catalogued voices via sherpa-onnx.", "~OpenAI TTS|OpenAI Realtime can play complete clips with Cedar or another voice.", "~ElevenLabs|Cloud speech.", "~Yandex SpeechKit|Cloud speech.",
-      "~Spatial audio|Equal-power pan and distance level.", "~Voice chat|Optional: with Simple Voice Chat installed the voice plays through it from the companion, so Sound Physics Remastered can shape it, and the wake word listens to what you say in voice chat; without it the built-in output and microphone are used.", "~Stop speaking key|Cuts playback instantly.", "~Off by default|Opt in from settings." ] },
+      "~Spatial audio|Nearby replies pan and fade with distance. The owner's private replies stay audible beyond nearby range.", "~Voice chat|Optional: with Simple Voice Chat installed the voice plays through it from the companion, so Sound Physics Remastered can shape it, and the wake word listens to what you say in voice chat; without it the built-in output and microphone are used.", "~Stop speaking key|Cuts playback instantly.", "~Off by default|Opt in from settings." ] },
   { id: "menu", domain: "senses", name: "Companion Menu", icon: "🖥️", color: COLORS.iron,
     desc: "A tabbed control screen. The companion keeps working while it is open. The separate inventory view holds the companion until it closes.",
     items: [

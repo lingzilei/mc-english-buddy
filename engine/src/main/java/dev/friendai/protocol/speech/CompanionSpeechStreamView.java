@@ -17,7 +17,22 @@ public record CompanionSpeechStreamView(
         long streamId,
         long sessionId,
         long sequence,
-        boolean last) {
+        boolean last,
+        boolean privateOwner,
+        boolean chineseHints) {
+    public CompanionSpeechStreamView(
+            String companion,
+            String text,
+            UUID addressee,
+            UUID companionId,
+            int audibleRange,
+            long streamId,
+            long sessionId,
+            long sequence,
+            boolean last) {
+        this(companion, text, addressee, companionId, audibleRange, streamId, sessionId, sequence, last, false, false);
+    }
+
     public CompanionSpeechStreamView {
         Objects.requireNonNull(companion);
         Objects.requireNonNull(text);

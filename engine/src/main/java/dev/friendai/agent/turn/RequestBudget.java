@@ -133,6 +133,7 @@ public final class RequestBudget {
             return 0;
         }
         int tokens = estimateTokens(message.text());
+        for (var block : message.thinking()) tokens += estimateTokens(block.json());
         for (ToolCall call : message.toolCalls()) {
             tokens += estimateTokens(call.name());
             tokens += estimateTokens(call.rawArguments() == null ? "" : call.rawArguments());

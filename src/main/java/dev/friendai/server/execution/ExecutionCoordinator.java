@@ -2001,6 +2001,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return insertRepair(blocked, item, admitted.get(blocked.id()).orElseThrow(), false, FailurePolicy.ASK);
     }
 
+    private Set<Long> plansAtLastDeath = Set.of();
+    private Set<String> deliveryItemsLostAtLastDeath = Set.of();
+
+    /** In-memory evidence only. A loaded queue alone cannot authorize a death-stock acquisition. */
+    public record DeliveryDeathCarry(Set<Long> plans, Set<String> lostItems, Set<Long> attempts) {}
+
     private boolean repairMissingQueuedStock(Job job, Task task, TaskContext context) {
         var queue = queueDriver.queue();
         if (repairFactory == null
@@ -2010,7 +2016,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         var stock = task.prepareQueuedStock(context).orElse(null);
         if (stock == null) return false;
         var missing = stock.item();
-        if (missing.count() > ObtainTools.MAX_ITEM_COUNT
+        if (!plansAtLastDeath.contains(job.planId())
+                || !deliveryItemsLostAtLastDeath.contains(missing.item())
+                || missing.count() > ObtainTools.MAX_ITEM_COUNT
                 || IdleRepairPolicy.alreadyRepairing(queue.jobs(), missing.item())) {
             return false;
         }
@@ -2091,20 +2099,25 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return plan;
     }
 
-    /** Copies the live delivery attempts into the death carry, which is kept only for this server session. */
-    public java.util.Set<Long> deliveryRepairAttempts() {
+    /** Copies the live delivery attempts and correlates the loss with plans already queued at death. */
+    public DeliveryDeathCarry captureDeliveryDeathCarry(Set<String> lostItems) {
         var queue = queueDriver.queue();
-        return repairRequests.stream()
+        Set<Long> plans =
+                queue.plans().stream().map(PlanRecord::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        Set<Long> attempts = repairRequests.stream()
                 .filter(RepairRequest::stock)
                 .map(RepairRequest::jobId)
                 .filter(id ->
                         queue.job(id).filter(job -> !JobQueue.terminal(job)).isPresent())
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        return new DeliveryDeathCarry(plans, lostItems, attempts);
     }
 
-    /** Restores the in-memory attempts before the carried queue is installed on the replacement body. */
-    public void restoreDeliveryRepairAttempts(java.util.Set<Long> attempts) {
-        attempts.forEach(id -> repairRequests.add(new RepairRequest(id, "", true)));
+    /** Restores the in-memory evidence before the carried queue is installed on the replacement body. */
+    public void restoreDeliveryDeathCarry(DeliveryDeathCarry evidence) {
+        plansAtLastDeath = evidence.plans();
+        deliveryItemsLostAtLastDeath = evidence.lostItems();
+        evidence.attempts().forEach(id -> repairRequests.add(new RepairRequest(id, "", true)));
     }
 
     /** The once-per-blocked-fact memory is bounded; a stale entry is dropped when its step moved on. */

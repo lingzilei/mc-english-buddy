@@ -7,6 +7,7 @@ import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechStreamView;
@@ -77,11 +78,17 @@ public final class CompanionSpeaker implements Speaker {
         if (text.isBlank()) {
             return;
         }
-        byte[] encoded = speechReply(name.get(), text, addressee, companionId.get(), audibleRange.getAsInt());
+        ServerRuntime runtime = ServerRuntimeRegistry.getOrCreate(server);
         for (ServerPlayer player : recipients(AudienceOrigin.speechFor(audience), addressee)) {
-            ServerRuntimeRegistry.getOrCreate(server)
-                    .protocolConnections()
-                    .sendView(player, ProtocolFamily.SPEECH, encoded);
+            sendSpeech(
+                    runtime,
+                    player,
+                    name.get(),
+                    text,
+                    addressee,
+                    companionId.get(),
+                    audibleRange.getAsInt(),
+                    audience == Audience.PRIVATE && owner.equals(addressee));
         }
     }
 
@@ -127,25 +134,41 @@ public final class CompanionSpeaker implements Speaker {
                 name.get(),
                 text,
                 companionId.get(),
-                audibleRange.getAsInt());
+                audibleRange.getAsInt(),
+                owner.equals(player.getUUID()));
     }
 
     static void speakLocalOrder(
-            ServerRuntime runtime, ServerPlayer player, String name, String text, UUID companionId, int audibleRange) {
-        runtime.protocolConnections()
-                .sendView(
-                        player,
-                        ProtocolFamily.SPEECH,
-                        speechReply(name, text, player.getUUID(), companionId, audibleRange));
+            ServerRuntime runtime,
+            ServerPlayer player,
+            String name,
+            String text,
+            UUID companionId,
+            int audibleRange,
+            boolean privateOwner) {
+        sendSpeech(runtime, player, name, text, player.getUUID(), companionId, audibleRange, privateOwner);
     }
 
-    private static byte[] speechReply(String name, String text, UUID addressee, UUID companionId, int audibleRange) {
-        return CompanionSpeechProtocolViewCodec.encode(new CompanionSpeechView(
+    private static void sendSpeech(
+            ServerRuntime runtime,
+            ServerPlayer player,
+            String name,
+            String text,
+            UUID addressee,
+            UUID companionId,
+            int audibleRange,
+            boolean privateOwner) {
+        var connections = runtime.protocolConnections();
+        boolean options = connections.allowsCapability(player, ProtocolCapabilities.SPEECH_OPTIONS);
+        var view = new CompanionSpeechView(
                 clampUtf8(name, CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
                 clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
                 addressee,
                 companionId,
-                audibleRange));
+                audibleRange,
+                options && privateOwner,
+                options && "zh".equals(runtime.config().companion.hintLanguage));
+        connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
     }
 
     @Override
@@ -170,20 +193,23 @@ public final class CompanionSpeaker implements Speaker {
         if (recipients.isEmpty()) {
             return;
         }
-        CompanionSpeechStreamView view = new CompanionSpeechStreamView(
-                clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
-                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
-                addressee,
-                companionId.get(),
-                audibleRange.getAsInt(),
-                streamId,
-                sessionId,
-                sequence,
-                last);
+        var runtime = ServerRuntimeRegistry.getOrCreate(server);
+        var connections = runtime.protocolConnections();
         for (ServerPlayer player : recipients) {
-            ServerRuntimeRegistry.getOrCreate(server)
-                    .protocolConnections()
-                    .sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encodeStream(view));
+            boolean options = connections.allowsCapability(player, ProtocolCapabilities.SPEECH_OPTIONS);
+            CompanionSpeechStreamView view = new CompanionSpeechStreamView(
+                    clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
+                    clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
+                    addressee,
+                    companionId.get(),
+                    audibleRange.getAsInt(),
+                    streamId,
+                    sessionId,
+                    sequence,
+                    last,
+                    options && audience == Audience.PRIVATE && owner.equals(addressee),
+                    options && "zh".equals(runtime.config().companion.hintLanguage));
+            connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encodeStream(view));
         }
     }
 

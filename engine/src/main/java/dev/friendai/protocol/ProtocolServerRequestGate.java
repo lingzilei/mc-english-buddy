@@ -55,6 +55,12 @@ public final class ProtocolServerRequestGate {
         return session.allowsFamily(family);
     }
 
+    public boolean allowsCapability(String capability) {
+        return session.negotiatedCapabilities()
+                .filter(value -> value.supports(capability))
+                .isPresent();
+    }
+
     public boolean allowsAppearance() {
         return session.allowsAppearance();
     }

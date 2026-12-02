@@ -1896,4 +1896,35 @@ class CompanionBrainTest {
         brain.post(said("go"));
         assertEquals(List.of("Calling now."), speaker.said);
     }
+
+    @Test
+    void signedProviderThinkingSurvivesTheBrainsToolLoop() {
+        routedToolbox(true);
+        var protocol = new dev.friendai.agent.llm.protocol.AnthropicMessagesProtocol(null);
+        var envelope = com.google.gson.JsonParser.parseString("""
+                {"stop_reason":"tool_use","content":[
+                  {"type":"thinking","thinking":"","signature":"keep-unchanged"},
+                  {"type":"tool_use","id":"mine","name":"mine_blocks","input":{}}]}
+                """).getAsJsonObject();
+        gateway.enqueue(protocol.fromWire(envelope));
+        gateway.enqueue(text("I mined some stone."));
+
+        brain.post(said("Mine some stone."));
+        assertEquals(List.of("mine_blocks"), tools.executed);
+        var followUp = gateway.requests.getLast();
+        var wire = protocol.toWire(new dev.friendai.agent.llm.model.LlmRequest(
+                "claude-sonnet-5-5", followUp.system(), followUp.messages(), followUp.tools(), null, 8192));
+        var messages = wire.getAsJsonArray("messages");
+        var assistant = messages.get(messages.size() - 2).getAsJsonObject().getAsJsonArray("content");
+        assertEquals(envelope.getAsJsonArray("content"), assistant);
+        assertEquals(
+                "mine",
+                messages.get(messages.size() - 1)
+                        .getAsJsonObject()
+                        .getAsJsonArray("content")
+                        .get(0)
+                        .getAsJsonObject()
+                        .get("tool_use_id")
+                        .getAsString());
+    }
 }

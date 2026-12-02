@@ -98,6 +98,7 @@ public final class PushToTalkHandler {
         long now = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
         boolean playable = canUseLive(mc);
         if (!playable) {
+            VoiceState.clearLiveDisconnect();
             liveSchedule++;
             waitingForLocal = false;
         }

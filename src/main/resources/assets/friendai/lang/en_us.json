@@ -251,6 +251,7 @@
   "friendai.voice.hud.recording_private.partial": "Private: %s",
   "friendai.voice.hud.live_connecting": "Live voice is connecting or closing…",
   "friendai.voice.hud.live": "Live microphone on · Double-tap Share to close",
+  "friendai.voice.hud.live_disconnected": "Live voice disconnected · Local voice is available again",
   "friendai.voice.hud.live_unavailable": "Live voice unavailable · Enable the microphone on the trial page first",
   "friendai.voice.hud.transcribing": "Transcribing…",
   "friendai.voice.hud.sent": "Sent to your companion",

@@ -1,6 +1,7 @@
 package dev.friendai.client.voice;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.foundation.text.UserMessage;
@@ -19,6 +20,8 @@ import org.slf4j.LoggerFactory;
 final class LiveBridgeClient {
     private static final Logger LOGGER = LoggerFactory.getLogger(LiveBridgeClient.class);
     private static final long POLL_MS = 300;
+    // 34 nominal 300 ms polls give the bridge about ten seconds to confirm microphone release.
+    private static final int FAILED_POLL_LIMIT = 34;
     private static final long RENEW_MS = 2_000;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
 
@@ -38,6 +41,7 @@ final class LiveBridgeClient {
     private CompletableFuture<HttpResponse<String>> pending;
     private long nextPoll;
     private long renewAt;
+    private long failedSince = Long.MIN_VALUE;
     private boolean openRequested;
     private long generation;
     private boolean micReleased = true;
@@ -78,8 +82,10 @@ final class LiveBridgeClient {
 
     void open(long now) {
         if (engaged() || audioMayStillBeActive()) return;
+        VoiceState.clearLiveDisconnect();
         openRequested = true;
         generation = 0;
+        failedSince = Long.MIN_VALUE;
         micReleased = false;
         show(Phase.CONNECTING);
         setOpen(now);
@@ -124,10 +130,27 @@ final class LiveBridgeClient {
         if (pending != null && pending.isDone()) {
             CompletableFuture<HttpResponse<String>> finished = pending;
             pending = null;
+            boolean valid;
             try {
-                apply(finished.join());
-            } catch (CompletionException | IllegalArgumentException | IllegalStateException invalid) {
+                valid = apply(finished.join());
+            } catch (CompletionException
+                    | JsonParseException
+                    | IllegalArgumentException
+                    | IllegalStateException
+                    | ArithmeticException invalid) {
+                valid = false;
+            }
+            if (valid) {
+                failedSince = Long.MIN_VALUE;
+            } else {
                 fail();
+                if (failedSince == Long.MIN_VALUE) failedSince = now;
+                if (!micReleased && now - failedSince >= FAILED_POLL_LIMIT * POLL_MS) {
+                    micReleased = true;
+                    generation = 0;
+                    show(Phase.ERROR);
+                    VoiceState.showLiveDisconnect();
+                }
             }
         }
         if (pending != null || !(engaged() || audioMayStillBeActive()) || now < nextPoll) return;
@@ -163,48 +186,58 @@ final class LiveBridgeClient {
                 .header("Content-Type", "application/json");
     }
 
-    private void apply(HttpResponse<String> response) {
-        if (response.body().length() > 4096) {
-            fail();
-            return;
-        }
+    private boolean apply(HttpResponse<String> response) {
+        if (response.body().length() > 4096) return false;
+        if (response.statusCode() != 200 && response.statusCode() != 409) return false;
         JsonObject status = JsonParser.parseString(response.body()).getAsJsonObject();
-        if (response.statusCode() != 200) {
-            if (response.statusCode() == 409 && status.has("mic_released")) {
-                micReleased = status.get("mic_released").getAsBoolean();
-            }
-            fail();
-            return;
+        boolean released = requiredBoolean(status, "mic_released");
+        if (response.statusCode() == 409) {
+            micReleased = released;
+            return false;
         }
-        if (!status.has("phase") || !status.has("requested")) {
-            fail();
-            return;
-        }
-        Phase actual = Phase.valueOf(status.get("phase").getAsString().toUpperCase(java.util.Locale.ROOT));
-        micReleased = status.has("mic_released") && status.get("mic_released").getAsBoolean();
+        Phase actual = Phase.valueOf(requiredString(status, "phase").toUpperCase(java.util.Locale.ROOT));
+        boolean requested = requiredBoolean(status, "requested");
+        long acceptedGeneration = generation;
         if (openRequested) {
-            if (!status.has("generation") || status.get("generation").getAsLong() <= 0) {
-                fail();
-                return;
-            }
-            long acceptedGeneration = status.get("generation").getAsLong();
-            if (generation != 0 && generation != acceptedGeneration) {
-                fail();
-                return;
-            }
-            generation = acceptedGeneration;
+            var value = status.get("generation");
+            if (value == null
+                    || !value.isJsonPrimitive()
+                    || !value.getAsJsonPrimitive().isNumber()) return false;
+            acceptedGeneration = value.getAsBigDecimal().longValueExact();
+            if (acceptedGeneration <= 0 || (generation != 0 && generation != acceptedGeneration)) return false;
         }
-        if (actual == Phase.ERROR || (openRequested && !status.get("requested").getAsBoolean())) {
+        String caption = status.has("caption") ? requiredString(status, "caption") : "";
+        micReleased = released;
+        generation = acceptedGeneration;
+        if (actual == Phase.ERROR || (openRequested && !requested)) {
             fail();
         } else if (!openRequested && (actual == Phase.LIVE || actual == Phase.CONNECTING)) {
             show(Phase.STOPPING);
         } else {
             show(actual);
-            if (actual == Phase.LIVE) {
-                String caption = status.has("caption") ? status.get("caption").getAsString() : "";
-                VoiceState.setLiveCaption(caption);
-            }
+            if (actual == Phase.LIVE) VoiceState.setLiveCaption(caption);
         }
+        return true;
+    }
+
+    private static boolean requiredBoolean(JsonObject status, String name) {
+        var value = status.get(name);
+        if (value == null
+                || !value.isJsonPrimitive()
+                || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException("Invalid bridge status flag");
+        }
+        return value.getAsBoolean();
+    }
+
+    private static String requiredString(JsonObject status, String name) {
+        var value = status.get(name);
+        if (value == null
+                || !value.isJsonPrimitive()
+                || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Invalid bridge status text");
+        }
+        return value.getAsString();
     }
 
     private void fail() {

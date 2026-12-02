@@ -251,6 +251,7 @@
   "friendai.voice.hud.recording_private.partial": "Лично: %s",
   "friendai.voice.hud.live_connecting": "Голосовая связь подключается или завершается…",
   "friendai.voice.hud.live": "Микрофон включён · Дважды нажмите «Поделиться»",
+  "friendai.voice.hud.live_disconnected": "Голосовая связь прервана · Локальный голос снова доступен",
   "friendai.voice.hud.live_unavailable": "Голосовая связь недоступна · Сначала разрешите тестовую страницу",
   "friendai.voice.hud.transcribing": "Распознаю…",
   "friendai.voice.hud.sent": "Отправлено компаньону",

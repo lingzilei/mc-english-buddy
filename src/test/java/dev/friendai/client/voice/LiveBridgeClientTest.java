@@ -16,7 +16,9 @@ class LiveBridgeClientTest {
             var muted = new AtomicBoolean();
             var client = new LiveBridgeClient(server.baseUri(), "test-control-token", muted::set);
             server.enqueue(409, "{\"error\":\"arm_browser_first\",\"mic_released\":false}");
-            server.enqueue(200, "{\"phase\":\"error\",\"requested\":false,\"mic_released\":false}");
+            for (int attempt = 0; attempt < 40; attempt++) {
+                server.enqueue(200, "{\"phase\":\"error\",\"requested\":false,\"mic_released\":false}");
+            }
             client.open(0);
             assertTrue(muted.get());
             for (int step = 0; step < 40; step++) {
@@ -62,6 +64,37 @@ class LiveBridgeClientTest {
             }
             assertEquals(VoiceState.Kind.IDLE, VoiceState.current().kind());
             assertNull(VoiceState.current().partial());
+        }
+    }
+
+    @Test
+    void malformedStatusThenRepeatedStatusFailuresReleaseAudioAndPermitReopen() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", muted::set);
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false}
+                    """);
+            server.enqueue(200, "{junk");
+            for (int failure = 0; failure < 100; failure++) server.enqueue(503, "unavailable");
+            client.open(0);
+            for (int step = 0; step < 140 && client.audioMayStillBeActive(); step++) {
+                client.tick(step * 300L);
+                Thread.sleep(12);
+            }
+            assertFalse(client.audioMayStillBeActive(), "an unrecoverable lease must release the local mic");
+            assertFalse(muted.get());
+            assertEquals(
+                    "friendai.voice.hud.live_unavailable",
+                    VoiceState.current().message().key());
+            var notice = VoiceState.liveDisconnect();
+            assertEquals(
+                    "friendai.voice.hud.live_disconnected", notice.message().key());
+            client.tick(100_000);
+            org.junit.jupiter.api.Assertions.assertSame(notice, VoiceState.liveDisconnect());
+            client.open(100_000);
+            assertTrue(client.engaged());
+            assertTrue(muted.get());
         }
     }
 }

@@ -25,6 +25,12 @@ public final class TurnRouter {
     private static final Pattern ENGLISH_ADDRESS = Pattern.compile("^(?:hey|hi)[, ]+");
     private static final Pattern ENGLISH_REQUEST =
             Pattern.compile("^(?:(?:can|could|would|will) you(?: please)?|please)\\s+");
+    private static final Pattern HAN = Pattern.compile("\\p{IsHan}");
+    private static final Pattern ACTION_REQUEST = Pattern.compile("^(?:let['’]s|help me(?: to)?)\\s+");
+    private static final Pattern ITEM_REQUEST =
+            Pattern.compile("^i (?:want|need) (?:(?:you )?to |(?:a|an|some|the|\\d+) )");
+    private static final Set<String> GAME_OBJECTS =
+            Set.of("sword", "axe", "pickaxe", "shovel", "hoe", "shield", "bow", "armor", "bucket");
     private static final Pattern TASK_CONTROL =
             Pattern.compile("^(?:stop|wait)(?:[,!.]|$)|^(?:stop|cancel|resume|pause) "
                     + "(?:working|following|mining|building|gathering|crafting|moving|fighting|that|"
@@ -65,15 +71,28 @@ public final class TurnRouter {
         return vocabulary.isAffirmativeTradeInstruction(playerText);
     }
 
-    /** The optional dialogue profile sends only clear English imperatives or direct requests to the executor. */
+    /** Keep Han text and direct requests for world actions on the tool-capable gateway. */
     public boolean explicitlyRequestsGameAction(String playerText) {
         if (playerText == null || playerText.isBlank()) return false;
+        if (HAN.matcher(playerText).find()) return true;
         String text = playerText.length() > MAX_TEXT ? playerText.substring(0, MAX_TEXT) : playerText;
         text = ENGLISH_ADDRESS.matcher(text.strip().toLowerCase(Locale.ROOT)).replaceFirst("");
         if (vocabulary.isAdviceQuestion(text)) return false;
         var request = ENGLISH_REQUEST.matcher(text);
         boolean direct = request.find();
         if (direct) text = text.substring(request.end());
+        var action = ACTION_REQUEST.matcher(text);
+        if (action.find()) {
+            text = text.substring(action.end());
+            direct = true;
+        }
+        var item = ITEM_REQUEST.matcher(text);
+        if (item.find()) {
+            return tokens(text.substring(item.end())).stream()
+                    .anyMatch(word -> GAME_OBJECTS.contains(word)
+                            || vocabulary.hasActionWord(word)
+                            || !vocabulary.topicGroupsIn(List.of(word)).isEmpty());
+        }
         if (!direct && (text.endsWith("?") || DECLARATIVE.matcher(text).find())) return false;
         if (TASK_CONTROL.matcher(text).find()) return true;
         var firstWord = FIRST_WORD.matcher(text);

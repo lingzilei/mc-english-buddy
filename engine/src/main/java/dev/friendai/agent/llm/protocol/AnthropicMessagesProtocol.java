@@ -3,11 +3,16 @@ package dev.friendai.agent.llm.protocol;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ThinkingBlock;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
@@ -16,9 +21,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 
 /** Anthropic Messages API wire format. */
 public final class AnthropicMessagesProtocol implements LlmProtocol {
+    // Adaptive thinking shares max_tokens with visible text. Room for reasoning keeps small reply caps usable.
+    private static final int MIN_ADAPTIVE_MAX_TOKENS = 8192;
+    // These families default to thinking and reject custom sampling parameters even when thinking is off.
+    private static final Pattern DEFAULT_THINKING =
+            Pattern.compile("^claude-(?:(?:opus|sonnet|haiku)-5|opus-4-[78]|fable-|mythos)");
+
     private final JsonHttpTransport transport;
 
     public AnthropicMessagesProtocol(JsonHttpTransport transport) {
@@ -64,15 +76,18 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
         } else {
             body.addProperty("system", r.system().text());
         }
-        body.addProperty("max_tokens", r.maxTokens());
+        boolean defaultThinking = DEFAULT_THINKING.matcher(r.model()).find();
+        boolean thinking = r.reasoningEffort() != null || defaultThinking;
+        body.addProperty("max_tokens", thinking ? Math.max(r.maxTokens(), MIN_ADAPTIVE_MAX_TOKENS) : r.maxTokens());
         if (r.reasoningEffort() != null) {
             JsonObject outputConfig = new JsonObject();
             outputConfig.addProperty("effort", r.reasoningEffort());
             body.add("output_config", outputConfig);
-            JsonObject thinking = new JsonObject();
-            thinking.addProperty("type", "adaptive");
-            body.add("thinking", thinking);
-        } else if (r.temperature() != null) {
+            JsonObject adaptive = new JsonObject();
+            adaptive.addProperty("type", "adaptive");
+            body.add("thinking", adaptive);
+        }
+        if (!thinking && r.temperature() != null) {
             body.addProperty("temperature", r.temperature());
         }
         if (r.tools() != null && !r.tools().isEmpty()) {
@@ -88,7 +103,13 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
         }
         JsonArray messages = new JsonArray();
         JsonObject pendingUser = null;
-        for (Message m : r.messages()) {
+        // Only the current tool-use turn requires its signed reasoning. A fresh user turn may omit prior blocks.
+        int activeTurnStart = 0;
+        for (int i = 0; i < r.messages().size(); i++) {
+            if (r.messages().get(i).role() == Role.USER) activeTurnStart = i;
+        }
+        for (int index = 0; index < r.messages().size(); index++) {
+            Message m = r.messages().get(index);
             switch (m.role()) {
                 case USER, TOOL -> {
                     if (pendingUser == null) {
@@ -97,7 +118,7 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
                         pendingUser.add("content", new JsonArray());
                     }
                     JsonObject block = new JsonObject();
-                    if (m.role() == dev.friendai.agent.llm.model.Role.TOOL) {
+                    if (m.role() == Role.TOOL) {
                         block.addProperty("type", "tool_result");
                         block.addProperty("tool_use_id", m.toolCallId());
                         block.addProperty("content", m.text());
@@ -115,13 +136,26 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
                     JsonObject a = new JsonObject();
                     a.addProperty("role", "assistant");
                     JsonArray content = new JsonArray();
+                    var thinkingBlocks = index >= activeTurnStart ? m.thinking() : List.<ThinkingBlock>of();
+                    var blocks = thinkingBlocks.iterator();
+                    ThinkingBlock next = blocks.hasNext() ? blocks.next() : null;
+                    while (next != null && next.beforeToolCall() == 0 && next.beforeText()) {
+                        content.add(JsonParser.parseString(next.json()));
+                        next = blocks.hasNext() ? blocks.next() : null;
+                    }
                     if (!m.text().isEmpty()) {
                         JsonObject text = new JsonObject();
                         text.addProperty("type", "text");
                         text.addProperty("text", m.text());
                         content.add(text);
                     }
-                    for (ToolCall c : m.toolCalls()) {
+                    for (int i = 0; i <= m.toolCalls().size(); i++) {
+                        while (next != null && next.beforeToolCall() == i) {
+                            content.add(JsonParser.parseString(next.json()));
+                            next = blocks.hasNext() ? blocks.next() : null;
+                        }
+                        if (i == m.toolCalls().size()) break;
+                        ToolCall c = m.toolCalls().get(i);
                         JsonObject use = new JsonObject();
                         use.addProperty("type", "tool_use");
                         use.addProperty("id", c.id());
@@ -170,11 +204,14 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
     public LlmResponse fromWire(JsonObject o) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> calls = new ArrayList<>();
+        List<ThinkingBlock> thinking = new ArrayList<>();
         for (JsonElement e : ProtocolSupport.arr(o, "content")) {
             JsonObject block = e.getAsJsonObject();
             String type = ProtocolSupport.str(block, "type");
             if ("text".equals(type)) {
                 text.append(ProtocolSupport.str(block, "text"));
+            } else if ("thinking".equals(type) || "redacted_thinking".equals(type)) {
+                thinking.add(new ThinkingBlock(calls.size(), text.isEmpty(), block.toString()));
             } else if ("tool_use".equals(type)) {
                 ProtocolSupport.ToolArguments input = ProtocolSupport.toolArguments(block, "input");
                 calls.add(new ToolCall(
@@ -192,6 +229,9 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             case "max_tokens" -> StopReason.MAX_TOKENS;
             default -> StopReason.OTHER;
         };
+        if (stop == StopReason.MAX_TOKENS && text.toString().isBlank() && calls.isEmpty()) {
+            throw new LlmException(LlmErrorKind.PARSE, "Anthropic exhausted max_tokens without a visible response");
+        }
         JsonObject usage = ProtocolSupport.obj(o, "usage");
         return new LlmResponse(
                 text.toString(),
@@ -201,6 +241,7 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
                         ProtocolSupport.intOr(usage, "input_tokens", 0),
                         ProtocolSupport.intOr(usage, "output_tokens", 0),
                         ProtocolSupport.intOr(usage, "cache_read_input_tokens", 0),
-                        ProtocolSupport.intOr(usage, "cache_creation_input_tokens", 0)));
+                        ProtocolSupport.intOr(usage, "cache_creation_input_tokens", 0)),
+                calls.isEmpty() ? List.of() : thinking);
     }
 }
