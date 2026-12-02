@@ -95,7 +95,7 @@ public final class VoiceHud {
 
     private static boolean isActive(VoiceState.Snapshot state) {
         return switch (state.kind()) {
-            case LISTENING, RECORDING, TRANSCRIBING, LIVE_CONNECTING, LIVE -> true;
+            case LISTENING, RECORDING, TRANSCRIBING, LIVE_CONNECTING, LIVE_STOPPING, LIVE -> true;
             case SENT -> System.currentTimeMillis() - state.sinceMillis() <= SENT_MILLIS;
             case ERROR -> state.message() != null && System.currentTimeMillis() - state.sinceMillis() <= ERROR_MILLIS;
             default -> false;
@@ -112,6 +112,7 @@ public final class VoiceHud {
             case TRANSCRIBING -> Component.translatable("friendai.voice.hud.transcribing");
             case SENT -> Component.translatable("friendai.voice.hud.sent");
             case LIVE_CONNECTING -> Component.translatable("friendai.voice.hud.live_connecting");
+            case LIVE_STOPPING -> Component.translatable("friendai.voice.hud.live_stopping");
             case LIVE -> Component.translatable("friendai.voice.hud.live");
             case ERROR -> state.message() == null ? null : Components.of(state.message());
             default -> null;
@@ -120,7 +121,9 @@ public final class VoiceHud {
 
     private static void draw(
             GuiGraphicsExtractor graphics, Font font, Component text, VoiceState.Kind kind, float visibility) {
-        boolean transcribing = kind == VoiceState.Kind.TRANSCRIBING || kind == VoiceState.Kind.LIVE_CONNECTING;
+        boolean transcribing = kind == VoiceState.Kind.TRANSCRIBING
+                || kind == VoiceState.Kind.LIVE_CONNECTING
+                || kind == VoiceState.Kind.LIVE_STOPPING;
         boolean error = kind == VoiceState.Kind.ERROR;
         boolean listening = kind == VoiceState.Kind.LISTENING;
         boolean sent = kind == VoiceState.Kind.SENT;

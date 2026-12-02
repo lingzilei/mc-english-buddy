@@ -29,11 +29,6 @@ import net.minecraft.world.phys.Vec3;
 public final class GiveItemsTask implements Task {
     private static final double GIVE_DISTANCE = 2.5;
     private static final EquipmentSlot[] HANDS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND};
-    /** How far away a stack the companion put down itself may lie and still count as carried. */
-    private static final double OWN_RADIUS = 4.0;
-    /** At most this many items are taken off the ground in one delivery. */
-    private static final int MAX_ABSORB = 64;
-
     private static final int MAX_REPORTED_ITEM_IDS = 8;
     private static final int APPROACH_WAIT_LIMIT_TICKS = 200;
     private static final int APPROACH_RETRY_INTERVAL_TICKS = 20;
@@ -48,11 +43,6 @@ public final class GiveItemsTask implements Task {
     private final Map<String, Integer> handedOverById = new TreeMap<>();
     private CompanionEntity companion;
     private String summary = "";
-    /** Whether the ground around the companion has already been searched since it reached the owner. */
-    private boolean searchedGround;
-
-    private int pickedUp;
-    private int preparedPickup;
     private boolean waitingForApproach;
     private int approachWaitTicks;
     private boolean lastOwnerAvailable;
@@ -109,14 +99,12 @@ public final class GiveItemsTask implements Task {
     }
 
     @Override
-    public Optional<QueuedStock> prepareQueuedStock(TaskContext c) {
+    public Optional<QueuedStock> missingQueuedStock(TaskContext c) {
         CompanionEntity body = c.companion();
         int required = count + retain;
         int missing = required - carried(body);
-        if (missing <= 0) return Optional.empty();
-        preparedPickup = absorbNearby(body, missing);
         // Acquisition can request a concrete item in one batch. A tag has no single item to ask for.
-        if (itemLabel().startsWith("#") || preparedPickup >= missing) return Optional.empty();
+        if (missing <= 0 || itemLabel().startsWith("#")) return Optional.empty();
         return Optional.of(
                 new QueuedStock(new PlanRepair.Item(itemLabel(), required, IdleRepairPolicy.REMEDY_TOOL), !strict));
     }
@@ -130,9 +118,6 @@ public final class GiveItemsTask implements Task {
     public void start(TaskContext c) {
         companion = c.companion();
         mover.reset(c);
-        searchedGround = false;
-        pickedUp = preparedPickup;
-        preparedPickup = 0;
         waitingForApproach = false;
         approachWaitTicks = 0;
         lastOwnerAvailable = false;
@@ -151,12 +136,8 @@ public final class GiveItemsTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         CompanionEntity companion = c.companion();
-        int have = carried(companion);
-        if (have == 0) {
-            pickedUp += absorbNearby(companion, Math.min(MAX_ABSORB, count + retain));
-            have = carried(companion);
-        }
-        if (have == 0) return failDelivery(c, DeliveryFailure.MISSING_STOCK, "I don't have " + itemLabel());
+        if (carried(companion) == 0)
+            return failDelivery(c, DeliveryFailure.MISSING_STOCK, "I don't have " + itemLabel());
 
         ServerPlayer owner = c.owner().orElse(null);
         if (waitingForApproach) return waitForApproach(c, owner);
@@ -287,12 +268,6 @@ public final class GiveItemsTask implements Task {
     private TaskStatus handOver(TaskContext c, ServerPlayer owner) {
         CompanionEntity companion = c.companion();
         companion.getNavigation().stop();
-        if (!searchedGround) {
-            searchedGround = true;
-            int missing = count + retain - carried(companion);
-            if (missing > 0) pickedUp += absorbNearby(companion, Math.min(MAX_ABSORB, missing));
-        }
-
         // This is the final stock check before any inventory mutation or drop, on the owning server thread.
         int available = carried(companion);
         if (strict && available < count + retain) {
@@ -370,7 +345,7 @@ public final class GiveItemsTask implements Task {
                 ? "continue with the next order step"
                 : "retry the remaining share when more matching items are available";
         workResult = createWorkResult(companion);
-        emitEvidence(c, available, bag, inMain, inOff, pickedUp, gave, carriedAfter);
+        emitEvidence(c, available, bag, inMain, inOff, gave, carriedAfter);
         return TaskStatus.SUCCESS;
     }
 
@@ -463,46 +438,9 @@ public final class GiveItemsTask implements Task {
         return slot == EquipmentSlot.MAINHAND ? companion.getMainHandItem() : companion.getOffhandItem();
     }
 
-    /**
-     * Takes matching stacks lying within {@link #OWN_RADIUS} blocks into the bag: a tool the companion swapped out
-     * with a full bag was dropped at its feet, and a delivery owns what it put down. Leave surplus at its source.
-     */
-    private int absorbNearby(CompanionEntity companion, int limit) {
-        List<ItemEntity> lying = companion
-                .level()
-                .getEntitiesOfClass(
-                        ItemEntity.class,
-                        companion.getBoundingBox().inflate(OWN_RADIUS),
-                        entity -> entity.isAlive() && !entity.isRemoved() && matcher.test(entity.getItem()));
-        int absorbed = 0;
-        for (ItemEntity entity : lying) {
-            if (absorbed >= limit) break;
-            ItemStack stack = entity.getItem();
-            int amount = Math.min(stack.getCount(), limit - absorbed);
-            ItemStack remainder = companion.inventory().addItem(stack.copyWithCount(amount));
-            int taken = amount - remainder.getCount();
-            if (taken == 0) continue;
-            stack.shrink(taken);
-            if (stack.isEmpty()) {
-                entity.discard();
-            } else {
-                entity.setItem(stack);
-            }
-            absorbed += taken;
-        }
-        return absorbed;
-    }
-
     /** Bounded, already-observed evidence; a delivered item is not proof the owner picked it up. */
     private void emitEvidence(
-            TaskContext c,
-            int availableBefore,
-            int bag,
-            int inMain,
-            int inOff,
-            int pickedUp,
-            int gave,
-            int carriedAfter) {
+            TaskContext c, int availableBefore, int bag, int inMain, int inOff, int gave, int carriedAfter) {
         var companion = c.companion();
         java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
         facts.put("requested", Integer.toString(count));
@@ -512,7 +450,6 @@ public final class GiveItemsTask implements Task {
         facts.put("inventoryCount", Integer.toString(bag));
         facts.put("heldMain", Integer.toString(inMain));
         facts.put("heldOff", Integer.toString(inOff));
-        facts.put("pickedUp", Integer.toString(pickedUp));
         facts.put("removed", Integer.toString(gave));
         facts.put("dropped", Integer.toString(gave));
         facts.put("carriedAfter", Integer.toString(carriedAfter));

@@ -579,6 +579,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         entryFor(owner);
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local " + call.name() + " " + call.rawArguments());
+        if (source != null
+                && owner.equals(caller.uuid())
+                && caller.access() == AccessLevel.OWNER
+                && "stop".equals(call.name())) {
+            stopByOwner(companion.get(), "stopped by owner order");
+            return ToolResult.ok("stopped");
+        }
         var coordinator = companion.get().executionCoordinator();
         int previousTaskId = coordinator.currentId();
         var bound = tools.bind(companion.get());
@@ -586,9 +593,6 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (source != null && !result.error()) {
             if (coordinator.currentId() != previousTaskId && call.name().equals(coordinator.currentToolName())) {
                 session(owner).trackLocalTask(coordinator.currentId(), caller, source);
-            }
-            if (caller.access() == AccessLevel.OWNER && call.name().equals("stop")) {
-                cancel(owner);
             }
         }
         log.add(LogKind.MANUAL, "result: " + (result.error() ? "ERROR " : "") + result.content());
@@ -730,6 +734,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     @Override
     public ToolResult teach(UUID owner, Caller caller, JsonObject args) {
         return ownerSkills.teach(owner, caller, args);
+    }
+
+    /** The direct owner control, shared by the menu, command and exact local orders. */
+    public void stopByOwner(CompanionEntity companion, String reason) {
+        UUID owner = companion.ownerUuid();
+        // Release the shift before stopping work so its plan is not reported as a failed shift.
+        freeTime.stop(owner, reason);
+        companion.executionCoordinator().markStoppedByOrder();
+        companion.executionCoordinator().stop(reason);
+        cancel(owner);
     }
 
     public void cancel(UUID owner) {

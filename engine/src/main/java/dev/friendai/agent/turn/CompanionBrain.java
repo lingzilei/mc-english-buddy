@@ -1790,8 +1790,6 @@ public final class CompanionBrain {
     }
 
     private void onResponse(int gen, LlmResponse response, Throwable error) {
-        if (gen == generation && response != null && response.usage() != null)
-            observe(o -> o.onUsage(response.usage()));
         if (gen != generation) {
             long discarded = requestIdForGeneration;
             if (requestIdGeneration == gen && discarded > 0L) {
@@ -1799,6 +1797,10 @@ public final class CompanionBrain {
             }
             return;
         }
+        // A provider can report usage even when its response cannot be admitted to the turn.
+        Throwable cause = error == null ? null : PlanFailure.unwrap(error);
+        var usage = response != null ? response.usage() : cause instanceof LlmException llm ? llm.usage() : null;
+        if (usage != null) observe(o -> o.onUsage(usage));
         // The authoritative response has arrived: an early delta still queued behind it must not speak.
         streamInFlight = false;
         if (response != null) {

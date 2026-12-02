@@ -168,6 +168,8 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 ## Voice
 
+- [ ] With the local Live bridge and wake word enabled, open Live while a local transcript acknowledgement is pending. Confirm that the Live indicator stays visible and the local mic stays closed. Close Live while the bridge still holds the mic and confirm the waiting indicator stays visible until release.
+
 - [ ] Settings → Voice → Download `base`: progress toasts, then "Installed".
 - [ ] "Test recording" recognizes English speech.
 - [ ] "Test recording" recognizes Russian speech.

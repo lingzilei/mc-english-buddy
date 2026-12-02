@@ -25,14 +25,14 @@ class SpeechPrefetchTest {
 
     @Test
     void startsOnlyTheNextSynthesisDuringPlaybackAndReusesItsClip() {
-        speech.add("one");
+        speech.addAll(List.of("one"));
         var current = speech.poll();
-        speech.add("two");
+        speech.addAll(List.of("two"));
         assertEquals(List.of("one"), requests);
         current.clip().complete(new TtsClip(new byte[] {1, 2}, 24_000));
 
         speech.playing(current, true);
-        speech.add("three");
+        speech.addAll(List.of("three"));
         assertEquals(List.of("one", "two"), requests);
         speech.finished();
         assertSame(replies.get("two"), speech.poll().clip());
@@ -41,11 +41,11 @@ class SpeechPrefetchTest {
 
     @Test
     void stopCancelsThePrefetchAndALateResultCannotEnterAFreshQueue() {
-        speech.add("one");
+        speech.addAll(List.of("one"));
         var current = speech.poll();
         current.clip().complete(new TtsClip(new byte[] {1, 2}, 24_000));
         speech.playing(current, true);
-        speech.add("two"); // The next streamed sentence arrived during playback.
+        speech.addAll(List.of("two")); // The next streamed sentence arrived during playback.
         var late = replies.get("two");
 
         speech.clear();
@@ -53,8 +53,26 @@ class SpeechPrefetchTest {
         assertFalse(late.complete(new TtsClip(new byte[] {3, 4}, 24_000)));
         assertNull(speech.poll());
 
-        speech.add("fresh");
+        speech.addAll(List.of("fresh"));
         assertEquals("fresh", speech.poll().item());
         assertEquals(List.of("one", "two", "fresh"), requests);
+    }
+
+    @Test
+    void aFullQueueBurstSynthesizesOnlyTheSurvivingHead() {
+        speech.addAll(List.of("playing"));
+        var current = speech.poll();
+        int capacity = dev.friendai.features.speech.tts.SpeechQueue.CAPACITY;
+        speech.addAll(java.util.stream.IntStream.range(0, capacity)
+                .mapToObj(i -> "old" + i)
+                .toList());
+        speech.playing(current, true);
+
+        speech.addAll(List.of("new0", "new1", "new2"));
+
+        assertEquals(List.of("playing", "old0", "old3"), requests);
+        assertTrue(replies.get("old0").isCancelled());
+        speech.finished();
+        assertSame(replies.get("old3"), speech.poll().clip());
     }
 }

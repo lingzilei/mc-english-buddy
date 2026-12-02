@@ -477,4 +477,27 @@ class ServerConfigTest {
         org.junit.jupiter.api.Assertions.assertNull(claude.reasoningEffort);
         assertEquals("minimal", openai.reasoningEffort);
     }
+
+    @Test
+    void validatesTheOutputBudgetForDefaultAndExplicitAnthropicThinking() {
+        var config = new ServerConfig();
+        var sonnet = new ServerConfig.ProfileConfig();
+        sonnet.provider = "anthropic";
+        sonnet.model = "claude-sonnet-5-5";
+        sonnet.maxTokens = 512;
+        var explicit = new ServerConfig.ProfileConfig();
+        explicit.provider = "anthropic";
+        explicit.model = "claude-sonnet-4-6";
+        explicit.reasoningEffort = "medium";
+        explicit.maxTokens = 1024;
+        config.profiles.put("dialogue", sonnet);
+        config.profiles.put("action", explicit);
+
+        var problems = config.validate();
+
+        assertEquals(8192, sonnet.maxTokens);
+        assertEquals(8192, explicit.maxTokens);
+        assertTrue(problems.stream().anyMatch(p -> p.contains("dialogue") && p.contains("8192")));
+        assertTrue(problems.stream().anyMatch(p -> p.contains("action") && p.contains("8192")));
+    }
 }

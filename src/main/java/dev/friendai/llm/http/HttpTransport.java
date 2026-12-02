@@ -100,11 +100,19 @@ public final class HttpTransport implements JsonHttpTransport {
         // budget, never a fresh one per attempt.
         long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - started));
         HttpRequest request = builder.timeout(Duration.ofMillis(remainingMs)).build();
-        CompletableFuture<HttpResponse<String>> exchange =
-                client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        // A cancel reaches the live exchange; a settled one is left alone, because its body is already in hand.
+        var responseStatus = new java.util.concurrent.atomic.AtomicInteger(-1);
+        CompletableFuture<HttpResponse<String>> exchange = client.sendAsync(request, info -> {
+            responseStatus.set(info.statusCode());
+            return HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
+        });
+        // A stop racing the backoff-to-retry handoff waits for the child to be linked before returning.
+        Object retryHandoff = new Object();
         outcome.whenComplete((ignored, error) -> {
-            if (outcome.isCancelled()) exchange.cancel(true);
+            if (outcome.isCancelled()) {
+                synchronized (retryHandoff) {
+                    exchange.cancel(true);
+                }
+            }
         });
         exchange.whenComplete((response, error) -> {
             if (outcome.isDone()) return;
@@ -112,7 +120,7 @@ public final class HttpTransport implements JsonHttpTransport {
             LlmException failure;
             int status = 0;
             if (error != null) {
-                failure = mapTransportError(unwrap(error));
+                failure = mapTransportError(unwrap(error), responseStatus.get());
             } else if (response.statusCode() / 100 != 2) {
                 status = response.statusCode();
                 failure = mapStatus(response.statusCode(), response.body(), secrets);
@@ -163,8 +171,12 @@ public final class HttpTransport implements JsonHttpTransport {
                     if (outcome.isCancelled()) wait.cancel(false);
                 });
                 wait.thenCompose(ignored -> {
-                            if (outcome.isDone()) return CompletableFuture.<JsonObject>completedFuture(null);
-                            return execute(builder, secrets, attempt + 1, observation, payloadBytes, deadline);
+                            synchronized (retryHandoff) {
+                                if (outcome.isDone()) return CompletableFuture.<JsonObject>completedFuture(null);
+                                var retry = execute(builder, secrets, attempt + 1, observation, payloadBytes, deadline);
+                                dev.friendai.foundation.concurrent.CancelLink.link(outcome, retry);
+                                return retry;
+                            }
                         })
                         .whenComplete((result, retryError) -> {
                             if (outcome.isDone()) return;
@@ -208,16 +220,12 @@ public final class HttpTransport implements JsonHttpTransport {
         return t;
     }
 
-    private static LlmException mapTransportError(Throwable t) {
+    private static LlmException mapTransportError(Throwable t, int responseStatus) {
         if (t instanceof HttpTimeoutException) {
-            return new LlmException(LlmErrorKind.TIMEOUT, "Request timed out");
+            return new LlmException(LlmErrorKind.TIMEOUT, "Request timed out", responseStatus);
         }
-        if (t instanceof IOException) {
-            return new LlmException(
-                    LlmErrorKind.NETWORK, "Network error: " + t.getClass().getSimpleName());
-        }
-        return new LlmException(
-                LlmErrorKind.NETWORK, "Request failed: " + t.getClass().getSimpleName());
+        String prefix = t instanceof IOException ? "Network error: " : "Request failed: ";
+        return new LlmException(LlmErrorKind.NETWORK, prefix + t.getClass().getSimpleName(), responseStatus);
     }
 
     private static LlmException mapStatus(int status, String body, List<String> secrets) {

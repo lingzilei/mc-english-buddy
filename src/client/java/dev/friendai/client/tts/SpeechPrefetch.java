@@ -2,6 +2,7 @@ package dev.friendai.client.tts;
 
 import dev.friendai.features.speech.tts.SpeechQueue;
 import dev.friendai.features.speech.tts.TtsClip;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -18,9 +19,9 @@ final class SpeechPrefetch<T> {
         this.synthesize = synthesize;
     }
 
-    void add(T item) {
-        queue.add(item);
-        if (playing) begin(queue.peek());
+    void addAll(List<T> items) {
+        items.forEach(queue::add);
+        if (playing && queue.peek() != null) begin(queue.peek());
     }
 
     Work<T> poll() {

@@ -405,11 +405,7 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.command.no_companion"));
             return 0;
         }
-        // Free time first: its plan is then released instead of ending as a failed shift.
-        ServerRuntimeRegistry.getOrCreate(server).sessions().freeTime().stop(player.getUUID(), "stopped by command");
-        companion.get().executionCoordinator().stop("stopped by command");
-        companion.get().executionCoordinator().markStoppedByOrder();
-        ServerRuntimeRegistry.getOrCreate(server).sessions().cancel(player.getUUID());
+        ServerRuntimeRegistry.getOrCreate(server).sessions().stopByOwner(companion.get(), "stopped by command");
         ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.stopped"), false);
         return 1;
     }

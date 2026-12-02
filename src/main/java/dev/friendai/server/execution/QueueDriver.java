@@ -354,15 +354,15 @@ public final class QueueDriver {
      * that was already ready keeps the body. An explicit interruption is not part of this comparison: a direct task
      * and an owner stop take the body at their own safe boundary.
      */
-    Optional<Job> nextReady() {
+    Optional<Job> nextReady(java.util.Set<Long> waiting) {
         GuardFacts facts = coordinator.facts();
         skipUnmet(facts);
-        Optional<Job> ready = next(facts);
+        Optional<Job> ready = QueuePolicy.next(queue, facts, waiting);
         PlanRecord plan = nextStructuredPlan().orElse(null);
         if (plan == null || (ready.isPresent() && plan.priority() <= ready.get().priority())) return ready;
         advanceStructuredPlan(plan.id(), new PlanInterpreter.ActionResult.None());
         skipUnmet(facts);
-        return next(facts);
+        return QueuePolicy.next(queue, facts, waiting);
     }
 
     public Job nextGuardSkip(GuardFacts facts) {

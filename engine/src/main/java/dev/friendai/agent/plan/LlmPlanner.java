@@ -4,11 +4,12 @@ import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
-import java.time.Duration;
+import dev.friendai.foundation.concurrent.CancelLink;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
@@ -21,7 +22,11 @@ import java.util.function.UnaryOperator;
  * planner's own deadline is re-sent. No tools execute on this worker thread.
  */
 public final class LlmPlanner implements Planner {
-    public record Event(int attempt, String reply, PlanFailure failure, String disposition) {}
+    public record Event(int attempt, String reply, PlanFailure failure, String disposition, Usage usage) {
+        Event(int attempt, String reply, PlanFailure failure, String disposition) {
+            this(attempt, reply, failure, disposition, null);
+        }
+    }
 
     /**
      * The pause before the next send of a transient provider fault: the configured attempts bound the transport
@@ -73,118 +78,130 @@ public final class LlmPlanner implements Planner {
 
     @Override
     public CompletableFuture<PlanProposal> propose(PlannerInput input, BooleanSupplier cancelled) {
-        return attempt(
+        CompletableFuture<PlanProposal> result = new CompletableFuture<>();
+        attempt(
                 input,
                 redact.apply(PlannerPrompt.system(input)),
                 List.of(Message.user(PlannerPrompt.user(input, redact))),
                 1,
-                cancelled);
+                cancelled,
+                result);
+        return result;
     }
 
-    private CompletableFuture<PlanProposal> attempt(
-            PlannerInput input, String system, List<Message> messages, int number, BooleanSupplier cancelled) {
-        if (cancelled.getAsBoolean()) return cancelledAt(number);
+    private void attempt(
+            PlannerInput input,
+            String system,
+            List<Message> messages,
+            int number,
+            BooleanSupplier cancelled,
+            CompletableFuture<PlanProposal> result) {
+        if (result.isDone()) return;
+        if (cancelled.getAsBoolean()) {
+            giveUp(result, new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number));
+            return;
+        }
         CompletableFuture<LlmResponse> request;
         try {
-            request = gateway.get().completeJson(system, messages, OUTPUT_MULTIPLIER);
-        } catch (RuntimeException e) {
-            return transportFailed(e, input, system, messages, number, cancelled);
+            request = Objects.requireNonNull(gateway.get().completeJson(system, messages, OUTPUT_MULTIPLIER));
+        } catch (RuntimeException error) {
+            transportFailed(error, input, system, messages, number, cancelled, result);
+            return;
         }
-        if (request == null) {
-            return transportFailed(new IllegalStateException(), input, system, messages, number, cancelled);
-        }
-        return request.orTimeout(timeoutSec, TimeUnit.SECONDS)
-                .handle((response, error) -> {
-                    if (error != null) {
-                        // The deadline completes this future itself, so the abandoned provider call runs on to its
-                        // own HTTP timeout and its answer is dropped; the retry below never waits on it.
-                        throw new CompletionException(error);
-                    }
-                    if (response == null) throw new CompletionException(new IllegalStateException());
-                    return response;
-                })
-                .thenCompose(response -> {
-                    PlanFailure failure;
-                    PlannerParser.Parsed parsed = null;
-                    if (response.stopReason() == StopReason.MAX_TOKENS)
-                        failure = new PlanFailure(
-                                PlanFailure.Code.TRUNCATED, "reply was cut at the output token limit", number);
-                    else {
-                        parsed = PlannerParser.parse(
-                                response.text(),
-                                input.schemas(),
-                                input.normalizers(),
-                                input.allTools(),
-                                maxSteps,
-                                maxArgs,
-                                maxTotal,
-                                input.shape());
-                        failure = parsed.ok() ? null : parsed.failure().atAttempt(number);
-                    }
-                    String clean = redact.apply(response.text());
-                    if (failure == null) {
-                        emit(new Event(number, cap(clean, 8192), null, "validated"));
-                        return CompletableFuture.completedFuture(
-                                parsed.proposal().orElseThrow());
-                    }
-                    failure = new PlanFailure(failure.code(), cap(redact.apply(failure.detail()), 2000), number);
-                    // A rejected reply is the answer. Repairing it costs a second full provider round trip, and the
-                    // model can carry on without a plan; only a transient transport fault is re-sent.
-                    emit(new Event(number, cap(clean, 8192), failure, "given up"));
-                    return CompletableFuture.failedFuture(new PlannerException(failure));
-                })
-                .exceptionallyCompose(error -> {
-                    Throwable cause = PlanFailure.unwrap(error);
-                    // A rejected reply is final; only a transport fault may be re-sent.
-                    if (cause instanceof PlannerException planner) {
-                        return CompletableFuture.failedFuture(planner);
-                    }
-                    return transportFailed(cause, input, system, messages, number, cancelled);
-                });
+        CancelLink.link(result, request);
+        // Time out a separate view so the original remains cancellable all the way down to HTTP.
+        request.copy().orTimeout(timeoutSec, TimeUnit.SECONDS).whenComplete((response, error) -> {
+            Throwable cause = error == null ? null : PlanFailure.unwrap(error);
+            if (cause instanceof TimeoutException) request.cancel(true);
+            if (result.isDone()) return;
+            if (cancelled.getAsBoolean()) {
+                giveUp(result, new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number));
+                return;
+            }
+            if (error != null || response == null) {
+                transportFailed(
+                        cause == null ? new IllegalStateException() : cause,
+                        input,
+                        system,
+                        messages,
+                        number,
+                        cancelled,
+                        result);
+                return;
+            }
+            try {
+                finish(input, number, response, result);
+            } catch (RuntimeException failure) {
+                transportFailed(failure, input, system, messages, number, cancelled, result);
+            }
+        });
     }
 
-    /**
-     * A provider fault or a passed deadline is re-sent while a send can work, the configured total attempts still
-     * leave one and nobody has stopped the turn; otherwise it is the answer. A rejected reply never reaches this
-     * path. The retry repeats the same request, so a transient fault never costs the plan its drafting chance.
-     */
-    private CompletableFuture<PlanProposal> transportFailed(
+    private void finish(PlannerInput input, int number, LlmResponse response, CompletableFuture<PlanProposal> result) {
+        PlanFailure failure;
+        PlannerParser.Parsed parsed = null;
+        if (response.stopReason() == StopReason.MAX_TOKENS)
+            failure = new PlanFailure(PlanFailure.Code.TRUNCATED, "reply was cut at the output token limit", number);
+        else {
+            parsed = PlannerParser.parse(
+                    response.text(),
+                    input.schemas(),
+                    input.normalizers(),
+                    input.allTools(),
+                    maxSteps,
+                    maxArgs,
+                    maxTotal,
+                    input.shape());
+            failure = parsed.ok() ? null : parsed.failure().atAttempt(number);
+        }
+        String clean = cap(redact.apply(response.text()), 8192);
+        if (failure == null) {
+            emit(new Event(number, clean, null, "validated"));
+            result.complete(parsed.proposal().orElseThrow());
+        } else {
+            failure = new PlanFailure(failure.code(), cap(redact.apply(failure.detail()), 2000), number);
+            emit(new Event(number, clean, failure, "given up"));
+            result.completeExceptionally(new PlannerException(failure));
+        }
+    }
+
+    /** The planner only repeats an unanswered exchange. HTTP's own retry policy is separate. */
+    private void transportFailed(
             Throwable error,
             PlannerInput input,
             String system,
             List<Message> messages,
             int number,
-            BooleanSupplier cancelled) {
+            BooleanSupplier cancelled,
+            CompletableFuture<PlanProposal> result) {
         Throwable cause = PlanFailure.unwrap(error);
         boolean timedOut = cause instanceof TimeoutException;
         var failure = new PlanFailure(
                 timedOut ? PlanFailure.Code.TIMEOUT : PlanFailure.Code.REQUEST_FAILED,
                 cause.getClass().getSimpleName(),
                 number);
-        // The planner's own deadline is a transient fault even though it never reached the HTTP layer as an
-        // LlmException; the abandoned call's answer can no longer reach this turn, so a second send is safe.
-        boolean transientFault =
-                timedOut || (cause instanceof LlmException llm && llm.kind().retryable());
-        if (!transientFault || number >= attempts) {
-            emit(new Event(number, "", failure, "given up"));
-            return CompletableFuture.failedFuture(new PlannerException(failure));
+        boolean unanswered = timedOut
+                || (cause instanceof LlmException llm
+                        && llm.httpStatus() < 0
+                        && llm.kind().retryable());
+        if (!unanswered || number >= attempts) {
+            Usage usage = cause instanceof LlmException llm ? llm.usage() : null;
+            emit(new Event(number, "", failure, "given up", usage));
+            result.completeExceptionally(new PlannerException(failure));
+            return;
         }
-        if (cancelled.getAsBoolean()) return cancelledAt(number);
+        if (cancelled.getAsBoolean()) {
+            giveUp(result, new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number));
+            return;
+        }
         emit(new Event(number, "", failure, "transport-retry"));
-        return delayed(Duration.ofMillis(TRANSPORT_RETRY_MILLIS * number))
-                .thenCompose(ignored -> attempt(input, system, messages, number + 1, cancelled));
+        CompletableFuture.delayedExecutor(TRANSPORT_RETRY_MILLIS * number, TimeUnit.MILLISECONDS)
+                .execute(() -> attempt(input, system, messages, number + 1, cancelled, result));
     }
 
-    private CompletableFuture<PlanProposal> cancelledAt(int number) {
-        var failure = new PlanFailure(PlanFailure.Code.CANCELLED, "cancelled", number);
-        emit(new Event(number, "", failure, "given up"));
-        return CompletableFuture.failedFuture(new PlannerException(failure));
-    }
-
-    /** The pause between sends; a timer, never a sleep on the calling thread. */
-    private static CompletableFuture<Void> delayed(Duration delay) {
-        return CompletableFuture.runAsync(
-                () -> {}, CompletableFuture.delayedExecutor(delay.toMillis(), TimeUnit.MILLISECONDS));
+    private void giveUp(CompletableFuture<PlanProposal> result, PlanFailure failure) {
+        emit(new Event(failure.attempt(), "", failure, "given up"));
+        result.completeExceptionally(new PlannerException(failure));
     }
 
     private void emit(Event event) {

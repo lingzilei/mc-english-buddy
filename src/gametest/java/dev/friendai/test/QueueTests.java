@@ -339,18 +339,22 @@ public final class QueueTests {
     }
 
     @GameTest
-    public void aDeliveryPicksUpItsFullShareBeforeConsideringAcquisition(GameTestHelper h) {
+    public void aDeliveryWithoutDeathLeavesMatchingDropsBehindAWall(GameTestHelper h) {
         var fixture = deliveryFixture(h);
-        var at = fixture.companion().position();
+        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 1));
+        h.setBlock(3, 2, 2, net.minecraft.world.level.block.Blocks.STONE);
+        h.setBlock(3, 3, 2, net.minecraft.world.level.block.Blocks.STONE);
+        var at = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.5, 2, 2.5));
         var ground = new net.minecraft.world.entity.item.ItemEntity(
                 h.getLevel(), at.x, at.y, at.z, new ItemStack(Items.DIAMOND, 4));
         h.getLevel().addFreshEntity(ground);
         queueDiamondDelivery(h, fixture, true);
-        h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "stock at the companion's feet is used first");
-        h.assertValueEqual(
-                fixture.companion().inventory().countItem(Items.DIAMOND), 3, "enough stock for the delivery");
-        h.assertValueEqual(ground.getItem().getCount(), 1, "the surplus stays where it was");
-        h.succeed();
+        h.runAfterDelay(10, () -> {
+            h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "no death means no acquisition");
+            h.assertFalse(ground.isRemoved(), "the drop remains behind the wall");
+            h.assertValueEqual(ground.getItem().getCount(), 4, "a delivery cannot take unowned stock");
+            h.succeed();
+        });
     }
 
     @GameTest
@@ -381,8 +385,17 @@ public final class QueueTests {
         var jobs = fixture.runner().queue().jobs();
         h.assertValueEqual(jobs.size(), 1, "the flat acquisition plan must already have a pending job");
         h.assertValueEqual(jobs.getFirst().tool(), tool, "the planned acquisition is in the queue");
-        queueDiamondDelivery(h, fixture, true);
+        var queue = fixture.runner().queue();
+        queue.setHold(
+                dev.friendai.execution.queue.HoldKey.job(jobs.getFirst().id()),
+                dev.friendai.execution.queue.QueueHold.pause("owner"));
+        queueDiamondDelivery(h, fixture, true, false, true);
         h.assertValueEqual(fixture.runner().idleRepairInserted(), 0, "the pending acquisition has the same target");
+        var delivery = queue.jobs().stream()
+                .filter(job -> job.tool().equals("give_items"))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(delivery.state(), JobState.PENDING, "the delivery waits for the held acquisition");
         h.assertValueEqual(
                 fixture.runner().queue().job(jobs.getFirst().id()).orElseThrow().state(),
                 JobState.PENDING,
@@ -412,13 +425,67 @@ public final class QueueTests {
     }
 
     private static void queueDiamondDelivery(GameTestHelper h, DeliveryFixture fixture, boolean autoRepair) {
-        var result = run(fixture.tools(), "queue_add", """
-                {"priority":1,"auto_repair":%s,"steps":[{"tool":"give_items",
-                  "args":"{\\"item\\":\\"minecraft:diamond\\",\\"count\\":2,\\"retain\\":1}"}]}
-                """.formatted(autoRepair), fixture.caller());
+        queueDiamondDelivery(h, fixture, autoRepair, false, false);
+    }
+
+    private static void queueDiamondDelivery(
+            GameTestHelper h, DeliveryFixture fixture, boolean autoRepair, boolean strict, boolean death) {
+        var args = new JsonObject();
+        args.addProperty("item", "minecraft:diamond");
+        args.addProperty("count", 2);
+        args.addProperty("retain", 1);
+        args.addProperty("strict", strict);
+        var step = new JsonObject();
+        step.addProperty("tool", "give_items");
+        step.addProperty("args", args.toString());
+        var steps = new com.google.gson.JsonArray();
+        steps.add(step);
+        var plan = new JsonObject();
+        plan.addProperty("priority", 1);
+        plan.addProperty("auto_repair", autoRepair);
+        plan.add("steps", steps);
+        var result = run(fixture.tools(), "queue_add", plan.toString(), fixture.caller());
         h.assertFalse(result.error(), "delivery was refused: " + result.content());
+        if (death)
+            fixture.runner()
+                    .restoreDeliveryDeathCarry(
+                            fixture.runner().captureDeliveryDeathCarry(java.util.Set.of("minecraft:diamond")));
         fixture.runner().resume();
         fixture.runner().tick();
+    }
+
+    @GameTest
+    public void aFullQueueAsksBeforeStartingAStrictDeliveryAfterDeath(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        fixture.companion().inventory().addItem(new ItemStack(Items.DIAMOND, 2));
+        var queue = fixture.runner().queue();
+        for (int i = 1; i < queue.limits().maxJobs(); i++) {
+            fixture.runner()
+                    .enqueue(
+                            new QueuedStep(
+                                    "wait",
+                                    new JsonObject(),
+                                    0,
+                                    List.of(),
+                                    GuardAction.WAIT,
+                                    null,
+                                    1,
+                                    List.of(),
+                                    fixture.owner().getUUID(),
+                                    false),
+                            context -> new dev.friendai.features.interaction.minecraft.task.WaitTask(120));
+        }
+        queueDiamondDelivery(h, fixture, true, true, true);
+        var delivery = queue.jobs().stream()
+                .filter(job -> job.tool().equals("give_items"))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(
+                queue.planStatus(delivery.planId()),
+                PlanStatus.NEEDS_DECISION,
+                "a refused strict acquisition needs an owner decision before the delivery runs");
+        h.assertTrue(fixture.companion().delivered().entries().isEmpty(), "nothing was handed over");
+        h.succeed();
     }
 
     @GameTest(maxTicks = 200)
@@ -1011,5 +1078,32 @@ public final class QueueTests {
         state.sessions().post(owner.getUUID(), new BrainEvent.WorldNotice("queue status checked"));
         h.succeedWhen(
                 () -> h.assertTrue(gateway.requests.size() > before, "a real event should reach the model gateway"));
+    }
+
+    @GameTest(maxTicks = 200)
+    public void aCompletedOrdinaryDependencyDoesNotPreventStockRepairAfterDeath(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        var queued = run(fixture.tools(), "queue_add", """
+                {"auto_repair":true,"optimize":true,"steps":[
+                  {"tool":"wait","args":"{\\"seconds\\":1}"},
+                  {"tool":"give_items","args":"{\\"item\\":\\"minecraft:diamond\\",\\"count\\":2,\\"strict\\":true}",
+                    "after":[1]}]}
+                """, fixture.caller());
+        h.assertFalse(queued.error(), queued.content());
+        var delivery = fixture.runner().queue().jobs().stream()
+                .filter(job -> job.tool().equals("give_items"))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(delivery.after().size(), 1, "the flat job has an ordinary dependency");
+        fixture.runner()
+                .restoreDeliveryDeathCarry(
+                        fixture.runner().captureDeliveryDeathCarry(java.util.Set.of("minecraft:diamond")));
+        fixture.runner().resume();
+
+        h.succeedWhen(() -> {
+            fixture.runner().tick();
+            h.assertValueEqual(
+                    fixture.runner().idleRepairInserted(), 1, "the completed wait allows a recovery acquisition");
+        });
     }
 }

@@ -433,9 +433,9 @@ public final class SpeechRuntime {
             if (closed || externalPlaybackActive || expectedSession == null || !expectedSession.equals(sessionId)) {
                 return;
             }
-            for (String chunk : chunks) {
-                QUEUE.add(new Chunk(chunk, plan, expectedSession));
-            }
+            QUEUE.addAll(chunks.stream()
+                    .map(chunk -> new Chunk(chunk, plan, expectedSession))
+                    .toList());
             if (draining) {
                 return;
             }

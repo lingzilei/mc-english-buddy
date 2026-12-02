@@ -5,10 +5,22 @@ public final class LlmException extends RuntimeException {
     private final LlmErrorKind kind;
     private final int httpStatus;
 
+    private final Usage usage;
+
     public LlmException(LlmErrorKind kind, String message, int httpStatus) {
+        this(kind, message, httpStatus, null);
+    }
+
+    public LlmException(LlmErrorKind kind, String message, int httpStatus, Usage usage) {
         super(message);
         this.kind = kind;
         this.httpStatus = httpStatus;
+        this.usage = usage;
+    }
+
+    /** Usage reported by the provider when it could not produce a usable reply. */
+    public Usage usage() {
+        return usage;
     }
 
     public LlmException(LlmErrorKind kind, String message) {

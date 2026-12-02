@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** friendai-server.json. */
@@ -365,6 +366,10 @@ public class ServerConfig {
 
     /** Fills missing sections and clamps ranges. Returns English descriptions of what was fixed, for the log. */
     public List<String> validate() {
+        return validate(warning -> {});
+    }
+
+    List<String> validate(Consumer<String> budgetWarning) {
         List<String> problems = new ArrayList<>();
         if (logging == null) {
             logging = new LoggingSection();
@@ -399,29 +404,7 @@ public class ServerConfig {
             problems.add("profiles was missing");
         }
         var providers = ProviderRegistry.withBuiltins(null);
-        for (ProfileConfig profile : profiles.values()) {
-            if (profile == null || profile.reasoningEffort == null) continue;
-            String effort = profile.reasoningEffort.strip().toLowerCase(Locale.ROOT);
-            String protocol = profile.model == null
-                    ? ""
-                    : providers
-                            .requestProtocol(profile.provider, profile.model, profile.routing)
-                            .orElse("");
-            boolean valid = switch (protocol) {
-                case "anthropic_messages" ->
-                    List.of("low", "medium", "high", "xhigh", "max").contains(effort);
-                case "openai_responses", "openai_chat" ->
-                    List.of("none", "minimal", "low", "medium", "high", "xhigh", "max")
-                            .contains(effort);
-                default -> false;
-            };
-            if (valid) {
-                profile.reasoningEffort = effort;
-            } else {
-                problems.add("Invalid model reasoningEffort; using the provider default");
-                profile.reasoningEffort = null;
-            }
-        }
+        profiles.forEach((name, profile) -> validateProfile(name, profile, providers, problems, budgetWarning));
         if (companion == null) {
             companion = new CompanionSection();
             problems.add("companion was missing");
@@ -699,6 +682,48 @@ public class ServerConfig {
             problems.add(name + " " + value + " is outside " + min + ".." + max + ", using " + clamped);
         }
         return clamped;
+    }
+
+    private static void validateProfile(
+            String name,
+            ProfileConfig profile,
+            ProviderRegistry providers,
+            List<String> problems,
+            Consumer<String> budgetWarning) {
+        if (profile == null) return;
+        String protocol = profile.model == null
+                ? ""
+                : providers
+                        .requestProtocol(profile.provider, profile.model, profile.routing)
+                        .orElse("");
+        if (profile.reasoningEffort != null) {
+            String effort = profile.reasoningEffort.strip().toLowerCase(Locale.ROOT);
+            boolean valid = switch (protocol) {
+                case "anthropic_messages" ->
+                    List.of("low", "medium", "high", "xhigh", "max").contains(effort);
+                case "openai_responses", "openai_chat" ->
+                    List.of("none", "minimal", "low", "medium", "high", "xhigh", "max")
+                            .contains(effort);
+                default -> false;
+            };
+            if (valid) {
+                profile.reasoningEffort = effort;
+            } else {
+                problems.add("Invalid model reasoningEffort; using the provider default");
+                profile.reasoningEffort = null;
+            }
+        }
+        int minimum = dev.friendai.agent.llm.protocol.AnthropicMessagesProtocol.MIN_ADAPTIVE_MAX_TOKENS;
+        if ("anthropic_messages".equals(protocol)
+                && dev.friendai.agent.llm.protocol.AnthropicMessagesProtocol.usesThinking(
+                        profile.model, profile.reasoningEffort)
+                && profile.maxTokens < minimum) {
+            problems.add("Profile " + name + " maxTokens " + profile.maxTokens
+                    + " is below the Anthropic thinking minimum, using " + minimum);
+            budgetWarning.accept("Anthropic thinking requires maxTokens of at least " + minimum + "; using " + minimum
+                    + " for a profile configured with " + profile.maxTokens);
+            profile.maxTokens = minimum;
+        }
     }
 
     public LlmProfile toLlmProfile(Function<String, String> env) {

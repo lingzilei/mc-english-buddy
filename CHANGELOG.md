@@ -8,6 +8,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- An owner's stop order ends current work and free time even while the companion is choosing an activity.
+- Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.
+- The Live microphone indicator stays visible until release, and local wake listening waits for the same release.
+- Anthropic thinking uses the validated output cap and records usage when thinking exhausts it.
+- Abandoned planning calls cancel their provider exchange. OpenAI Responses keeps reasoning across a tool continuation.
+- Speech prefetch skips sentences evicted by the same burst.
 - Live voice releases the local microphone and narration after a sustained bridge disconnect.
 - Chinese requests and common English requests for help reach the profile that can act in the world.
 - Queued deliveries with a short supply hand over what is available. Automatic delivery recovery requires loss recorded during a death in the current server session.

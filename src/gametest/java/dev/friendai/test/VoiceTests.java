@@ -407,4 +407,39 @@ public class VoiceTests {
         h.assertValueEqual(reply.text(), "Can you hear me?", "the owner's reply");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aSpokenStopInterruptsFreeTimeDuringTheModelChoice(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var player = online(h, "voice-stop-choice", 79);
+        var owner = player.getUUID();
+        var companion = runtime.companions().summon(player);
+        ChatRouter.onChat(runtime, player, "@ stay");
+        h.assertValueEqual(currentTask(companion), "stay", "an owner task is running");
+        runtime.freeTime()
+                .start(owner, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "", System.currentTimeMillis());
+        runtime.freeTime().awaitChoice(owner);
+        h.assertTrue(runtime.freeTime().state(owner).awaitingChoice(), "awaiting a director response");
+        var response = new CompletableFuture<LlmResponse>();
+        var requested = new java.util.concurrent.atomic.AtomicBoolean();
+        runtime.sessions().setGatewayOverride(owner, (system, messages, tools) -> {
+            requested.set(true);
+            return response;
+        });
+        runtime.sessions()
+                .post(
+                        owner,
+                        new dev.friendai.agent.turn.BrainEvent.FreeTimeShift(
+                                List.of("choose a safe activity"), "", List.of(), List.of(), ""));
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(requested.get(), "the model request is in flight"))
+                .thenExecute(() -> {
+                    h.assertTrue(requested.get(), "the director has dispatched the provider request");
+                    TestMenuRequests.voice(player, "стоп");
+                    h.assertTrue(!runtime.freeTime().state(owner).on(), "stop ends free time immediately");
+                    h.assertTrue(!"stay".equals(currentTask(companion)), "stop cancels the current task");
+                    h.assertTrue(response.isCancelled(), "stop cancels the director's provider request");
+                })
+                .thenSucceed();
+    }
 }

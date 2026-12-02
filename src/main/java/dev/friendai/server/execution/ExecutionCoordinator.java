@@ -1577,14 +1577,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     private boolean startNextQueued() {
-        return startNextQueued(0);
+        return startNextQueued(0, Set.of());
     }
 
     /**
      * One scheduler step settles at most {@link #MAX_ACTIVATION_SETTLEMENTS} refusing jobs; the rest wait for the next
      * poll. A queue full of jobs that cannot start must not keep one tick busy.
      */
-    private boolean startNextQueued(int settled) {
+    private boolean startNextQueued(int settled, Set<Long> waiting) {
         if (settled >= MAX_ACTIVATION_SETTLEMENTS) {
             queueDriver.deferNextPoll(POLL_INTERVAL_TICKS);
             return false;
@@ -1595,9 +1595,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 || suspended
                 || held()) return false;
         expireDeadlines();
-        Optional<Job> candidate = queueDriver.nextReady();
+        Optional<Job> candidate = queueDriver.nextReady(waiting);
         if (candidate.isEmpty()) {
-            if (tryIdleRepair()) return startNextQueued(settled + 1);
+            if (tryIdleRepair()) return startNextQueued(settled + 1, waiting);
             maybeNoticeBlocked();
             return false;
         }
@@ -1617,7 +1617,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             } else if (job.planId() > 0) {
                 queueDriver.notifyBlocked(job.planId(), job.id(), reason);
             }
-            return startNextQueued(settled + 1);
+            return startNextQueued(settled + 1, waiting);
         }
         CreativeActionContext actionContext = actionContext(job.principal(), job.creativeSensitive());
         if (companion.creativeMode()
@@ -1638,7 +1638,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             refuseActivation(job, refusal, TaskDisposition.CANCELLED);
             if (isStructuredPlan(job.planId())) queueDriver.cancelPlan(job.planId());
             if (job.planId() > 0) queueDriver.finishPlan(job.planId(), refusal, false);
-            return startNextQueued(settled + 1);
+            return startNextQueued(settled + 1, waiting);
         }
         String revoked = "access to " + job.tool() + " was revoked before the action started";
         if (isStructuredPlan(job.planId())) {
@@ -1647,14 +1647,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 queueDriver.cancelPlan(job.planId());
                 refuseActivation(job, revoked, TaskDisposition.CANCELLED);
                 queueDriver.finishPlan(job.planId(), revoked, false);
-                return startNextQueued(settled + 1);
+                return startNextQueued(settled + 1, waiting);
             }
         } else if (!factory.authorized(authorizationContext)) {
             // Deterministic refusal: retrying with the same principal would only fail again.
             queueDriver.cancelJob(job.id(), revoked);
             refuseActivation(job, revoked, TaskDisposition.CANCELLED);
             if (job.planId() > 0) queueDriver.finishPlan(job.planId(), revoked, false);
-            return startNextQueued(settled + 1);
+            return startNextQueued(settled + 1, waiting);
         }
         if (job.planId() == 0) {
             lastStarted = new Started(job.id(), step(job), factory, job.diagnostic());
@@ -1676,7 +1676,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 refuseActivation(job, blocked, TaskDisposition.CANCELLED);
                 if (isStructuredPlan(job.planId()))
                     handleStructuredActionFailure(job.planId(), job.id(), blocked, TaskDisposition.CANCELLED);
-                return startNextQueued(settled + 1);
+                return startNextQueued(settled + 1, waiting);
             }
         }
         try {
@@ -1684,8 +1684,22 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             TaskContext activationContext =
                     new TaskContext(companion, (ServerLevel) companion.level(), this, actionContext, settings);
             Task task = resumed != null ? resumed : factory.create(activationContext);
-            if (resumed == null && repairMissingQueuedStock(job, task, activationContext))
-                return startNextQueued(settled + 1);
+            if (resumed == null) {
+                switch (repairMissingQueuedStock(job, task, activationContext)) {
+                    case RECOVERING -> {
+                        return true;
+                    }
+                    case QUEUE_CHANGED -> {
+                        return startNextQueued(settled + 1, waiting);
+                    }
+                    case WAITING -> {
+                        Set<Long> skipped = new java.util.HashSet<>(waiting);
+                        skipped.add(job.id());
+                        return startNextQueued(settled + 1, skipped);
+                    }
+                    case READY -> {}
+                }
+            }
             queueDriver.markRunning(job.id());
             queueDriver.removeAwaitingDecision(job.planId());
             activeTasks.start(
@@ -1724,7 +1738,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 } else if (queueDriver.queue().planStatus(job.planId()) == PlanStatus.FAILED)
                     queueDriver.finishPlan(job.planId(), reason, false);
             }
-            return startNextQueued(settled + 1);
+            return startNextQueued(settled + 1, waiting);
         }
     }
 
@@ -2007,25 +2021,53 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** In-memory evidence only. A loaded queue alone cannot authorize a death-stock acquisition. */
     public record DeliveryDeathCarry(Set<Long> plans, Set<String> lostItems, Set<Long> attempts) {}
 
-    private boolean repairMissingQueuedStock(Job job, Task task, TaskContext context) {
+    private boolean attemptedDeliveryDropRecovery;
+
+    private enum StockActivation {
+        READY,
+        RECOVERING,
+        QUEUE_CHANGED,
+        WAITING
+    }
+
+    private StockActivation repairMissingQueuedStock(Job job, Task task, TaskContext context) {
         var queue = queueDriver.queue();
-        if (repairFactory == null
-                || job.planId() == 0
-                || !job.after().isEmpty()
-                || queue.plan(job.planId()).filter(PlanRecord::autoRepair).isEmpty()) return false;
-        var stock = task.prepareQueuedStock(context).orElse(null);
-        if (stock == null) return false;
+        if (job.planId() == 0 || !plansAtLastDeath.contains(job.planId())) return StockActivation.READY;
+        var stock = task.missingQueuedStock(context).orElse(null);
+        if (stock == null || !deliveryItemsLostAtLastDeath.contains(stock.item().item())) return StockActivation.READY;
         var missing = stock.item();
-        if (!plansAtLastDeath.contains(job.planId())
-                || !deliveryItemsLostAtLastDeath.contains(missing.item())
-                || missing.count() > ObtainTools.MAX_ITEM_COUNT
-                || IdleRepairPolicy.alreadyRepairing(queue.jobs(), missing.item())) {
-            return false;
+        var matcher =
+                dev.friendai.task.inventory.ItemMatcher.parse(missing.item()).orElseThrow();
+        if (!attemptedDeliveryDropRecovery
+                && dev.friendai.features.survival.minecraft.task.RecoverDropsTask.hasDeliveryDrop(context, matcher)) {
+            attemptedDeliveryDropRecovery = true;
+            // Recovery is a separate physical task. The delivery stays pending and is rechecked after it settles.
+            begin(new dev.friendai.features.survival.minecraft.task.RecoverDropsTask(), "recover_drops", false, false);
+            return StockActivation.RECOVERING;
         }
-        RepairPlan admitted = admit(job, argsFor(missing));
-        return admitted != null
+        if (queue.plan(job.planId()).filter(PlanRecord::autoRepair).isEmpty()) return StockActivation.READY;
+
+        // Wait through this dispatch without altering the existing job's pause, identity or failure policy.
+        if (queue.jobs().stream()
+                .anyMatch(other -> !JobQueue.terminal(other)
+                        && QueuePolicy.dependenciesDone(queue, other)
+                        && IdleRepairPolicy.acquires(other, missing.item()))) {
+            return StockActivation.WAITING;
+        }
+        RepairPlan admitted = missing.count() <= ObtainTools.MAX_ITEM_COUNT ? admit(job, argsFor(missing)) : null;
+        if (admitted != null
                 && insertRepair(
-                        job, missing, admitted, true, stock.allowPartial() ? FailurePolicy.SKIP : FailurePolicy.ASK);
+                        job, missing, admitted, true, stock.allowPartial() ? FailurePolicy.SKIP : FailurePolicy.ASK)) {
+            return StockActivation.QUEUE_CHANGED;
+        }
+        if (stock.allowPartial()) return StockActivation.READY;
+
+        String reason = "could not replace the " + missing.item() + " needed for strict delivery";
+        queue.failForDecision(job.id(), reason);
+        refuseActivation(job, reason, TaskDisposition.FAILED);
+        queueDriver.markAwaitingDecision(job.planId());
+        queueDriver.notifyBlocked(job.planId(), job.id(), reason);
+        return StockActivation.QUEUE_CHANGED;
     }
 
     private boolean insertRepair(
@@ -2117,6 +2159,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     public void restoreDeliveryDeathCarry(DeliveryDeathCarry evidence) {
         plansAtLastDeath = evidence.plans();
         deliveryItemsLostAtLastDeath = evidence.lostItems();
+        attemptedDeliveryDropRecovery = false;
         evidence.attempts().forEach(id -> repairRequests.add(new RepairRequest(id, "", true)));
     }
 

@@ -14,6 +14,7 @@ public final class VoiceState {
         /** A recognized line reached the connection; the companion's answer follows on its own. */
         SENT,
         LIVE_CONNECTING,
+        LIVE_STOPPING,
         LIVE,
         ERROR
     }
@@ -25,6 +26,8 @@ public final class VoiceState {
     public record Snapshot(Kind kind, UserMessage message, long sinceMillis, String partial) {}
 
     private static volatile Snapshot current = new Snapshot(Kind.IDLE, null, System.currentTimeMillis(), null);
+
+    private static volatile Snapshot liveMicrophone;
 
     // Kept separate so a press that resumes local capture on the same tick cannot overwrite the notice.
     private static volatile Snapshot liveDisconnect;
@@ -45,7 +48,22 @@ public final class VoiceState {
     }
 
     public static void set(Kind kind, UserMessage message) {
-        current = new Snapshot(kind, message, System.currentTimeMillis(), null);
+        if (!liveOwnsMicrophone()) current = new Snapshot(kind, message, System.currentTimeMillis(), null);
+    }
+
+    public static boolean liveOwnsMicrophone() {
+        return liveMicrophone != null;
+    }
+
+    static void setLiveMicrophone(Kind kind, String caption) {
+        Snapshot shown = liveMicrophone;
+        long since = shown != null && shown.kind() == kind ? shown.sinceMillis() : System.currentTimeMillis();
+        String capped = TranscriptText.cap(caption, MAX_PARTIAL_CHARS);
+        liveMicrophone = new Snapshot(kind, null, since, capped.isBlank() ? null : capped);
+    }
+
+    static void releaseLiveMicrophone() {
+        liveMicrophone = null;
     }
 
     /**
@@ -64,16 +82,8 @@ public final class VoiceState {
         current = new Snapshot(Kind.RECORDING, null, shown.sinceMillis(), capped);
     }
 
-    static void setLiveCaption(String caption) {
-        Snapshot shown = current;
-        if (shown.kind() != Kind.LIVE) {
-            return;
-        }
-        String capped = TranscriptText.cap(caption, MAX_PARTIAL_CHARS);
-        current = new Snapshot(Kind.LIVE, null, shown.sinceMillis(), capped.isBlank() ? null : capped);
-    }
-
     public static Snapshot current() {
-        return current;
+        Snapshot live = liveMicrophone;
+        return live == null ? current : live;
     }
 }

@@ -219,21 +219,23 @@ class AnthropicMessagesProtocolTest {
         assertEquals("adaptive", action.getAsJsonObject("thinking").get("type").getAsString());
         assertEquals(
                 "high", action.getAsJsonObject("output_config").get("effort").getAsString());
-        org.junit.jupiter.api.Assertions.assertTrue(action.get("max_tokens").getAsInt() > 512);
+        assertEquals(512, action.get("max_tokens").getAsInt(), "the wire uses the caller’s validated budget");
 
         JsonObject dialogue = protocol.toWire(
                 new LlmRequest("claude-x", system, messages, List.of(), null, 512, false, telemetry, "high"));
         assertEquals(
                 "adaptive", dialogue.getAsJsonObject("thinking").get("type").getAsString());
-        org.junit.jupiter.api.Assertions.assertTrue(dialogue.get("max_tokens").getAsInt() > 512);
+        assertEquals(512, dialogue.get("max_tokens").getAsInt());
     }
 
     @Test
     void aThinkingOnlyTruncationIsReportedAsAProviderFailure() {
-        org.junit.jupiter.api.Assertions.assertThrows(
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(
                 dev.friendai.agent.llm.model.LlmException.class, () -> protocol.fromWire(json("""
-                        {"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"max_tokens"}
+                        {"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"max_tokens",
+                         "usage":{"input_tokens":17,"output_tokens":8192,"cache_read_input_tokens":23}}
                         """)));
+        assertEquals(new Usage(17, 8192, 23, 0), failure.usage());
     }
 
     @Test

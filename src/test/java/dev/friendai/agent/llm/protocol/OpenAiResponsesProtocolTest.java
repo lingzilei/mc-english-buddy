@@ -108,4 +108,52 @@ class OpenAiResponsesProtocolTest {
                 {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}"""));
         assertEquals(StopReason.MAX_TOKENS, r.stopReason());
     }
+
+    @Test
+    void replaysEncryptedReasoningBeforeTheMatchingCallAndToolOutput() throws Exception {
+        try (var server = new dev.friendai.testutil.MockHttpServer()) {
+            var endpoint = new dev.friendai.agent.llm.provider.Endpoint(
+                    server.baseUrl(), "synthetic", dev.friendai.agent.llm.provider.AuthStyle.BEARER);
+            var tool = new ToolSpec("stay", "Stay put", json("{}"));
+            var reasoning = json("""
+                    {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque"}
+                    """);
+            server.enqueue(200, """
+                    {"status":"completed","output":[%s,
+                       {"type":"function_call","id":"fc_1","status":"completed",
+                        "call_id":"c1","name":"stay","arguments":"{}"}]}
+                    """.formatted(reasoning));
+            server.enqueue(200, """
+                    {"status":"completed","output":[
+                      {"type":"message","content":[{"type":"output_text","text":"I stayed."}]}]}
+                    """);
+            var owner = Message.user("Stay here");
+            var first = protocol.complete(endpoint, request(List.of(owner), List.of(tool)))
+                    .get();
+            var second = protocol.complete(
+                            endpoint,
+                            request(
+                                    List.of(
+                                            owner,
+                                            Message.assistant(first.text(), first.toolCalls(), first.thinking()),
+                                            Message.toolResult("c1", "stay", "ok")),
+                                    List.of(tool)))
+                    .get();
+            assertEquals("I stayed.", second.text());
+            var wire = json(server.requests().get(1).body());
+            var input = wire.getAsJsonArray("input");
+            assertEquals(reasoning, input.get(1));
+            assertEquals(
+                    "function_call", input.get(2).getAsJsonObject().get("type").getAsString());
+            assertEquals(
+                    "function_call_output",
+                    input.get(3).getAsJsonObject().get("type").getAsString());
+            assertEquals(
+                    "reasoning.encrypted_content",
+                    json(server.requests().getFirst().body())
+                            .getAsJsonArray("include")
+                            .get(0)
+                            .getAsString());
+        }
+    }
 }

@@ -23,6 +23,7 @@ final class LiveBridgeClient {
     // 34 nominal 300 ms polls give the bridge about ten seconds to confirm microphone release.
     private static final int FAILED_POLL_LIMIT = 34;
     private static final long RENEW_MS = 2_000;
+    private static final int MAX_STATUS_BYTES = 4096;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
 
     private enum Phase {
@@ -32,6 +33,9 @@ final class LiveBridgeClient {
         STOPPING,
         ERROR
     }
+
+    private static final HttpResponse.BodyHandler<String> STATUS_BODY =
+            HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_STATUS_BYTES);
 
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
@@ -158,7 +162,7 @@ final class LiveBridgeClient {
         if (openRequested && now - renewAt >= 0) {
             setOpen(now);
         } else {
-            pending = http.sendAsync(request("/status").GET().build(), HttpResponse.BodyHandlers.ofString());
+            pending = http.sendAsync(request("/status").GET().build(), STATUS_BODY);
         }
     }
 
@@ -170,7 +174,7 @@ final class LiveBridgeClient {
                 request("/control")
                         .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                         .build(),
-                HttpResponse.BodyHandlers.ofString());
+                STATUS_BODY);
     }
 
     private void setOpen(long now) {
@@ -187,18 +191,18 @@ final class LiveBridgeClient {
     }
 
     private boolean apply(HttpResponse<String> response) {
-        if (response.body().length() > 4096) return false;
         if (response.statusCode() != 200 && response.statusCode() != 409) return false;
         JsonObject status = JsonParser.parseString(response.body()).getAsJsonObject();
         boolean released = requiredBoolean(status, "mic_released");
         if (response.statusCode() == 409) {
             micReleased = released;
-            return false;
+            fail();
+            return true;
         }
         Phase actual = Phase.valueOf(requiredString(status, "phase").toUpperCase(java.util.Locale.ROOT));
         boolean requested = requiredBoolean(status, "requested");
         long acceptedGeneration = generation;
-        if (openRequested) {
+        if (openRequested || (generation != 0 && status.has("generation"))) {
             var value = status.get("generation");
             if (value == null
                     || !value.isJsonPrimitive()
@@ -214,8 +218,7 @@ final class LiveBridgeClient {
         } else if (!openRequested && (actual == Phase.LIVE || actual == Phase.CONNECTING)) {
             show(Phase.STOPPING);
         } else {
-            show(actual);
-            if (actual == Phase.LIVE) VoiceState.setLiveCaption(caption);
+            show(actual, caption);
         }
         return true;
     }
@@ -241,24 +244,31 @@ final class LiveBridgeClient {
     }
 
     private void fail() {
-        if (openRequested) control(false);
+        if (openRequested && !micReleased) pending = control(false);
         openRequested = false;
         show(Phase.ERROR);
     }
 
     private void show(Phase next) {
-        suppressLocalPlayback.accept(audioMayStillBeActive());
-        if (phase == next) return;
+        show(next, "");
+    }
+
+    private void show(Phase next, String caption) {
         phase = next;
-        VoiceState.Kind local = VoiceState.current().kind();
-        if (!openRequested
-                && micReleased
-                && (local == VoiceState.Kind.RECORDING || local == VoiceState.Kind.TRANSCRIBING)) return;
-        switch (next) {
-            case IDLE -> VoiceState.set(VoiceState.Kind.IDLE, null);
-            case CONNECTING, STOPPING -> VoiceState.set(VoiceState.Kind.LIVE_CONNECTING, null);
-            case LIVE -> VoiceState.set(VoiceState.Kind.LIVE, null);
-            case ERROR -> VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.hud.live_unavailable"));
+        boolean occupied = audioMayStillBeActive();
+        suppressLocalPlayback.accept(occupied);
+        if (occupied) {
+            VoiceState.Kind kind = isLive()
+                    ? VoiceState.Kind.LIVE
+                    : openRequested && next == Phase.CONNECTING
+                            ? VoiceState.Kind.LIVE_CONNECTING
+                            : VoiceState.Kind.LIVE_STOPPING;
+            VoiceState.setLiveMicrophone(kind, kind == VoiceState.Kind.LIVE ? caption : "");
+            return;
         }
+        VoiceState.releaseLiveMicrophone();
+        VoiceState.set(
+                next == Phase.ERROR ? VoiceState.Kind.ERROR : VoiceState.Kind.IDLE,
+                next == Phase.ERROR ? UserMessage.of("friendai.voice.hud.live_unavailable") : null);
     }
 }

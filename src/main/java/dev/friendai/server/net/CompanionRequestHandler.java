@@ -188,11 +188,7 @@ public final class CompanionRequestHandler {
         } else if (request instanceof ControlRequest.RetryJob retry) {
             companions.find(owner).ifPresent(c -> retry(c, player, retry.jobId(), retry.expectedStatus()));
         } else if (request instanceof ControlRequest.Stop) {
-            companions.find(owner).ifPresent(c -> {
-                brains.freeTime().stop(owner, "stopped from menu");
-                c.executionCoordinator().stop("stopped from menu");
-                brains.cancel(owner);
-            });
+            companions.find(owner).ifPresent(c -> brains.stopByOwner(c, "stopped from menu"));
         } else if (request instanceof DebugRequest.PromptGet) {
             brains.currentPrompt(owner).ifPresent(prompt -> {
                 String clipped = prompt.length() > PromptProtocolViewCodec.MAX_PROMPT_BYTES
@@ -203,7 +199,16 @@ public final class CompanionRequestHandler {
             });
         } else if (request instanceof ControlRequest.SendChat chat) {
             String text = chat.text().strip();
-            if (!text.isEmpty()) brains.sendMessage(owner, player.getName().getString(), text);
+            if (!text.isEmpty()) {
+                var line = new dev.friendai.agent.turn.BrainEvent.PlayerSaid(
+                        owner, player.getName().getString(), text, dev.friendai.agent.turn.BrainEvent.Source.CHAT);
+                boolean stop = dev.friendai.agent.chat.LocalOrders.parse(text)
+                        .filter(call -> "stop".equals(call.name()))
+                        .isPresent();
+                if (!stop || !dev.friendai.server.agent.chat.LocalOrderExecutor.tryRun(runtime, player, owner, line)) {
+                    brains.sendMessage(owner, line.playerName(), text);
+                }
+            }
         } else if (request instanceof ControlRequest.InvokeTool tool) {
             brains.runTool(owner, tool.name().strip(), tool.argumentsJson().isBlank() ? "{}" : tool.argumentsJson());
         } else if (request instanceof MemoryRequest memory) {

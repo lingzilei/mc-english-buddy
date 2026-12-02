@@ -202,12 +202,8 @@ public class ItemTaskTests {
         });
     }
 
-    /**
-     * A swapped-out tool lands at the companion's feet when the bag is full (`ToolSelector.putAway`), so a queued
-     * delivery must own what lies beside it instead of reporting the stack missing.
-     */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void giveCollectsAStackDroppedAtItsFeet(GameTestHelper h) {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void giveRequiresCarriedStockEvenWithAMatchingDropAtItsFeet(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 8.5, 2, 2.5);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
@@ -216,12 +212,10 @@ public class ItemTaskTests {
         Result result = new Result();
         ExecutionCoordinator runner = runner(c, result);
         runner.start(new GiveItemsTask(ItemMatcher.parse("minecraft:stone_axe").orElseThrow(), 1), "give_items");
-        h.succeedWhen(() -> {
-            runner.tick();
-            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.equals("gave 1 minecraft:stone_axe"), "summary was " + result.summary);
-            h.assertTrue(onTheGround.isRemoved(), "the stack on the ground was taken, not left behind");
-        });
+        runner.tick();
+        h.assertTrue(result.status == TaskStatus.FAILED, "delivery requires carried stock");
+        h.assertFalse(onTheGround.isRemoved(), "the ground item remains for a separate pickup task");
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)

@@ -471,7 +471,7 @@ const RU = {
   "Command outcome": "Результат команды",
   "A spoken command reports whether it reached the companion, and why not when it did not; an oversized one is refused, never shortened.": "Голосовая команда сообщает, дошла ли она до компаньона, и почему нет, если не дошла; слишком длинная отклоняется, а не обрезается.",
   "Live voice": "Голосовая связь",
-  "Double-tap push-to-talk for live voice through the local bridge. The game returns audio to local controls if the bridge stops responding.": "Дважды нажмите push-to-talk для разговора через локальный мост. Если мост перестанет отвечать, звук вернётся к локальным настройкам.",
+  "Double-tap push-to-talk for live voice through the local bridge. The HUD shows when the microphone is held, and local listening resumes after release or a sustained bridge failure.": "Дважды нажмите push-to-talk для разговора через локальный мост. Индикатор показывает, когда микрофон занят. Локальное прослушивание возобновится после освобождения микрофона или продолжительного сбоя моста.",
   "Command order": "Порядок команд",
   "Two commands spoken one after another both run, in the order you said them, even when the second finishes recognizing first; up to three wait, and a fourth is refused with a notice.": "Две команды, сказанные одна за другой, обе выполняются в том порядке, в котором вы их сказали, даже если вторая распознана раньше; ждать могут до трёх, а четвёртая отклоняется с уведомлением.",
   "tiny, base or small, size and SHA-256 checked.": "tiny, base или small, проверка размера и SHA-256.",

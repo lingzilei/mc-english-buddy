@@ -26,10 +26,14 @@ import java.util.regex.Pattern;
 /** Anthropic Messages API wire format. */
 public final class AnthropicMessagesProtocol implements LlmProtocol {
     // Adaptive thinking shares max_tokens with visible text. Room for reasoning keeps small reply caps usable.
-    private static final int MIN_ADAPTIVE_MAX_TOKENS = 8192;
+    public static final int MIN_ADAPTIVE_MAX_TOKENS = 8192;
     // These families default to thinking and reject custom sampling parameters even when thinking is off.
     private static final Pattern DEFAULT_THINKING =
             Pattern.compile("^claude-(?:(?:opus|sonnet|haiku)-5|opus-4-[78]|fable-|mythos)");
+
+    public static boolean usesThinking(String model, String effort) {
+        return effort != null || DEFAULT_THINKING.matcher(model).find();
+    }
 
     private final JsonHttpTransport transport;
 
@@ -76,9 +80,8 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
         } else {
             body.addProperty("system", r.system().text());
         }
-        boolean defaultThinking = DEFAULT_THINKING.matcher(r.model()).find();
-        boolean thinking = r.reasoningEffort() != null || defaultThinking;
-        body.addProperty("max_tokens", thinking ? Math.max(r.maxTokens(), MIN_ADAPTIVE_MAX_TOKENS) : r.maxTokens());
+        boolean thinking = usesThinking(r.model(), r.reasoningEffort());
+        body.addProperty("max_tokens", r.maxTokens());
         if (r.reasoningEffort() != null) {
             JsonObject outputConfig = new JsonObject();
             outputConfig.addProperty("effort", r.reasoningEffort());
@@ -229,19 +232,20 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             case "max_tokens" -> StopReason.MAX_TOKENS;
             default -> StopReason.OTHER;
         };
-        if (stop == StopReason.MAX_TOKENS && text.toString().isBlank() && calls.isEmpty()) {
-            throw new LlmException(LlmErrorKind.PARSE, "Anthropic exhausted max_tokens without a visible response");
+        JsonObject counts = ProtocolSupport.obj(o, "usage");
+        Usage usage = new Usage(
+                ProtocolSupport.intOr(counts, "input_tokens", 0),
+                ProtocolSupport.intOr(counts, "output_tokens", 0),
+                ProtocolSupport.intOr(counts, "cache_read_input_tokens", 0),
+                ProtocolSupport.intOr(counts, "cache_creation_input_tokens", 0));
+        String visible = text.toString();
+        if (stop == StopReason.MAX_TOKENS && visible.isBlank() && calls.isEmpty()) {
+            throw new LlmException(
+                    LlmErrorKind.PARSE,
+                    "Anthropic exhausted max_tokens without a visible response",
+                    -1,
+                    counts == null ? null : usage);
         }
-        JsonObject usage = ProtocolSupport.obj(o, "usage");
-        return new LlmResponse(
-                text.toString(),
-                calls,
-                stop,
-                new Usage(
-                        ProtocolSupport.intOr(usage, "input_tokens", 0),
-                        ProtocolSupport.intOr(usage, "output_tokens", 0),
-                        ProtocolSupport.intOr(usage, "cache_read_input_tokens", 0),
-                        ProtocolSupport.intOr(usage, "cache_creation_input_tokens", 0)),
-                calls.isEmpty() ? List.of() : thinking);
+        return new LlmResponse(visible, calls, stop, usage, calls.isEmpty() ? List.of() : thinking);
     }
 }

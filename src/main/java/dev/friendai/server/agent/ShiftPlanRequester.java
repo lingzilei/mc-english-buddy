@@ -11,6 +11,7 @@ import dev.friendai.agent.autonomy.Shift;
 import dev.friendai.agent.autonomy.ShiftBudget;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.agent.plan.PlanFailure;
+import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.PlanSubject;
 import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -86,8 +88,16 @@ final class ShiftPlanRequester {
         private final java.util.concurrent.atomic.AtomicBoolean cancelled =
                 new java.util.concurrent.atomic.AtomicBoolean();
 
+        private CompletableFuture<PlanProposal> proposal;
+
+        void attach(CompletableFuture<PlanProposal> proposed) {
+            proposal = proposed;
+            if (isCancelled()) proposed.cancel(true);
+        }
+
         void cancel() {
             cancelled.set(true);
+            if (proposal != null) proposal.cancel(true);
         }
 
         boolean isCancelled() {
@@ -210,144 +220,142 @@ final class ShiftPlanRequester {
         Request request = pending.begin(owner);
         logPlanner(owner, subject, "request", "", -1L, 0L);
         long startedAt = System.nanoTime();
-        brains.propose(owner, input.get(), true, request::isCancelled)
-                .whenComplete((proposal, error) -> brains.onServerThread(() -> {
-                    pending.release(owner, request);
-                    long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
-                    if (request.isCancelled() || epoch != planEpoch.getOrDefault(owner, 0)) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
-                        return; // a stop, a teleport, a death or a dismissal made this answer stale
-                    }
-                    if (!liveness.acceptingWork() || !liveness.isCurrent(owner, companion)) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
-                        return; // the runtime stopped, or this body is no longer the owner's companion
-                    }
-                    FreeTime state = service.state(owner);
-                    if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
-                        logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
-                        return; // stopped or replaced while the planner was thinking
-                    }
-                    if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
-                        // The settings or the owner's presence changed under the answer: nothing may start, and the
-                        // shift ends with the reason instead of waiting for a reply that will never be applied.
-                        brains.plannerDebug(
-                                owner,
-                                "planner disposition=refused: "
-                                        + refusedNow.reason().code());
-                        logPlanner(
-                                owner, subject, "fallback", refusedNow.reason().code(), durationMs, 0L);
-                        // The owner is not told: switching free time off, or leaving without offline work, is the
-                        // answer, and a failure line would only contradict the setting they just chose.
-                        end.finish(
-                                owner,
-                                companion,
-                                state.shift(),
-                                false,
-                                refusedNow.reason().summary(),
-                                ShiftStopWhen.WORK_CONFLICTS,
-                                FreeTimeDriver.now(),
-                                false);
-                        return;
-                    }
-                    Optional<String> refused = error == null && proposal != null
-                            ? refusal.check(companion, false, stepsOf(proposal.plan()))
-                            : Optional.empty();
-                    if (refused.isPresent()) {
-                        Shift shift = state.shift();
-                        end.finish(
-                                owner,
-                                companion,
-                                shift,
-                                false,
-                                "the queue already holds this work",
-                                ShiftStopWhen.WORK_CONFLICTS,
-                                FreeTimeDriver.now(),
-                                true);
-                        brains.plannerDebug(owner, "planner disposition=refused: " + refused.get());
-                        logPlanner(owner, subject, "fallback", "refused", durationMs, 0L);
-                        return;
-                    }
-                    Optional<Long> plan = error != null || proposal == null
-                            ? Optional.empty()
-                            : queuer.queueJson(
-                                    owner,
-                                    companion,
-                                    state.shift().goal(),
-                                    proposal.stepsJson(),
-                                    minutes,
-                                    planTools,
-                                    () -> recordShiftStart(owner, companion));
-                    if (plan.isEmpty()) {
-                        long now = FreeTimeDriver.now();
-                        Throwable ownerError = error;
-                        if (ownerError == null && proposal != null) {
-                            ownerError = new PlannerException(new PlanFailure(
-                                    PlanFailure.Code.STEPS_INVALID, "the proposed plan was refused by the queue", 1));
-                        }
-                        Throwable cause = PlanFailure.unwrap(error);
-                        String reason = cause instanceof PlannerException failure
-                                ? "planner failed: " + failure.failure().code()
-                                : "planner could not produce a usable plan";
-                        brains.plannerDebug(
-                                owner,
-                                error == null && proposal != null
-                                        ? "planner disposition=queue refused: the proposed plan was refused by the queue"
-                                        : "planner disposition=given up");
-                        String code = cause instanceof PlannerException failure
-                                ? failure.failure().code().name()
-                                : (proposal != null ? "STEPS_INVALID" : "REQUEST_FAILED");
-                        logPlanner(owner, subject, "failed", code, durationMs, 0L);
-                        AutonomyFacts f = facts.build(companion, owner, now, placeService);
-                        // The director may keep its hour moving with a deterministic template. The owner's own wish
-                        // is answered only by a plan for that wish; when none exists the failure is reported and the
-                        // shift ends without guessing at a different plan.
-                        Optional<List<ReflexStep>> template =
-                                ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
-                        if (template.isPresent()
-                                && refusal.check(companion, false, template.get())
-                                        .isEmpty()) {
-                            Optional<Long> fallback = queuer.queueSteps(
-                                    owner,
-                                    companion,
-                                    state.shift().goal(),
-                                    template.get(),
-                                    minutes,
-                                    taskTools,
-                                    () -> recordShiftStart(owner, companion));
-                            if (fallback.isPresent()) {
-                                service.linkPlan(owner, fallback.get());
-                                facts.invalidate(owner);
-                                budgets.apply(owner).failed();
-                                brains.plannerDebug(owner, "planner disposition=queued fallback");
-                                logPlanner(owner, subject, "fallback", "template", durationMs, fallback.get());
-                                return;
-                            }
-                        }
-                        // The need did not fail, the planner could not draft work for it: only the director backs off.
-                        Shift shift = state.shift();
-                        // One line, not two: when the owner asked for this shift they get the specific failure reason
-                        // instead of the generic end report, which would say the same thing twice.
-                        end.finish(
-                                owner,
-                                companion,
-                                shift,
-                                false,
-                                "no plan: " + reason,
-                                ShiftStopWhen.WORK_CONFLICTS,
-                                now,
-                                !ownerWish);
-                        if (ownerWish) {
-                            reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
-                        }
+        var proposalRequest = brains.propose(owner, input.get(), true, request::isCancelled);
+        request.attach(proposalRequest);
+        proposalRequest.whenComplete((proposal, error) -> brains.onServerThread(() -> {
+            pending.release(owner, request);
+            long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+            if (request.isCancelled() || epoch != planEpoch.getOrDefault(owner, 0)) {
+                logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                return; // a stop, a teleport, a death or a dismissal made this answer stale
+            }
+            if (!liveness.acceptingWork() || !liveness.isCurrent(owner, companion)) {
+                logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                return; // the runtime stopped, or this body is no longer the owner's companion
+            }
+            FreeTime state = service.state(owner);
+            if (!state.on() || state.shift() == null || state.shift().id() != shiftId) {
+                logPlanner(owner, subject, "fallback", "stale", durationMs, 0L);
+                return; // stopped or replaced while the planner was thinking
+            }
+            if (liveness.admitsWork(owner, companion) instanceof PlanAdmission.Refused refusedNow) {
+                // The settings or the owner's presence changed under the answer: nothing may start, and the
+                // shift ends with the reason instead of waiting for a reply that will never be applied.
+                brains.plannerDebug(
+                        owner,
+                        "planner disposition=refused: " + refusedNow.reason().code());
+                logPlanner(owner, subject, "fallback", refusedNow.reason().code(), durationMs, 0L);
+                // The owner is not told: switching free time off, or leaving without offline work, is the
+                // answer, and a failure line would only contradict the setting they just chose.
+                end.finish(
+                        owner,
+                        companion,
+                        state.shift(),
+                        false,
+                        refusedNow.reason().summary(),
+                        ShiftStopWhen.WORK_CONFLICTS,
+                        FreeTimeDriver.now(),
+                        false);
+                return;
+            }
+            Optional<String> refused = error == null && proposal != null
+                    ? refusal.check(companion, false, stepsOf(proposal.plan()))
+                    : Optional.empty();
+            if (refused.isPresent()) {
+                Shift shift = state.shift();
+                end.finish(
+                        owner,
+                        companion,
+                        shift,
+                        false,
+                        "the queue already holds this work",
+                        ShiftStopWhen.WORK_CONFLICTS,
+                        FreeTimeDriver.now(),
+                        true);
+                brains.plannerDebug(owner, "planner disposition=refused: " + refused.get());
+                logPlanner(owner, subject, "fallback", "refused", durationMs, 0L);
+                return;
+            }
+            Optional<Long> plan = error != null || proposal == null
+                    ? Optional.empty()
+                    : queuer.queueJson(
+                            owner,
+                            companion,
+                            state.shift().goal(),
+                            proposal.stepsJson(),
+                            minutes,
+                            planTools,
+                            () -> recordShiftStart(owner, companion));
+            if (plan.isEmpty()) {
+                long now = FreeTimeDriver.now();
+                Throwable ownerError = error;
+                if (ownerError == null && proposal != null) {
+                    ownerError = new PlannerException(new PlanFailure(
+                            PlanFailure.Code.STEPS_INVALID, "the proposed plan was refused by the queue", 1));
+                }
+                Throwable cause = PlanFailure.unwrap(error);
+                String reason = cause instanceof PlannerException failure
+                        ? "planner failed: " + failure.failure().code()
+                        : "planner could not produce a usable plan";
+                brains.plannerDebug(
+                        owner,
+                        error == null && proposal != null
+                                ? "planner disposition=queue refused: the proposed plan was refused by the queue"
+                                : "planner disposition=given up");
+                String code = cause instanceof PlannerException failure
+                        ? failure.failure().code().name()
+                        : (proposal != null ? "STEPS_INVALID" : "REQUEST_FAILED");
+                logPlanner(owner, subject, "failed", code, durationMs, 0L);
+                AutonomyFacts f = facts.build(companion, owner, now, placeService);
+                // The director may keep its hour moving with a deterministic template. The owner's own wish
+                // is answered only by a plan for that wish; when none exists the failure is reported and the
+                // shift ends without guessing at a different plan.
+                Optional<List<ReflexStep>> template =
+                        ownerWish ? fallbacks.forWish(state.shift(), f) : fallbacks.forNeed(state.shift(), f);
+                if (template.isPresent()
+                        && refusal.check(companion, false, template.get()).isEmpty()) {
+                    Optional<Long> fallback = queuer.queueSteps(
+                            owner,
+                            companion,
+                            state.shift().goal(),
+                            template.get(),
+                            minutes,
+                            taskTools,
+                            () -> recordShiftStart(owner, companion));
+                    if (fallback.isPresent()) {
+                        service.linkPlan(owner, fallback.get());
+                        facts.invalidate(owner);
                         budgets.apply(owner).failed();
-                        logPlanner(owner, subject, "fallback", "none", durationMs, 0L);
+                        brains.plannerDebug(owner, "planner disposition=queued fallback");
+                        logPlanner(owner, subject, "fallback", "template", durationMs, fallback.get());
                         return;
                     }
-                    logPlanner(owner, subject, "delivered", "", durationMs, plan.get());
-                    service.linkPlan(owner, plan.get());
-                    facts.invalidate(owner);
-                    brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
-                }));
+                }
+                // The need did not fail, the planner could not draft work for it: only the director backs off.
+                Shift shift = state.shift();
+                // One line, not two: when the owner asked for this shift they get the specific failure reason
+                // instead of the generic end report, which would say the same thing twice.
+                end.finish(
+                        owner,
+                        companion,
+                        shift,
+                        false,
+                        "no plan: " + reason,
+                        ShiftStopWhen.WORK_CONFLICTS,
+                        now,
+                        !ownerWish);
+                if (ownerWish) {
+                    reporter.tell(owner, companion, PlanFailure.ownerMessage(ownerError));
+                }
+                budgets.apply(owner).failed();
+                logPlanner(owner, subject, "fallback", "none", durationMs, 0L);
+                return;
+            }
+            logPlanner(owner, subject, "delivered", "", durationMs, plan.get());
+            service.linkPlan(owner, plan.get());
+            facts.invalidate(owner);
+            brains.plannerDebug(owner, "planner disposition=queued plan #" + plan.get());
+        }));
     }
 
     /**

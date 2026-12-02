@@ -3,11 +3,14 @@ package dev.friendai.agent.llm.protocol;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.JsonHttpTransport;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ThinkingBlock;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
@@ -72,14 +75,32 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
             // The API checks the input items for a JSON directive even if instructions also ask for JSON.
             input.add(roleItem("developer", "Return a JSON object."));
         }
-        for (Message m : r.messages()) {
+        int activeTurnStart = 0;
+        for (int i = 0; i < r.messages().size(); i++) {
+            if (r.messages().get(i).role() == Role.USER) activeTurnStart = i;
+        }
+        for (int index = 0; index < r.messages().size(); index++) {
+            Message m = r.messages().get(index);
             switch (m.role()) {
                 case USER -> input.add(roleItem("user", m.text()));
                 case ASSISTANT -> {
+                    // Opaque reasoning belongs to this active tool exchange, not earlier conversation turns.
+                    var blocks = (index >= activeTurnStart ? m.thinking() : List.<ThinkingBlock>of()).iterator();
+                    ThinkingBlock next = blocks.hasNext() ? blocks.next() : null;
+                    while (next != null && next.beforeToolCall() == 0 && next.beforeText()) {
+                        input.add(JsonParser.parseString(next.json()));
+                        next = blocks.hasNext() ? blocks.next() : null;
+                    }
                     if (!m.text().isEmpty()) {
                         input.add(roleItem("assistant", m.text()));
                     }
-                    for (ToolCall c : m.toolCalls()) {
+                    for (int i = 0; i <= m.toolCalls().size(); i++) {
+                        while (next != null && next.beforeToolCall() == i) {
+                            input.add(JsonParser.parseString(next.json()));
+                            next = blocks.hasNext() ? blocks.next() : null;
+                        }
+                        if (i == m.toolCalls().size()) break;
+                        ToolCall c = m.toolCalls().get(i);
                         JsonObject item = new JsonObject();
                         item.addProperty("type", "function_call");
                         item.addProperty("call_id", c.id());
@@ -109,6 +130,11 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                 tools.add(tool);
             }
             body.add("tools", tools);
+            // Stateless Responses returns encrypted reasoning by default on OpenAI. Request it explicitly for
+            // compatible endpoints that still require the include field for tool continuation.
+            JsonArray include = new JsonArray();
+            include.add("reasoning.encrypted_content");
+            body.add("include", include);
         }
         return body;
     }
@@ -123,6 +149,7 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
     public LlmResponse fromWire(JsonObject o) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> calls = new ArrayList<>();
+        List<ThinkingBlock> thinking = new ArrayList<>();
         int index = 0;
         for (JsonElement e : ProtocolSupport.arr(o, "output")) {
             JsonObject item = e.getAsJsonObject();
@@ -134,6 +161,8 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                         text.append(ProtocolSupport.str(p, "text"));
                     }
                 }
+            } else if ("reasoning".equals(type)) {
+                thinking.add(new ThinkingBlock(calls.size(), text.isEmpty(), item.toString()));
             } else if ("function_call".equals(type)) {
                 String raw = ProtocolSupport.str(item, "arguments");
                 String id = ProtocolSupport.str(item, "call_id");
@@ -169,6 +198,7 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                         ProtocolSupport.intOr(usage, "input_tokens", 0),
                         ProtocolSupport.intOr(usage, "output_tokens", 0),
                         ProtocolSupport.intOr(ProtocolSupport.obj(usage, "input_tokens_details"), "cached_tokens", 0),
-                        0));
+                        0),
+                calls.isEmpty() ? List.of() : thinking);
     }
 }

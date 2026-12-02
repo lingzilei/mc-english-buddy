@@ -143,7 +143,7 @@ const CATS = [
       "~Push-to-talk|16 kHz, 16-bit, mono capture.", "~Local Whisper|tiny, base or small, size and SHA-256 checked.",
       "~Wake word|Off by default; an explicitly armed local detector, with bounded pre-wake audio.",
       "~Command outcome|A spoken command reports whether it reached the companion, and why not when it did not; an oversized one is refused, never shortened.",
-      "~Live voice|Double-tap push-to-talk for live voice through the local bridge. The game returns audio to local controls if the bridge stops responding.",
+      "~Live voice|Double-tap push-to-talk for live voice through the local bridge. The HUD shows when the microphone is held, and local listening resumes after release or a sustained bridge failure.",
       "~Command order|Two commands spoken one after another both run, in the order you said them, even when the second finishes recognizing first; up to three wait, and a fourth is refused with a notice.",
       "~Parakeet V3|25 European languages, offline.", "~Nemotron 3.5|Streaming partials, 19 locales.", "~GigaAM v3|Russian with punctuation, offline.",
       "~Verified bundles|Pinned revision, size and SHA-256, atomic install.", "~OpenAI STT|Cloud recognition with English and Chinese hints and configurable vocabulary.",

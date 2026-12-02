@@ -335,16 +335,17 @@ final class PlannerFacade {
             var goalSnapshot = goals.board(owner).find(input.goal().id()).orElse(null);
             // Instructions, profile and description are assembled as the requester this input was built for; the
             // provider settings still come from the companion owner through the planner adapter.
-            return PlannerFacade.this
-                    .propose(owner, input, false, cancelled, consultedAs)
-                    .thenApply(proposal -> new PlanProposal(
-                            proposal.plan(),
-                            proposal.stepsJson(),
-                            proposal.rationale(),
-                            proposal.expectedOutcome(),
-                            input.targetPlanId(),
-                            input.targetFingerprint(),
-                            goalSnapshot));
+            var proposalRequest = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs);
+            var tagged = proposalRequest.thenApply(proposal -> new PlanProposal(
+                    proposal.plan(),
+                    proposal.stepsJson(),
+                    proposal.rationale(),
+                    proposal.expectedOutcome(),
+                    input.targetPlanId(),
+                    input.targetFingerprint(),
+                    goalSnapshot));
+            dev.friendai.foundation.concurrent.CancelLink.link(tagged, proposalRequest);
+            return tagged;
         }
 
         /**

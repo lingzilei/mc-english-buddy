@@ -101,6 +101,7 @@ public final class PushToTalkHandler {
             VoiceState.clearLiveDisconnect();
             liveSchedule++;
             waitingForLocal = false;
+            captureHook.accept(false);
         }
         switch (shortcut.tick(down, playable, live.engaged(), now)) {
             case START_LOCAL -> {
@@ -115,18 +116,24 @@ public final class PushToTalkHandler {
             case DISCARD_LOCAL -> {
                 waitingForLocal = false;
                 discardLocal();
+                captureHook.accept(false);
             }
             case DISCARD_LOCAL_AND_OPEN_LIVE -> {
                 waitingForLocal = false;
                 long expectedSchedule = ++liveSchedule;
                 discardLocal()
                         .whenComplete((audio, error) -> mc.execute(() -> {
-                            if (expectedSchedule != liveSchedule || !canUseLive(mc)) return;
+                            if (expectedSchedule != liveSchedule) return;
                             liveSchedule++;
+                            if (!canUseLive(mc)) {
+                                captureHook.accept(false);
+                                return;
+                            }
                             if (error == null) {
                                 SpeechRuntime.stop();
                                 live.open(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
                             }
+                            captureHook.accept(false);
                         }));
             }
             case CLOSE_LIVE -> {
@@ -151,7 +158,6 @@ public final class PushToTalkHandler {
     }
 
     private CompletableFuture<byte[]> discardLocal() {
-        captureHook.accept(false);
         if (recordingStream != null) recordingStream.cancel();
         MicCapture.Capture capture = recordingCapture;
         recordingCapture = null;
@@ -171,6 +177,7 @@ public final class PushToTalkHandler {
     }
 
     private void onPressed(Minecraft mc) {
+        if (VoiceState.liveOwnsMicrophone()) return;
         // Never record the companion's own voice: a press cuts any reply off before the mic opens.
         SpeechRuntime.stop();
         captureHook.accept(true);

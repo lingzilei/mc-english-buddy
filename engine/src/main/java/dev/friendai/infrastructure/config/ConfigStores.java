@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 
 /** Production config schemas and their reviewed upgrade paths. Other ConfigStore users remain version-strict. */
 public final class ConfigStores {
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(ConfigStores.class);
     // Additive transitions are explicit: field initializers supply missing values after the complete chain runs.
     private static final Consumer<JsonObject> ADDITIVE = json -> {};
     private static final ConfigMigration SERVER = new ConfigMigration(
@@ -53,7 +54,12 @@ public final class ConfigStores {
 
     public static ConfigStore<ServerConfig> server(Path file) {
         return new ConfigStore<>(
-                file, ServerConfig.class, ServerConfig::defaults, ServerConfig.VERSION, SERVER, ServerConfig::validate);
+                file,
+                ServerConfig.class,
+                ServerConfig::defaults,
+                ServerConfig.VERSION,
+                SERVER,
+                config -> config.validate(LOGGER::warn));
     }
 
     public static ConfigStore<ClientConfig> client(Path file) {

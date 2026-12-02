@@ -4,6 +4,7 @@ import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.Planner;
 import dev.friendai.agent.plan.PlannerInput;
+import dev.friendai.agent.turn.DebugLogObserver;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.debug.DebugService;
 import dev.friendai.foundation.diagnostics.LogKind;
@@ -56,6 +57,7 @@ public final class PlannerAdapter {
         String selectedModel = String.valueOf(gateways.plannerModel());
         LlmGateway selectedGateway = gateways.planner(session);
         ServerConfig cfg = config.get();
+        String logSession = session.logSession();
         int attempts = Math.max(1, Math.min(4, cfg.agent.plannerRetries));
         return new LlmPlanner(
                 () -> selectedGateway,
@@ -66,6 +68,10 @@ public final class PlannerAdapter {
                 49152,
                 attempts,
                 event -> scheduler.execute(() -> {
+                    if (event.usage() != null) {
+                        new DebugLogObserver(session.owner(), null, logSession, debug.pipeline(), logSession)
+                                .onUsage(event.usage());
+                    }
                     String failure = event.failure() == null
                             ? ""
                             : " failure=" + event.failure().code() + ": "

@@ -163,6 +163,7 @@ public class FriendaiClient implements ClientModInitializer {
                     && minecraft.player != null
                     && config.voice.stt.enabled
                     && config.voice.wake.enabled
+                    && !dev.friendai.client.voice.VoiceState.liveOwnsMicrophone()
                     && !SpeechRuntime.isSpeaking();
         }
 

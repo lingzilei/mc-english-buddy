@@ -126,7 +126,11 @@ public final class IdleRepairPolicy {
     }
 
     public static boolean alreadyRepairing(List<Job> jobs, String item) {
-        return jobs.stream().filter(job -> !JobQueue.terminal(job)).anyMatch(job -> switch (job.tool()) {
+        return jobs.stream().filter(job -> !JobQueue.terminal(job)).anyMatch(job -> acquires(job, item));
+    }
+
+    public static boolean acquires(Job job, String item) {
+        return switch (job.tool()) {
             case REMEDY_TOOL -> targets(job.args(), item);
             case "obtain_items" -> {
                 var args = job.args();
@@ -136,7 +140,7 @@ public final class IdleRepairPolicy {
                         .anyMatch(target -> target.isJsonObject() && targets(target.getAsJsonObject(), item));
             }
             default -> false;
-        });
+        };
     }
 
     private static boolean targets(JsonObject args, String item) {

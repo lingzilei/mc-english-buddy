@@ -153,7 +153,7 @@ class LlmPlannerTest {
 
         assertEquals("r", proposal.rationale());
         assertEquals(2, slow.jsonRequests.size(), "a passed deadline is sent once more");
-        assertTrue(abandoned.isDone(), "the deadline settles the abandoned request");
+        assertTrue(abandoned.isCancelled(), "cancel the old provider request before retrying");
         assertEquals(PlanFailure.Code.TIMEOUT, events.getFirst().failure().code());
         assertEquals("transport-retry", events.getFirst().disposition());
     }
@@ -235,5 +235,35 @@ class LlmPlannerTest {
 
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
         assertEquals(0, idle.jsonRequests.size(), "a stopped turn sends nothing");
+    }
+
+    @Test
+    void cancellingTheProposalCancelsTheActiveProviderRequest() {
+        var request = gateway.enqueuePending();
+        var proposal = planner.propose(input());
+        proposal.cancel(true);
+        assertTrue(request.isCancelled(), "cancel must reach the provider request");
+    }
+
+    @Test
+    void aHttpErrorAlreadyAnsweredThePlannerAndIsNotRetriedAgain() {
+        var rejected = new ScriptedGateway();
+        rejected.failNext(new LlmException(LlmErrorKind.SERVER, "unavailable", 503));
+        rejected.enqueue(GOOD);
+        var retrying = new LlmPlanner(() -> rejected, text -> text, 1, 12, 8192, 49152);
+        assertThrows(ExecutionException.class, () -> retrying.propose(input()).get(5, TimeUnit.SECONDS));
+        assertEquals(1, rejected.jsonRequests.size());
+    }
+
+    @Test
+    void exposesKnownProviderUsageEvenWhenPlanningFails() {
+        var rejected = new ScriptedGateway();
+        var paid = new dev.friendai.agent.llm.model.Usage(10, 8192);
+        rejected.failNext(new LlmException(LlmErrorKind.PARSE, "thinking exhausted the budget", -1, paid));
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        var planner = new LlmPlanner(() -> rejected, text -> text, 1, 12, 8192, 49152, 2, events::add);
+        assertThrows(ExecutionException.class, () -> planner.propose(input()).get(5, TimeUnit.SECONDS));
+        assertEquals(1, events.size());
+        assertEquals(paid, events.getFirst().usage());
     }
 }

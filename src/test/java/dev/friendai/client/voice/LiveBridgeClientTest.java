@@ -10,6 +10,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class LiveBridgeClientTest {
+    @org.junit.jupiter.api.AfterEach
+    void clearHud() {
+        VoiceState.releaseLiveMicrophone();
+        VoiceState.set(VoiceState.Kind.IDLE, null);
+    }
+
     @Test
     void waitsForConfirmedReleaseAfterTheBrowserLeaseExpires() throws InterruptedException {
         try (var server = new MockHttpServer()) {
@@ -54,6 +60,10 @@ class LiveBridgeClientTest {
                 Thread.sleep(10);
             }
             assertEquals("Ready?", VoiceState.current().partial());
+            assertTrue(VoiceState.liveOwnsMicrophone(), "the local wake listener is gated for this state");
+            VoiceState.set(VoiceState.Kind.SENT, null);
+            assertEquals(VoiceState.Kind.LIVE, VoiceState.current().kind(), "late local status cannot hide Live");
+            assertEquals("Ready?", VoiceState.current().partial());
             server.enqueue(200, """
                     {"phase":"idle","requested":false,"generation":3,"mic_released":true,"caption":"Stale"}
                     """);
@@ -95,6 +105,43 @@ class LiveBridgeClientTest {
             client.open(100_000);
             assertTrue(client.engaged());
             assertTrue(muted.get());
+        }
+    }
+
+    @Test
+    void explicitConflictKeepsTheMicReservedAndTheWaitVisible() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            for (int i = 0; i < 120; i++) {
+                server.enqueue(409, "{\"error\":\"arm_browser_first\",\"mic_released\":false}");
+            }
+            client.open(0);
+            for (int step = 0; step < 70; step++) {
+                client.tick(step * 400L);
+                Thread.sleep(10);
+            }
+            assertTrue(client.audioMayStillBeActive(), "explicit refusal is a bridge reply");
+            assertEquals(VoiceState.Kind.LIVE_STOPPING, VoiceState.current().kind());
+            assertTrue(server.requests().size() > 5, "the bridge kept replying throughout the wait");
+        }
+    }
+
+    @Test
+    void rejectsAMultibyteStatusOverTheReceiveLimit() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false,"caption":"%s"}
+                    """.formatted("界".repeat(1400)));
+            server.enqueue(409, "{\"error\":\"stop_failed\",\"mic_released\":false}");
+            client.open(0);
+            for (int step = 0; step < 100 && server.requests().size() < 2; step++) {
+                client.tick(300);
+                Thread.sleep(10);
+            }
+            assertTrue(server.requests().size() >= 2, "the bridge status was processed");
+            assertFalse(client.isLive(), "the oversized UTF-8 body cannot set Live");
+            assertNull(VoiceState.current().partial(), "no caption can come from the oversized response");
         }
     }
 }

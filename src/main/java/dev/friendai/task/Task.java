@@ -29,8 +29,8 @@ public interface Task {
     /** A prerequisite for full stock and whether a failed acquisition may release the original step. */
     record QueuedStock(PlanRepair.Item item, boolean allowPartial) {}
 
-    /** Prepares carried stock before an opted-in queued task starts, then reports what still needs acquisition. */
-    default Optional<QueuedStock> prepareQueuedStock(TaskContext c) {
+    /** Reports missing carried stock before activation without touching the world or inventory. */
+    default Optional<QueuedStock> missingQueuedStock(TaskContext c) {
         return Optional.empty();
     }
 

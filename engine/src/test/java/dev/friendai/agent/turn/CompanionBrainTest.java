@@ -1927,4 +1927,27 @@ class CompanionBrainTest {
                         .get("tool_use_id")
                         .getAsString());
     }
+
+    @Test
+    void reportsUsageFromAProviderFailureWithoutAnyVisibleReply() {
+        var paid = new dev.friendai.agent.llm.model.Usage(17, 8192, 23, 0);
+        var recorded = new ArrayList<dev.friendai.agent.llm.model.Usage>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onUsage(dev.friendai.agent.llm.model.Usage usage) {
+                recorded.add(usage);
+            }
+        });
+        gateway.enqueueFailure(
+                new java.util.concurrent.CompletionException(new dev.friendai.agent.llm.model.LlmException(
+                        dev.friendai.agent.llm.model.LlmErrorKind.PARSE,
+                        "thinking exceeded the output limit",
+                        -1,
+                        paid)));
+
+        brain.post(said("hi"));
+
+        assertEquals(List.of(paid), recorded);
+        assertFalse(brain.isThinking());
+    }
 }

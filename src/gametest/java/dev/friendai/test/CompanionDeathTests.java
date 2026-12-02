@@ -1001,4 +1001,88 @@ public class CompanionDeathTests {
                 ((CompoundTag) reencoded).getInt("version").orElse(0), 3, "the newer version header must be kept");
         h.succeed();
     }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_32,
+            maxTicks = 800,
+            environment = "friendai-gametest:delivery_death_recovery")
+    public void aQueuedDeliveryRecoversOnlyItsOwnDeathDropAfterThePickupDelay(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        h.setBlock(2, 2, 6, Blocks.BED.red().defaultBlockState());
+        h.setBlock(2, 2, 5, Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 3);
+        UUID ownerId = owner.getUUID();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.enabled = false;
+        runtime.applyConfig(config);
+        runtime.companionLife()
+                .setRespawnPoint(
+                        ownerId,
+                        new CompanionLifeData.RespawnPoint(
+                                h.getLevel().dimension(), h.absolutePos(new BlockPos(2, 2, 6))));
+        var manager = runtime.companions();
+        var companion = manager.summon(owner);
+        var dead = companion.getUUID();
+        // Past the idle reflex's nearby range: the waiting delivery must own the recovery.
+        Vec3 deathSpot = h.absoluteVec(new Vec3(30.5, 2, 6.5));
+        companion.snapTo(deathSpot.x, deathSpot.y, deathSpot.z, 0, 0);
+        companion.executionCoordinator().suspend();
+        companion.inventory().addItem(new ItemStack(Items.AMETHYST_SHARD, 2));
+        var caller = new Caller(ownerId, "Owner", AccessLevel.OWNER);
+        var args = new JsonObject();
+        args.addProperty("item", "minecraft:amethyst_shard");
+        args.addProperty("count", 1);
+        args.addProperty("retain", 1);
+        args.addProperty("strict", true);
+        var step = new JsonObject();
+        step.addProperty("tool", "give_items");
+        step.addProperty("args", args.toString());
+        var steps = new com.google.gson.JsonArray();
+        steps.add(step);
+        var plan = new JsonObject();
+        plan.add("steps", steps);
+        plan.addProperty("auto_repair", true);
+        var queued = runtime.sessions().runTool(ownerId, toolCall("queue_add", plan.toString()), caller);
+        h.assertFalse(queued.error(), queued.content());
+
+        kill(companion, h);
+        var dropId = CompanionCarryData.get(h.getLevel().getServer())
+                .openDrops(ownerId)
+                .orElseThrow()
+                .drops()
+                .entities()
+                .getFirst();
+        var own = (ItemEntity) h.getLevel().getEntity(dropId);
+        own.setPickUpDelay(150);
+        var foreignPos = h.absoluteVec(new Vec3(28.5, 2.0, 6.5));
+        var foreign = new ItemEntity(
+                h.getLevel(), foreignPos.x, foreignPos.y, foreignPos.z, new ItemStack(Items.AMETHYST_SHARD, 4));
+        foreign.setNeverPickUp();
+        h.getLevel().addFreshEntity(foreign);
+
+        h.startSequence()
+                .thenWaitUntil(
+                        () -> h.assertTrue(replacement(manager, ownerId, dead).isPresent(), "replacement spawned"))
+                .thenExecute(() -> {
+                    var back = replacement(manager, ownerId, dead).orElseThrow();
+                    h.assertTrue(back.distanceToSqr(own) > 24 * 24, "the idle recovery reflex is out of range");
+                    h.assertTrue(own.hasPickUpDelay(), "the death drop is still delayed");
+                    h.assertFalse(own.isRemoved(), "the delayed item cannot be moved during activation");
+                    h.assertValueEqual(
+                            back.inventory().countItem(Items.AMETHYST_SHARD),
+                            0,
+                            "activation did not take the delayed item");
+                })
+                .thenWaitUntil(() -> {
+                    var back = replacement(manager, ownerId, dead).orElseThrow();
+                    h.assertTrue(own.isRemoved(), "the companion walked to and collected its death drop");
+                    h.assertValueEqual(foreign.getItem().getCount(), 4, "the unrelated item was left alone");
+                    h.assertTrue(!back.delivered().entries().isEmpty(), "the carried share was handed over");
+                    h.assertValueEqual(back.inventory().countItem(Items.AMETHYST_SHARD), 1, "one remains in reserve");
+                    h.assertValueEqual(
+                            back.executionCoordinator().idleRepairInserted(), 0, "there was no replacement mining");
+                })
+                .thenSucceed();
+    }
 }

@@ -52,6 +52,26 @@ public final class RecoverDropsTask implements Task {
 
     private static final int MIN_FOOD = 6;
 
+    /** Read-only check for an attributed stack that could supply a delivery before replacement gathering. */
+    public static boolean hasDeliveryDrop(TaskContext c, dev.friendai.task.inventory.ItemMatcher matcher) {
+        UUID owner = c.companion().ownerUuid();
+        if (owner == null) return false;
+        var store = CompanionCarryData.get(c.level().getServer());
+        if (store.refusedRecovery(owner)) return false;
+        return store
+                .openDrops(owner)
+                .filter(death -> !death.drops().unrecoverable() && !tooLate(c, death))
+                .filter(death -> death.dimension()
+                        .equals(c.level().dimension().identifier().getPath()))
+                .filter(death ->
+                        c.companion().distanceToSqr(Vec3.atCenterOf(new BlockPos(death.x(), death.y(), death.z())))
+                                <= MAX_REACH * MAX_REACH)
+                .stream()
+                .flatMap(death -> death.drops().entities().stream())
+                .anyMatch(id -> c.level().getEntity(id) instanceof net.minecraft.world.entity.item.ItemEntity drop
+                        && matcher.test(drop.getItem()));
+    }
+
     private @Nullable BlockPos target;
     private @Nullable UUID owner;
     private Set<UUID> recorded = Set.of();

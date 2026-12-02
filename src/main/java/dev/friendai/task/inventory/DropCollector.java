@@ -251,7 +251,9 @@ public final class DropCollector {
                 .collectNearbyItems(
                         radius,
                         e -> !e.hasPickUpDelay()
-                                && (entityFilter.isEmpty() || entityFilter.contains(e.getUUID()))
+                                && (entityFilter.isEmpty()
+                                        || (entityFilter.contains(e.getUUID())
+                                                && c.companion().hasLineOfSight(e)))
                                 && (filter == null || filter.test(e.getItem()))
                                 && safe(e));
     }
@@ -266,7 +268,8 @@ public final class DropCollector {
                         bounds,
                         item -> companion.canCollect(item)
                                 && !item.hasPickUpDelay()
-                                && (entityFilter.isEmpty() || entityFilter.contains(item.getUUID()))
+                                && (entityFilter.isEmpty()
+                                        || (entityFilter.contains(item.getUUID()) && companion.hasLineOfSight(item)))
                                 && (filter == null || filter.test(item.getItem()))
                                 && safe(item))) {
             before.put(entity.getUUID(), entity.getItem().copy());

@@ -623,6 +623,36 @@ public final class JobQueue {
         return new FailureOutcome(jobs.get(id), false);
     }
 
+    /** A strict stock failure needs an owner decision even when the enclosing plan usually skips failures. */
+    public void failForDecision(long id, String reason) {
+        Job job = require(id);
+        jobs.put(
+                id,
+                new Job(
+                        id,
+                        job.planId(),
+                        job.tool(),
+                        job.args(),
+                        job.priority(),
+                        job.priorityExplicit(),
+                        job.order(),
+                        JobState.FAILED,
+                        job.guards(),
+                        job.onUnmet(),
+                        FailurePolicy.ASK,
+                        job.maxAttempts(),
+                        job.attempts(),
+                        job.after(),
+                        bound(reason),
+                        0,
+                        job.principal(),
+                        job.creativeSensitive(),
+                        job.diagnostic(),
+                        job.queuedTick(),
+                        job.queuedDistance()));
+        dropJobHold(id);
+    }
+
     /** Ends a job at its enclosing plan deadline without entering its retry or skip policy. */
     public FailureOutcome failPermanently(long id, String reason) {
         Job job = require(id);

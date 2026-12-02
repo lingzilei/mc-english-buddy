@@ -107,10 +107,14 @@ public final class QueuePolicy {
     }
 
     public static Optional<Job> next(JobQueue queue, GuardFacts facts) {
+        return next(queue, facts, java.util.Set.of());
+    }
+
+    public static Optional<Job> next(JobQueue queue, GuardFacts facts, java.util.Set<Long> waiting) {
         Map<Long, PlanStatus> statuses = statuses(queue);
         Job best = null;
         for (Job job : queue.jobs()) {
-            if (!ready(queue, job, facts, statuses)) continue;
+            if (waiting.contains(job.id()) || !ready(queue, job, facts, statuses)) continue;
             if (best == null || SELECTION.compare(job, best) < 0) best = job;
         }
         return Optional.ofNullable(best);
