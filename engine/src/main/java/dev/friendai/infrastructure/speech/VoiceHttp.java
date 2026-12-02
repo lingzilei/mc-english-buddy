@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CancellationException;
@@ -20,6 +21,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * One-shot HTTP for speech services. Billable requests are never retried automatically,
@@ -49,6 +52,14 @@ public final class VoiceHttp {
     public VoiceHttp(HttpClient client, Duration timeout) {
         this.client = client;
         this.timeout = timeout;
+    }
+
+    WebSocket.Builder webSocketBuilder() {
+        return client.newWebSocketBuilder().connectTimeout(timeout);
+    }
+
+    Duration timeout() {
+        return timeout;
     }
 
     public CompletableFuture<JsonObject> postJson(PreparedRequest request) {
@@ -85,7 +96,9 @@ public final class VoiceHttp {
         }
         CompletableFuture<HttpResponse<InputStream>> exchange =
                 client.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
-        CompletableFuture<byte[]> body = new CompletableFuture<>();
+        // A provider can send headers promptly and then stall in the body.
+        CompletableFuture<byte[]> body =
+                new CompletableFuture<byte[]>().orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
         exchange.whenComplete((response, error) -> {
             if (error != null) {
                 Throwable cause =
@@ -98,7 +111,7 @@ public final class VoiceHttp {
             // A reply the caller abandoned must close its stream, or the provider keeps writing into a socket
             // nobody reads until the whole answer has been paid for.
             body.whenComplete((ignored, cancelled) -> {
-                if (body.isCancelled()) {
+                if (body.isCancelled() || cancelled instanceof TimeoutException) {
                     closeQuietly(stream);
                 }
             });
@@ -111,7 +124,7 @@ public final class VoiceHttp {
             });
         });
         body.whenComplete((value, error) -> {
-            if (body.isCancelled()) {
+            if (body.isCancelled() || error instanceof TimeoutException) {
                 exchange.cancel(true);
             }
         });

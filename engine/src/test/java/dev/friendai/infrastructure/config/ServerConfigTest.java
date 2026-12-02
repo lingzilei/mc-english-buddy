@@ -20,6 +20,17 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ServerConfigTest {
     @Test
+    void ownerHearingClampsAt256Blocks() {
+        ServerConfig config = ServerConfig.defaults();
+        config.chat.hearingRadius = 999;
+        config.validate();
+        assertEquals(256, config.chat.hearingRadius);
+        assertEquals(64, config.chat.nearbyRadius());
+        config.chat.hearingRadius = 32;
+        assertEquals(32, config.chat.nearbyRadius());
+    }
+
+    @Test
     void defaultsMatchSpec() {
         ServerConfig c = ServerConfig.defaults();
         assertEquals("main", c.activeProfile);
@@ -181,12 +192,13 @@ class ServerConfigTest {
     }
 
     @Test
-    void validateClampsGuestSettings() {
+    void validateClampsOwnerHearingAndGuestCooldown() {
         var c = ServerConfig.defaults();
         c.chat.hearingRadius = 500;
         c.chat.guestCooldownMs = -1;
         c.validate();
-        assertEquals(64, c.chat.hearingRadius);
+        assertEquals(256, c.chat.hearingRadius);
+        assertEquals(64, c.chat.nearbyRadius());
         assertEquals(0, c.chat.guestCooldownMs);
     }
 

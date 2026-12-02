@@ -19,6 +19,54 @@ class ConfigStoresTest {
     Path dir;
 
     @Test
+    void upgradesBothVoiceSchemasWithoutOverwritingPlayerSettings() throws IOException {
+        Path server = dir.resolve("server-voice.json");
+        String oldServer = """
+                {"version":23,"companion":{"language":"en","future":true},"chat":{"hearingRadius":200}}
+                """;
+        Files.writeString(server, oldServer);
+        Path client = dir.resolve("client-voice.json");
+        String oldClient = """
+                {"version":11,"voice":{"stt":{"provider":"openai","language":"zh"},
+                "tts":{"enabled":true,"provider":"elevenlabs"}}}
+                """;
+        Files.writeString(client, oldClient);
+
+        ServerConfig loaded = ConfigStores.server(server).load();
+        assertEquals("en", loaded.companion.language);
+        assertEquals(200, loaded.chat.hearingRadius);
+        var clientConfig = ConfigStores.client(client).load();
+        assertEquals("openai", clientConfig.voice.stt.provider);
+        assertEquals("zh", clientConfig.voice.stt.language);
+        assertEquals("elevenlabs", clientConfig.voice.tts.provider);
+        assertTrue(clientConfig.voice.tts.enabled);
+        var savedServer = JsonParser.parseString(Files.readString(server)).getAsJsonObject();
+        assertEquals(24, savedServer.get("version").getAsInt());
+        var companion = savedServer.getAsJsonObject("companion");
+        assertEquals("", companion.get("hintLanguage").getAsString());
+        assertTrue(companion.get("future").getAsBoolean());
+        var savedClient = JsonParser.parseString(Files.readString(client)).getAsJsonObject();
+        assertEquals(12, savedClient.get("version").getAsInt());
+        var voice = savedClient.getAsJsonObject("voice");
+        assertTrue(voice.getAsJsonObject("stt").get("keywords").getAsString().contains("Max"));
+        assertEquals(
+                "cedar",
+                voice.getAsJsonObject("tts")
+                        .getAsJsonObject("cloud")
+                        .getAsJsonObject("openai_realtime")
+                        .get("voice")
+                        .getAsString());
+        try (var files = Files.list(dir)) {
+            var backups = files.filter(file -> file.toString().endsWith(".bak")).toList();
+            assertEquals(2, backups.size());
+            assertTrue(backups.stream()
+                    .anyMatch(file -> file.getFileName().toString().contains(".v23.")));
+            assertTrue(backups.stream()
+                    .anyMatch(file -> file.getFileName().toString().contains(".v11.")));
+        }
+    }
+
+    @Test
     void routingExtensionsSurviveUpgradeReorderSingleEditAndDeletion() throws IOException {
         Path path = dir.resolve("routing.json");
         Files.writeString(path, """

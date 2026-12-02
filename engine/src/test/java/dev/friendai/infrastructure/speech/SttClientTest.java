@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.speech.ResolvedStt;
+import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.stt.OpenAiSttProtocol;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.infrastructure.config.ClientConfig;
@@ -34,6 +36,83 @@ class SttClientTest {
     @AfterEach
     void tearDown() {
         server.close();
+    }
+
+    @Test
+    void invalidTranscriptionLanguageDoesNotUploadTheRecording() {
+        var section = section("openai");
+        section.language = ",";
+        var resolved = VoiceConfig.resolveStt(section, "en_us", name -> null);
+        var error = assertThrows(
+                CompletionException.class,
+                () -> client.transcribe(resolved, new byte[] {1}, new byte[] {2})
+                        .join());
+        assertEquals(
+                "friendai.voice.error.unsupported_language",
+                VoiceErrors.userMessage(error).key());
+        assertEquals(0, server.requests().size());
+    }
+
+    @Test
+    void explicitLanguageAndCustomVocabularyOverrideTheDefaults() throws Exception {
+        server.enqueue(200, "{\"text\":\"采矿\"}");
+        var section = section("openai");
+        section.language = "zh";
+        section.keywords = "钻石, creeper";
+        section.prompt = "A child is asking for help in Minecraft.";
+        var resolved = VoiceConfig.resolveStt(section, "en_us", name -> null);
+        assertEquals(
+                "采矿",
+                client.transcribe(resolved, new byte[] {1}, new byte[] {2}).get());
+        String body = server.requests().getFirst().body();
+        assertTrue(body.contains("name=\"languages[]\"\r\n\r\nzh\r\n"));
+        assertFalse(body.contains("name=\"languages[]\"\r\n\r\nen\r\n"));
+        assertTrue(body.contains("name=\"keywords[]\"\r\n\r\n钻石\r\n"));
+        assertFalse(body.contains("name=\"keywords[]\"\r\n\r\nMax\r\n"));
+        assertTrue(body.contains("name=\"prompt\"\r\n\r\nA child is asking for help in Minecraft."));
+    }
+
+    @Test
+    void stalledTranscriptionBodyTimesOutAndDoesNotSubmitAgain() {
+        server.enqueueStreamDelayed(200, List.of("{\"text\":", "\"late\"}"), 2_000);
+        var timed = SttClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), Duration.ofMillis(500)));
+        var error = assertThrows(
+                CompletionException.class,
+                () -> timed.transcribe(openAi(KEY), new byte[] {1}, new byte[] {2})
+                        .join());
+        assertEquals(
+                "friendai.voice.error.try_again", VoiceErrors.userMessage(error).key());
+        assertEquals(1, server.requests().size());
+    }
+
+    @Test
+    void gptTranscribeSendsBothLanguageHintsAndMinecraftVocabulary() throws Exception {
+        server.enqueue(200, "{\"text\":\"Max, make a torch.\",\"languages\":[{\"code\":\"en\"}]}");
+        var section = section("openai");
+        section.language = "auto";
+        var resolved = VoiceConfig.resolveStt(section, "en_us", name -> null);
+        assertEquals(
+                "Max, make a torch.",
+                client.transcribe(resolved, new byte[] {1}, new byte[] {2}).get());
+        String body = server.requests().getFirst().body();
+        assertTrue(body.contains("name=\"languages[]\"\r\n\r\nen\r\n"), body);
+        assertTrue(body.contains("name=\"languages[]\"\r\n\r\nzh\r\n"), body);
+        assertTrue(body.contains("name=\"keywords[]\"\r\n\r\nMax\r\n"), body);
+        assertTrue(body.contains("name=\"keywords[]\"\r\n\r\ntorch\r\n"), body);
+        assertFalse(body.contains("name=\"language\""), body);
+    }
+
+    @Test
+    void gptTranscribeNetworkFailureAsksForOneRepeat() {
+        ResolvedStt resolved = openAi(KEY);
+        server.close();
+        var error = assertThrows(
+                CompletionException.class,
+                () -> client.transcribe(resolved, new byte[] {1}, new byte[] {2})
+                        .join());
+        assertEquals(
+                "friendai.voice.error.try_again", VoiceErrors.userMessage(error).key());
+        assertEquals(0, server.requests().size());
     }
 
     @Test

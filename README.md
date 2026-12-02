@@ -153,7 +153,7 @@ Keep API keys out of the file by referencing an environment variable:
 | Fast hosted replies | `groq` |
 | Strong tool calling | `anthropic` or `openai` |
 | Speech recognition | `google`, `deepgram`, `openai` or `groq` |
-| Speech synthesis | `google`, `elevenlabs` or `openai` |
+| Speech synthesis | `openai_realtime`, `google` or `elevenlabs` |
 
 ```json
 "apiKey": "env:ANTHROPIC_API_KEY"
@@ -172,7 +172,7 @@ Hold **V** to talk. Open **Settings → Voice → Recognition** and choose where
   - **GigaAM v3** — 232 MB, Russian with punctuation from the model, offline, MIT; about 340 MB.
 
   New bundles live in `<game dir>/friendai/models/stt/<id>/`. Every file is checked against the pinned upstream revision, exact byte size and SHA-256 before the model can be used, and an interrupted download never replaces a working installation. Memory figures are measured whole-process working sets, not a guarantee for every machine. Parakeet and GigaAM detect the language themselves; Nemotron receives the configured language, or detects it when the setting is `auto`. A language a model does not list is refused before recording instead of being silently changed, and one model is never substituted for another.
-- **OpenAI (paid)** — an OpenAI-compatible transcription API (`gpt-transcribe` by default). The base URL can point at any OpenAI-compatible server, including a local one, which needs no key.
+- **OpenAI (paid)** — an OpenAI-compatible transcription API (`gpt-transcribe` by default). For this model, `voice.stt.language=auto` supplies English and Chinese hints. Choose `en`, `zh` or a comma-separated list of two-letter language codes to override them. `voice.stt.keywords` is a comma-separated list starting with Max and common Minecraft terms. `voice.stt.prompt` adds optional recording context. A timeout or connection failure asks the player to speak again in the voice HUD.
 - **Groq (paid)** — the same API through Groq (`whisper-large-v3` by default).
 - **Google Cloud Speech-to-Text (paid)** — a key and a language; the recording is sent as LINEAR16.
 - **Deepgram (paid)** — a key, a model and an optional language.
@@ -182,9 +182,11 @@ The transcript is sent to the server as a chat message. Local recognition keeps 
 
 **Wake word (off by default).** In **Settings → Voice → Recognition**, enable the wake word and choose one of the bundled phrases. The client then keeps a small local KeywordSpotter armed and shows a listening indicator; only the post-wake utterance follows the configured local or cloud recognition route. The wake detector itself is local and the 5.5 MB model is downloaded once. Pre-wake audio stays in a short volatile ring (default 2 s, at most 5 s) and is never uploaded, written to disk or kept after the utterance. Disarming, opening a screen, disconnect, push-to-talk or the companion speaking stops monitoring; a cancelled or false-positive detection sends no turn.
 
-Both typed chat and push-to-talk only reach a companion in the same dimension within the server's hearing radius (32 blocks by default, `chat.hearingRadius`). Farther away the companion neither hears you nor answers, and says so instead of staying silent.
+Typed chat and push-to-talk reach your loaded companion in the same dimension within `chat.hearingRadius` (4–256 blocks, default 64). Guest hearing, nearby playback and unsolicited speech use the smaller of that setting and 64 blocks.
 
 The reply follows the channel you used. Typed chat is public: the reply's chat line reaches every player, exactly like your own chat, while its spoken form is heard around the companion. Push-to-talk is private: the transcript line, the reply and its speech are sent only to you, so a nearby player hears none of it. A companion that starts a line on its own (a task report or a social opener) is ordinary chat and its voice carries nearby.
+
+Set `companion.language=en` and `companion.hintLanguage=zh` to practise English. The companion can add one short Chinese hint in brackets after its English reply when the player uses Chinese or seems confused. Chat shows the hint and the speech engine reads the English. Leave `hintLanguage` empty (the default) to turn hints off.
 
 ### Speech output
 
@@ -193,7 +195,8 @@ The companion can also speak its replies. Synthesis is off by default; turn on *
 **Speak while the reply is arriving** (on by default) lets the first safe sentence play before the model finishes. Turn it off to hear the whole reply after it completes; the first sentence is also held when the guard cannot decide it safely.
 
 - **Local (free, offline)** — [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs a Piper voice on your CPU. Five voices are offered: Irina and Dmitri (Russian), Lessac and LibriTTS-R (English) and Alba (British English). Pick one and press **Download voice**; voices are stored in `<game dir>/friendai/models/tts/` (about 67–82 MB each). Russian systems get Irina, everything else Lessac. Each voice carries its own license, shown under the dropdown: the model files are mostly MIT, the LibriTTS-R voice is CC BY 4.0, and the training-data terms vary.
-- **OpenAI (paid)** — the OpenAI speech API with a key, a voice and a speed. The base URL can point at any OpenAI-compatible server, including a local one, which needs no key.
+- **OpenAI Realtime (paid)** — `gpt-realtime-2.1-mini` with the configurable `cedar` voice by default. The client waits for the complete audio clip before playing it. On failure the voice HUD asks the player to speak again.
+- **OpenAI (paid, legacy)** — the OpenAI speech API with a key, a voice and a speed. The base URL can point at any OpenAI-compatible server, including a local one, which needs no key.
 - **Google Cloud Text-to-Speech (paid)** — a key, a voice, a language and a speed; audio comes back as LINEAR16.
 - **ElevenLabs (paid)** — the ElevenLabs text-to-speech API; a key, a voice id and a speed.
 - **Yandex SpeechKit (paid)** — an API key, the cloud folder id, a voice, a language tag, a speed and 16 kHz PCM output.
@@ -202,7 +205,7 @@ Only the reply text leaves your machine, and only for cloud synthesis; local voi
 
 Replies from a provider that supports streaming (today the OpenAI-compatible chat API; every other protocol buffers) are delivered as ordered sentences: the client keeps them in order, drops duplicates and a sentence from an older session, and reports one toast if the stream is cut off before its last sentence. **Stream replies** (Settings → Voice → Synthesis, on by default) can be turned off to buffer the whole reply on the client before speaking.
 
-Volume, the output device, the maximum length of a spoken phrase and speaking replies addressed to other players are on the same screen. **Voice comes from the companion** is on by default: every reply plays from the companion's position, pans left or right as you turn, and fades with distance until it is silent at the hearing radius. Turn it off to hear replies centred at full volume. **Test voice** speaks a sample sentence. Pressing push-to-talk or the **Stop speaking** key (unbound by default; set it in Controls) cuts a reply off.
+Volume, the output device, the maximum length of a spoken phrase and speaking replies addressed to other players are on the same screen. **Voice comes from the companion** is on by default: every reply plays from the companion's position, pans left or right as you turn, and fades with distance until it is silent at the nearby range. Turn it off to hear replies centred at full volume. **Test voice** speaks a sample sentence. Pressing push-to-talk or the **Stop speaking** key (unbound by default; set it in Controls) cuts a reply off.
 
 **Voice output** chooses what plays a reply that comes from the companion. **Off** uses Friendai's built-in output on the device chosen above. **Auto** (the default) hands the voice to the optional [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) mod, which plays it from the companion like another player's voice; with [Sound Physics Remastered](https://modrinth.com/mod/sound-physics-remastered) also installed, the voice then echoes in a cave and is muffled behind a wall. It needs that mod installed, its first-run setup finished and its voice chat connected (in singleplayer it connects on its own unless you turned its local server off), and **Voice comes from the companion** on; the volume slider still applies, while the output device and the voice-chat volume follow Simple Voice Chat's own settings. Whenever it cannot be used — the mod is missing, disconnected or its sound is switched off, or the reply is the settings preview — the built-in output speaks instead. Only your own client hears this voice: nothing is sent through the voice-chat server. In `friendai-client.json` the choice is `voice.tts.playback`: `auto` or `builtin`. With Auto, an armed wake word can also listen to your own outgoing voice-chat audio. If voice chat is disconnected, muted or disabled, the armed wake word uses Friendai's built-in microphone.
 

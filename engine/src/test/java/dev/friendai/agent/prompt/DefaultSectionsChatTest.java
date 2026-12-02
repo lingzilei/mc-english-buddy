@@ -3,6 +3,7 @@ package dev.friendai.agent.prompt;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.Gson;
 import dev.friendai.agent.route.TurnMode;
 import dev.friendai.agent.turn.Persona;
 import dev.friendai.agent.turn.TurnKind;
@@ -21,8 +22,12 @@ class DefaultSectionsChatTest {
     private static final TurnContext GUEST = context(AccessLevel.GUEST);
 
     private static TurnContext context(AccessLevel access) {
+        return context(access, new Persona("F", "d", "auto"));
+    }
+
+    private static TurnContext context(AccessLevel access, Persona persona) {
         return new TurnContext(
-                new Persona("F", "d", "auto"),
+                persona,
                 "p",
                 new Caller(UUID.randomUUID(), "S", access),
                 "",
@@ -34,6 +39,20 @@ class DefaultSectionsChatTest {
 
     private static String assemble(List<PromptSection> sections, TurnContext ctx) {
         return new PromptAssembler(sections, 0).assembleDetailed(ctx).text();
+    }
+
+    @Test
+    void englishPracticeAllowsOnlyOneShortConditionalChineseHint() {
+        Persona persona = new Gson().fromJson("""
+                {"name":"Max","description":"A friend","language":"en","hintLanguage":"zh"}
+                """, Persona.class);
+        String prompt = assemble(DefaultSections.chat(), context(AccessLevel.OWNER, persona));
+        assertTrue(prompt.contains("Always reply in English"), prompt);
+        assertTrue(
+                prompt.contains("only if the player writes or speaks Chinese or clearly does not understand"), prompt);
+        assertTrue(prompt.contains("one very short Chinese hint in square brackets"), prompt);
+        assertFalse(assemble(DefaultSections.chat(), context(AccessLevel.OWNER, new Persona("Max", "A friend", "en")))
+                .contains("Chinese hint"));
     }
 
     @Test

@@ -37,6 +37,22 @@ public class VoiceTests {
         return recorder;
     }
 
+    @GameTest(maxTicks = 100, environment = "friendai-gametest:owner_voice_range")
+    public void ownerVoiceCarriesAcrossEightyBlocks(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.hearingRadius = 200;
+        runtime.applyConfig(config);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        Recorder recorder = setUp(h, owner);
+        owner.setPos(owner.getX(), owner.getY() + 80, owner.getZ());
+        TestMenuRequests.voice(owner, "hello from up here");
+        h.succeedWhen(() -> h.assertTrue(
+                recorder.requests.stream()
+                        .anyMatch(request -> request.getLast().text().contains("hello from up here")),
+                "the companion did not hear the distant owner"));
+    }
+
     @GameTest(maxTicks = 100)
     public void voiceTranscriptReachesBrain(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);

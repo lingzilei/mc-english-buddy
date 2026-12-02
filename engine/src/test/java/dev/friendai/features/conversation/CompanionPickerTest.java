@@ -22,6 +22,17 @@ class CompanionPickerTest {
     }
 
     @Test
+    void extendedOwnerHearingDoesNotExtendGuestHearing() {
+        UUID owner = UUID.randomUUID();
+        UUID guest = UUID.randomUUID();
+        var far = new Candidate(owner, true, 80, true);
+        assertEquals(Optional.of(owner), pick(owner, List.of(far), 256, true));
+        assertEquals(Optional.empty(), pick(guest, List.of(far), 256, true));
+        assertEquals(Optional.of(owner), pick(guest, List.of(new Candidate(owner, true, 64, true)), 256, true));
+        assertEquals(Optional.empty(), pick(guest, List.of(new Candidate(owner, true, 33, true)), 32, true));
+    }
+
+    @Test
     void ownWithinRadiusBeatsNearerForeign() {
         assertEquals(Optional.of(S), pick(S, List.of(c(S, true, 10, true), c(X, true, 2, true)), 16, true));
     }

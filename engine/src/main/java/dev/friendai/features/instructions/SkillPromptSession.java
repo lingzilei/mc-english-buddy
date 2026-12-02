@@ -87,7 +87,13 @@ public final class SkillPromptSession implements SkillTurnSession {
         if ((language == null || language.isBlank() || "auto".equalsIgnoreCase(language))
                 && !"auto".equals(context.ownerProfile().language()))
             language = context.ownerProfile().language();
-        return new Persona(base.name(), base.description(), language, base.ownerLanguage());
+        // Keep the teaching language override separate from the explicit English practice setting.
+        return new Persona(
+                base.name(),
+                base.description(),
+                language,
+                base.ownerLanguage(),
+                "en".equalsIgnoreCase(base.language()) ? base.hintLanguage() : "");
     }
 
     public String ownerAddress() {

@@ -51,6 +51,12 @@ final class SettingsCategorySections {
                         .binding("auto", () -> c.language, v -> c.language = v.isBlank() ? "auto" : v.strip())
                         .controller(StringControllerBuilder::create)
                         .build())
+                .option(stringOption(
+                        "friendai.config.companion.hint_language",
+                        "friendai.config.companion.hint_language.tooltip",
+                        () -> c.hintLanguage,
+                        "",
+                        value -> c.hintLanguage = value.strip()))
                 .option(Option.<String>createBuilder()
                         .name(tr("friendai.config.companion.interaction_style"))
                         .description(OptionDescription.of(tr("friendai.config.companion.interaction_style.tooltip")))
@@ -192,7 +198,8 @@ final class SettingsCategorySections {
                         .name(tr("friendai.config.chat.hearing_radius"))
                         .description(OptionDescription.of(tr("friendai.config.chat.hearing_radius.tooltip")))
                         .binding(64, () -> c.hearingRadius, v -> c.hearingRadius = v)
-                        .controller(o -> IntegerFieldControllerBuilder.create(o).range(4, 64))
+                        .controller(o -> IntegerFieldControllerBuilder.create(o)
+                                .range(4, ServerConfig.ChatSection.MAX_OWNER_HEARING_RADIUS))
                         .build())
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.chat.max_reply_chars"))

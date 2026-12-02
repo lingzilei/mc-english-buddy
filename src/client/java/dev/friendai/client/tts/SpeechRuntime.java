@@ -6,10 +6,12 @@ import dev.friendai.client.audio.LocalTtsEngine;
 import dev.friendai.client.audio.VoiceModelManager;
 import dev.friendai.client.ui.ClientToasts;
 import dev.friendai.client.voice.VoiceRuntime;
+import dev.friendai.client.voice.VoiceState;
 import dev.friendai.common.Components;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.SpatialAudio;
+import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
@@ -580,6 +582,16 @@ public final class SpeechRuntime {
     }
 
     private static void toastOnce(UserMessage message, int gen, ClientSessionId expectedSession) {
+        if (VoiceErrors.TRY_AGAIN.equals(message.key())) {
+            Minecraft.getInstance().execute(() -> {
+                if (!isCurrent(gen, expectedSession)) return;
+                var kind = VoiceState.current().kind();
+                if (kind != VoiceState.Kind.RECORDING && kind != VoiceState.Kind.TRANSCRIBING) {
+                    VoiceState.set(VoiceState.Kind.ERROR, message);
+                }
+            });
+            return;
+        }
         long now = System.currentTimeMillis();
         synchronized (LOCK) {
             if (message.key().equals(lastToastKey) && now - lastToastAt < ERROR_TOAST_INTERVAL_MS) {

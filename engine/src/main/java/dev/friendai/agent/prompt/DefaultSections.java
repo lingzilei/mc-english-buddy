@@ -147,7 +147,11 @@ public final class DefaultSections {
             boolean auto = configured == null || configured.isBlank() || configured.equalsIgnoreCase("auto");
             String ownerLanguage = p.ownerLanguage();
             String languageRule;
-            if (!auto) {
+            if ("en".equalsIgnoreCase(configured) && "zh".equalsIgnoreCase(p.hintLanguage())) {
+                languageRule = "Always reply in English. After the English reply, only if the player writes or speaks "
+                        + "Chinese or clearly does not understand, you may add one very short Chinese hint in square "
+                        + "brackets. Use a few words at most, with no full translation.";
+            } else if (!auto) {
                 languageRule = "Always reply in " + configured + ".";
             } else if (ownerLanguage != null && ctx.caller().access() == AccessLevel.OWNER) {
                 // A learned default: the owner still switches languages by asking, and the detector follows a

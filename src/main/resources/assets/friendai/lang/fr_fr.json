@@ -210,6 +210,8 @@
   "friendai.config.companion.description": "Description",
   "friendai.config.companion.language": "Langue des réponses",
   "friendai.config.companion.language.tooltip": "« auto » signifie la langue dans laquelle le joueur écrit.",
+  "friendai.config.companion.hint_language": "Indices en chinois",
+  "friendai.config.companion.hint_language.tooltip": "Choisis zh pour afficher au besoin un bref indice en chinois après l’anglais. La langue du compagnon doit être en. Vide par défaut. S’applique à l’enregistrement ou au rechargement.",
   "friendai.config.companion.interaction_style": "Style d'interaction",
   "friendai.config.companion.interaction_style.tooltip": "Comment le compagnon parle : Concis garde des réponses courtes et évite les remarques non demandées, Équilibré parle naturellement et ne raconte que ce qui compte, Expressif ajoute du détail, de petites réactions et un peu de bavardage. Par défaut : Équilibré. Appliqué à l'enregistrement ; ne change jamais les permissions, les faits, les outils ni les règles de sécurité.",
   "friendai.config.chat.prefix": "Préfixe",
@@ -228,6 +230,10 @@
   "friendai.config.voice.enabled": "Activer la reconnaissance vocale",
   "friendai.config.voice.model": "Modèle vocal",
   "friendai.config.voice.language": "Langue de la reconnaissance",
+  "friendai.config.voice.stt.keywords": "Mots-clés de reconnaissance",
+  "friendai.config.voice.stt.keywords.tooltip": "Indices séparés par des virgules pour OpenAI gpt-transcribe. Par défaut, Max et des termes de Minecraft. Laisse vide pour désactiver. S’applique à l’enregistrement.",
+  "friendai.config.voice.stt.prompt": "Contexte de reconnaissance",
+  "friendai.config.voice.stt.prompt.tooltip": "Contexte facultatif envoyé à OpenAI gpt-transcribe. Vide par défaut. S’applique à l’enregistrement.",
   "friendai.config.voice.device": "Microphone",
   "friendai.config.voice.device.default": "Par défaut du système",
 
@@ -261,6 +267,7 @@
   "friendai.voice.error.auth": "Le service vocal a rejeté la clé API.",
   "friendai.voice.error.quota": "Le service vocal est occupé ou le quota est épuisé. Réessayez plus tard.",
   "friendai.voice.error.network": "Impossible de joindre le service vocal.",
+  "friendai.voice.error.try_again": "Problème de réseau. Répète, s’il te plaît.",
 
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Invoquez d'abord votre compagnon : /friendai summon",
@@ -317,6 +324,7 @@
   "friendai.config.voice.tts.provider": "Fournisseur",
   "friendai.config.voice.tts.provider.local": "Local (gratuit, hors ligne)",
   "friendai.config.voice.tts.provider.openai": "OpenAI (payant)",
+  "friendai.config.voice.tts.provider.openai_realtime": "OpenAI Realtime (payant)",
   "friendai.config.voice.tts.provider.elevenlabs": "ElevenLabs (payant)",
   "friendai.config.voice.tts.provider.yandex": "Yandex SpeechKit (payant)",
   "friendai.config.voice.tts.local.voice": "Voix",
@@ -969,7 +977,7 @@
   "friendai.config.companion.chunk_loading": "Garder les chunks chargés autour du compagnon",
   "friendai.config.companion.chunk_radius": "Rayon de chunks chargés",
   "friendai.config.companion.chunk_radius.tooltip": "Combien de chunks autour du compagnon continuent de tourner (0–4, par défaut 1). 0 ne garde que son propre chunk. Des valeurs plus hautes coûtent en performance serveur.",
-  "friendai.config.chat.hearing_radius.tooltip": "À quelle distance le chat d'un joueur atteint le compagnon (4–64 blocs, par défaut 64).",
+  "friendai.config.chat.hearing_radius.tooltip": "Distance à laquelle le compagnon entend son propriétaire (4–256 blocs, 64 par défaut). La voix proche et les invités sont limités à 64. S’applique à l’enregistrement ou au rechargement.",
   "friendai.config.chat.max_reply_chars": "Réponse la plus longue (caractères)",
   "friendai.config.chat.max_reply_chars.tooltip": "Nombre maximal de caractères d'une réponse ; les réponses plus longues sont coupées (32–256, par défaut 256).",
   "friendai.config.chat.guest_cooldown_seconds": "Délai pour les invités (secondes)",
@@ -1146,7 +1154,7 @@
   "friendai.config.memory.enabled.tooltip": "Si le compagnon stocke des faits durables sur les joueurs et le monde et se souvient du chat passé. Activé par défaut. Appliqué à l'enregistrement.",
   "friendai.config.memory.compaction_enabled.tooltip": "Si le modèle peut réécrire un livre de faits presque plein pour le compacter ; un essai est toujours permis. Activé par défaut. Appliqué à l'enregistrement.",
   "friendai.config.voice.enabled.tooltip": "Si le push-to-talk enregistre et reconnaît votre voix. Désactivé ne laisse que le chat écrit, sans modèle ni API. Activé par défaut. Appliqué à l'enregistrement.",
-  "friendai.config.voice.language.tooltip": "Étiquette de langue pour la reconnaissance, par ex. en-US ou ru-RU, ou auto pour laisser le fournisseur détecter. Texte libre, par défaut auto. Appliqué à l'enregistrement.",
+  "friendai.config.voice.language.tooltip": "Pour OpenAI gpt-transcribe, auto suggère l’anglais et le chinois. Saisis en, zh ou des codes à deux lettres séparés par des virgules. Les autres services attendent un code ou auto. S’applique à l’enregistrement.",
   "friendai.config.voice.max_record.tooltip": "Durée maximale d'un enregistrement push-to-talk ; il s'arrête à cette limite (1–120 secondes, par défaut 30). Appliqué à l'enregistrement.",
   "friendai.config.voice.device.tooltip": "Quel microphone le push-to-talk utilise ; Système par défaut suit votre système. Appliqué à l'enregistrement.",
   "friendai.config.voice.model.tooltip": "Modèle vocal local. Whisper passe par whisper.cpp ; Parakeet, Nemotron et GigaAM par le moteur sherpa-onnx fourni. Téléchargez le modèle sélectionné avant d'enregistrer.",
@@ -1161,5 +1169,5 @@
   "friendai.config.voice.field.model.tooltip": "Nom du modèle de ce fournisseur, prérempli avec son défaut. La parole cloud facture par requête ou caractère ; un point d'accès local est gratuit. Appliqué à l'enregistrement.",
   "friendai.config.voice.field.voice.tooltip": "Voix de ce fournisseur, dans sa liste ; le défaut est présélectionné. Les voix cloud facturent au caractère. Appliqué à l'enregistrement.",
   "friendai.config.voice.field.voice_id.tooltip": "Identifiant de voix du tableau de bord du fournisseur. Requis pour ElevenLabs ; texte libre. Les voix cloud facturent au caractère. Appliqué à l'enregistrement.",
-  "friendai.config.voice.tts.speed.cloud.tooltip": "Vitesse de la voix cloud. Les limites du curseur suivent le fournisseur : 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Par défaut 1.0."
+  "friendai.config.voice.tts.speed.cloud.tooltip": "Vitesse de la voix cloud. Les limites du curseur suivent le fournisseur : 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Par défaut 1.0. OpenAI Realtime accepte 0,25–1,5."
 }

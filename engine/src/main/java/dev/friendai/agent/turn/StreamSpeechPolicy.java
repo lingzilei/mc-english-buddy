@@ -220,7 +220,11 @@ public final class StreamSpeechPolicy {
 
     /** Mid-stream a fragment must end a sentence, so neither a line break nor a colon may follow it. */
     private static boolean safeMidStream(String text) {
-        if (text.isBlank() || endsAtLineBreak(text) || endsInsideNumber(text) || hasOpenFence(text)) {
+        if (text.isBlank()
+                || endsAtLineBreak(text)
+                || endsInsideNumber(text)
+                || hasOpenFence(text)
+                || text.lastIndexOf('[') > text.lastIndexOf(']')) {
             return false;
         }
         String trimmed = text.strip();

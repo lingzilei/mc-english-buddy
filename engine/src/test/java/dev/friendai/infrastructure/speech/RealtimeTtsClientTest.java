@@ -1,0 +1,218 @@
+package dev.friendai.infrastructure.speech;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.friendai.features.speech.VoiceErrors;
+import dev.friendai.features.speech.tts.TtsClip;
+import dev.friendai.infrastructure.config.ClientConfig;
+import dev.friendai.infrastructure.config.VoiceConfig;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+
+class RealtimeTtsClientTest {
+    private static final String LINE = "Make a torch, Max.";
+    private static final String DONE = """
+            {"type":"response.done","response":{"status":"completed"}}
+            """;
+    private static final String AUDIO_DONE = """
+            {"type":"response.output_audio.done"}
+            """;
+
+    @Test
+    void playsOnePcmClipOnlyAfterTheResponseCompletes() throws Exception {
+        try (var server = new LoopbackSocket()) {
+            var clip = speak(server, Duration.ofSeconds(5));
+            try (var peer = server.acceptSpeech()) {
+                peer.send(false, 1, "{\"type\":\"response.output_audio.delta\",");
+                peer.send(true, 0, "\"delta\":\"AQI=\"}");
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AwQ=\"}");
+                peer.send(true, 1, AUDIO_DONE);
+                assertThrows(java.util.concurrent.TimeoutException.class, () -> clip.get(150, TimeUnit.MILLISECONDS));
+                peer.send(true, 1, DONE);
+                TtsClip result = clip.get(5, TimeUnit.SECONDS);
+                assertArrayEquals(new byte[] {1, 2, 3, 4}, result.pcm16le());
+                assertEquals(24_000, result.sampleRate());
+            }
+        }
+    }
+
+    @Test
+    void anIncompleteResponseDiscardsPartialAudioAndAsksForARepeat() throws Exception {
+        try (var server = new LoopbackSocket()) {
+            var clip = speak(server, Duration.ofSeconds(5));
+            try (var peer = server.acceptSpeech()) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                peer.send(true, 1, AUDIO_DONE);
+                peer.send(true, 1, DONE.replace("completed", "incomplete"));
+                assertRetryHint(clip);
+                assertEquals(-1, peer.input.read(), "the failed session stays closed");
+            }
+        }
+    }
+
+    @Test
+    void timeoutAndStopCloseTheSocketWithoutReleasingAudio() throws Exception {
+        try (var server = new LoopbackSocket()) {
+            var clip = speak(server, Duration.ofSeconds(2));
+            try (var peer = server.acceptSpeech()) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                assertRetryHint(clip);
+                assertEquals(-1, peer.input.read(), "the timed-out session stays closed");
+            }
+
+            var stopped = speak(server, Duration.ofSeconds(5));
+            try (var peer = server.acceptSpeech()) {
+                assertTrue(stopped.cancel(true));
+                assertEquals(-1, peer.input.read(), "stop closes the active transport");
+                assertTrue(stopped.isCancelled());
+            }
+        }
+    }
+
+    private static void assertRetryHint(CompletableFuture<TtsClip> clip) {
+        var error = assertThrows(ExecutionException.class, () -> clip.get(5, TimeUnit.SECONDS));
+        assertEquals(
+                "friendai.voice.error.try_again", VoiceErrors.userMessage(error).key());
+    }
+
+    private static CompletableFuture<TtsClip> speak(LoopbackSocket server, Duration timeout) {
+        var section = new ClientConfig.TtsSection();
+        section.provider = "openai_realtime";
+        var openai = new ClientConfig.CloudSettings();
+        openai.baseUrl = "http://127.0.0.1:" + server.socket.getLocalPort() + "/v1/";
+        openai.apiKey = "synthetic";
+        section.cloud.put(section.provider, openai);
+        var settings = VoiceConfig.resolveTts(section, "en_us", name -> null);
+        var tts = TtsClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), timeout));
+        return new CloudTtsEngine(settings, tts).synthesize(LINE);
+    }
+
+    /** Minimal local test peer for the RFC 6455 handshake and text frames used by this provider. */
+    private static final class LoopbackSocket implements AutoCloseable {
+        private final ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+
+        LoopbackSocket() throws IOException {
+            socket.setSoTimeout(5_000);
+        }
+
+        Peer acceptSpeech() throws IOException, NoSuchAlgorithmException {
+            Peer peer = new Peer(socket.accept());
+            try {
+                assertEquals("GET /v1/realtime?model=gpt-realtime-2.1-mini HTTP/1.1", peer.line());
+                String key = null;
+                boolean auth = false;
+                for (String header = peer.line(); !header.isEmpty(); header = peer.line()) {
+                    String[] value = header.split(": ", 2);
+                    if (value[0].equalsIgnoreCase("Sec-WebSocket-Key")) key = value[1];
+                    if (value[0].equalsIgnoreCase("Authorization")) auth = value[1].equals("Bearer synthetic");
+                }
+                assertTrue(auth);
+                String accept = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+                byte[] hash = MessageDigest.getInstance("SHA-1").digest(accept.getBytes(StandardCharsets.US_ASCII));
+                peer.socket
+                        .getOutputStream()
+                        .write(("HTTP/1.1 101 Switching Protocols\r\n"
+                                        + "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: "
+                                        + Base64.getEncoder().encodeToString(hash) + "\r\n\r\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+                var update = peer.readEvent();
+                assertEquals("session.update", update.get("type").getAsString());
+                var output = update.getAsJsonObject("session")
+                        .getAsJsonObject("audio")
+                        .getAsJsonObject("output");
+                assertEquals("cedar", output.get("voice").getAsString());
+                assertEquals(
+                        24_000, output.getAsJsonObject("format").get("rate").getAsInt());
+                peer.send(true, 1, "{\"type\":\"session.updated\"}");
+                var create = peer.readEvent();
+                assertEquals("response.create", create.get("type").getAsString());
+                assertFalse(create.toString().contains("synthetic"));
+                var response = create.getAsJsonObject("response");
+                assertEquals(
+                        "audio",
+                        response.getAsJsonArray("output_modalities").get(0).getAsString());
+                var item = response.getAsJsonArray("input").get(0).getAsJsonObject();
+                assertEquals(
+                        LINE,
+                        item.getAsJsonArray("content")
+                                .get(0)
+                                .getAsJsonObject()
+                                .get("text")
+                                .getAsString());
+                return peer;
+            } catch (IOException | NoSuchAlgorithmException | RuntimeException | AssertionError failure) {
+                peer.close();
+                throw failure;
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
+    }
+
+    private static final class Peer implements AutoCloseable {
+        private final Socket socket;
+        private final DataInputStream input;
+
+        Peer(Socket socket) throws IOException {
+            this.socket = socket;
+            socket.setSoTimeout(5_000);
+            input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        }
+
+        String line() throws IOException {
+            var line = new ByteArrayOutputStream();
+            for (int next = input.readUnsignedByte(); next != '\n'; next = input.readUnsignedByte()) line.write(next);
+            return line.toString(StandardCharsets.US_ASCII).strip();
+        }
+
+        JsonObject readEvent() throws IOException {
+            assertEquals(0x81, input.readUnsignedByte());
+            int size = input.readUnsignedByte() & 0x7f;
+            if (size == 126) size = input.readUnsignedShort();
+            byte[] mask = input.readNBytes(4);
+            byte[] bytes = input.readNBytes(size);
+            for (int i = 0; i < bytes.length; i++) bytes[i] ^= mask[i % 4];
+            return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+        }
+
+        void send(boolean last, int opcode, String text) throws IOException {
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            assertTrue(bytes.length < 126, "the test peer sends short frames");
+            var output = socket.getOutputStream();
+            output.write((last ? 0x80 : 0) | opcode);
+            output.write(bytes.length);
+            output.write(bytes);
+            output.flush();
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
+    }
+}

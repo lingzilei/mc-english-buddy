@@ -131,7 +131,7 @@ public final class SocialDirector {
         }
         long now = runtime.server().overworld().getGameTime();
         expireAnswers(now);
-        int hearing = runtime.config().chat.hearingRadius;
+        int hearing = runtime.config().chat.nearbyRadius();
         for (CompanionEntity companion : runtime.companions().all()) {
             UUID owner = companion.ownerUuid();
             if (owner == null) {

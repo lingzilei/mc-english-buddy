@@ -4,9 +4,13 @@ import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 /** Maps transport failures to the messages a player sees. Bodies and headers never reach the message. */
 public final class VoiceErrors {
+    public static final String NETWORK = "friendai.voice.error.network";
+    public static final String TRY_AGAIN = "friendai.voice.error.try_again";
+
     private VoiceErrors() {}
 
     /**
@@ -18,6 +22,7 @@ public final class VoiceErrors {
                 && error.getCause() != null) {
             error = error.getCause();
         }
+        if (error instanceof TimeoutException) return network().userMessage();
         if (error instanceof UserFacingException userFacing) {
             return userFacing.userMessage();
         }
@@ -33,7 +38,11 @@ public final class VoiceErrors {
         return new UserFacingException(UserMessage.of(key));
     }
 
+    public static UserFacingException tryAgain() {
+        return new UserFacingException(UserMessage.of(TRY_AGAIN));
+    }
+
     public static UserFacingException network() {
-        return new UserFacingException(UserMessage.of("friendai.voice.error.network"));
+        return new UserFacingException(UserMessage.of(NETWORK));
     }
 }

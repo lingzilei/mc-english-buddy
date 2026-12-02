@@ -4,6 +4,7 @@ import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.RoutingRule;
 import dev.friendai.agent.route.PlannerMode;
+import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.mining.MiningRuntimeSettings;
 import dev.friendai.features.social.InteractionStyle;
@@ -23,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 23;
+    public static final int VERSION = 24;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -105,6 +106,7 @@ public class ServerConfig {
         public String name = "Friendai";
         public String description = "A friendly and resourceful Minecraft companion. Keeps answers short and helpful.";
         public String language = "auto";
+        public String hintLanguage = "";
         /** concise, balanced or expressive: how the companion talks, never what it may say or do. */
         public String interactionStyle = InteractionStyle.BALANCED.configValue();
 
@@ -149,15 +151,23 @@ public class ServerConfig {
     }
 
     public static class ChatSection {
+        public static final int MAX_OWNER_HEARING_RADIUS = 256;
+
         public String prefix = "@";
         public boolean respondToName = true;
         public boolean listenAll = false;
         public int maxReplyChars = 256;
         public boolean guestsEnabled = true;
-        public int hearingRadius = 64;
+        public int hearingRadius = CompanionPicker.MAX_NEARBY_RADIUS;
+
         public int guestCooldownMs = 5000;
         /** Whether the companion may start a line on its own; the owner can also switch it off per owner. */
         public boolean ambientSpeech = true;
+
+        /** A longer owner input range must not extend local conversations or broadcast speech. */
+        public int nearbyRadius() {
+            return Math.min(hearingRadius, CompanionPicker.MAX_NEARBY_RADIUS);
+        }
     }
 
     public static class BrainSection {
@@ -388,6 +398,8 @@ public class ServerConfig {
             companion = new CompanionSection();
             problems.add("companion was missing");
         }
+        companion.hintLanguage =
+                companion.hintLanguage != null && "zh".equalsIgnoreCase(companion.hintLanguage.strip()) ? "zh" : "";
         if (companion.chunkLoading == null) {
             companion.chunkLoading = new ChunkLoadingSection();
             problems.add("companion.chunkLoading was missing");
@@ -577,7 +589,8 @@ public class ServerConfig {
         brain.requestTimeoutSec = clamp(problems, "brain.requestTimeoutSec", brain.requestTimeoutSec, 5, 600);
         brain.cooldownMs = clamp(problems, "brain.cooldownMs", brain.cooldownMs, 0, 60_000);
         chat.maxReplyChars = clamp(problems, "chat.maxReplyChars", chat.maxReplyChars, 32, 256);
-        chat.hearingRadius = clamp(problems, "chat.hearingRadius", chat.hearingRadius, 4, 64);
+        chat.hearingRadius =
+                clamp(problems, "chat.hearingRadius", chat.hearingRadius, 4, ChatSection.MAX_OWNER_HEARING_RADIUS);
         chat.guestCooldownMs = clamp(problems, "chat.guestCooldownMs", chat.guestCooldownMs, 0, 60_000);
         tasks.mineSearchRadius = clamp(problems, "tasks.mineSearchRadius", tasks.mineSearchRadius, 4, 64);
         tasks.taskTimeoutSec = clamp(problems, "tasks.taskTimeoutSec", tasks.taskTimeoutSec, 10, 3600);

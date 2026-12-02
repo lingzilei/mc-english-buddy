@@ -312,7 +312,8 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         Map.entry("friendai.config.max_tokens", 2048),
                         Map.entry("friendai.config.companion.name", "Tester"),
                         Map.entry("friendai.config.companion.description", "Test description"),
-                        Map.entry("friendai.config.companion.language", "ru"),
+                        Map.entry("friendai.config.companion.language", "en"),
+                        Map.entry("friendai.config.companion.hint_language", "zh"),
                         Map.entry("friendai.config.skills.enabled", false),
                         Map.entry("friendai.config.skills.approval", false),
                         Map.entry("friendai.config.skills.budget", 3200),
@@ -323,7 +324,7 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         Map.entry("friendai.config.chat.respond_to_name", false),
                         Map.entry("friendai.config.chat.listen_all", true),
                         Map.entry("friendai.config.chat.guests_enabled", false),
-                        Map.entry("friendai.config.chat.hearing_radius", 48),
+                        Map.entry("friendai.config.chat.hearing_radius", 256),
                         Map.entry("friendai.config.chat.guest_cooldown_seconds", 9),
                         Map.entry("friendai.config.memory.enabled", false),
                         Map.entry("friendai.config.memory.max_fact_chars", 240),
@@ -401,10 +402,31 @@ public final class SettingsScreenTests implements FabricClientGameTest {
             c.runOnClient(mc -> {
                 set("friendai.config.voice.field.key", "test-key");
                 set("friendai.config.voice.field.model", "draft-stt-model");
+                set("friendai.config.voice.stt.keywords", "Max, obsidian");
+                set("friendai.config.voice.stt.prompt", "A child playing Minecraft.");
                 screen().finishOrSave();
                 var saved = FriendaiClient.clientConfig().voice.stt.cloud.get("openai");
                 require("test-key".equals(saved.apiKey), "cloud key reverted on Save");
                 require("draft-stt-model".equals(saved.model), "cloud model reverted on Save");
+                var stt = FriendaiClient.clientConfig().voice.stt;
+                require(stt.keywords.equals("Max, obsidian"), "custom recognition keywords reverted on Save");
+                require(stt.prompt.equals("A child playing Minecraft."), "recognition context reverted on Save");
+            });
+        });
+        check(context, "OpenAI Realtime has a selectable Cedar default", c -> {
+            c.runOnClient(mc -> set("friendai.config.voice.tts.provider", "openai_realtime"));
+            c.waitTicks(2);
+            c.runOnClient(mc -> {
+                require(
+                        option("friendai.config.voice.field.voice")
+                                .pendingValue()
+                                .equals("cedar"),
+                        "Realtime voice must start at Cedar");
+                set("friendai.config.voice.field.voice", "marin");
+                screen().finishOrSave();
+                var saved = FriendaiClient.clientConfig().voice.tts;
+                require(saved.provider.equals("openai_realtime"), "Realtime provider did not save");
+                require(saved.cloud.get("openai_realtime").voice.equals("marin"), "Realtime voice did not save");
             });
         });
         check(context, "LLM rebuild keeps voice and other tabs", c -> {

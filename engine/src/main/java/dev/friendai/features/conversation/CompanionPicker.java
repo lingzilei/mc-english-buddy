@@ -11,6 +11,8 @@ import java.util.UUID;
  * companion within hearing whose owner is online. A companion that cannot hear the sender never answers.
  */
 public final class CompanionPicker {
+    public static final int MAX_NEARBY_RADIUS = 64;
+
     private CompanionPicker() {}
 
     /** One loaded companion, seen from the sender's point of view. */
@@ -28,7 +30,7 @@ public final class CompanionPicker {
                     .filter(c -> !c.owner().equals(sender))
                     .filter(Candidate::sameDimension)
                     .filter(c -> c.ownerOnline())
-                    .filter(c -> c.distance() <= hearingRadius)
+                    .filter(c -> c.distance() <= Math.min(hearingRadius, MAX_NEARBY_RADIUS))
                     .min(Comparator.comparingDouble(Candidate::distance).thenComparing(Candidate::owner));
             if (nearest.isPresent()) {
                 return Optional.of(nearest.get().owner());

@@ -210,6 +210,8 @@
   "friendai.config.companion.description": "Descrição",
   "friendai.config.companion.language": "Idioma das respostas",
   "friendai.config.companion.language.tooltip": "\"auto\" significa o idioma em que o jogador escreve.",
+  "friendai.config.companion.hint_language": "Dicas em chinês",
+  "friendai.config.companion.hint_language.tooltip": "Use zh para mostrar, quando preciso, uma dica curta em chinês após o inglês. O idioma do companheiro deve ser en. Vazio por padrão. Vale ao salvar ou recarregar.",
   "friendai.config.companion.interaction_style": "Estilo de interação",
   "friendai.config.companion.interaction_style.tooltip": "Como o companheiro fala: Conciso mantém respostas curtas e evita comentários não pedidos, Equilibrado fala naturalmente e só narra quando algo importa, Expressivo acrescenta detalhe, pequenas reações e conversa leve. Padrão: Equilibrado. Aplica ao salvar; nunca muda permissões, fatos, ferramentas ou regras de segurança.",
   "friendai.config.chat.prefix": "Prefixo",
@@ -228,6 +230,10 @@
   "friendai.config.voice.enabled": "Ativar reconhecimento de fala",
   "friendai.config.voice.model": "Modelo de fala",
   "friendai.config.voice.language": "Idioma da fala",
+  "friendai.config.voice.stt.keywords": "Palavras-chave de reconhecimento",
+  "friendai.config.voice.stt.keywords.tooltip": "Dicas separadas por vírgulas para OpenAI gpt-transcribe. Inclui Max e termos de Minecraft por padrão. Vazio desativa. Vale ao salvar.",
+  "friendai.config.voice.stt.prompt": "Contexto de reconhecimento",
+  "friendai.config.voice.stt.prompt.tooltip": "Contexto opcional enviado ao OpenAI gpt-transcribe. Vazio por padrão. Vale ao salvar.",
   "friendai.config.voice.device": "Microfone",
   "friendai.config.voice.device.default": "Padrão do sistema",
 
@@ -261,6 +267,7 @@
   "friendai.voice.error.auth": "O serviço de fala rejeitou a chave de API.",
   "friendai.voice.error.quota": "O serviço de fala está ocupado ou a cota se esgotou. Tente novamente mais tarde.",
   "friendai.voice.error.network": "Não foi possível alcançar o serviço de fala.",
+  "friendai.voice.error.try_again": "Problema de rede. Fale de novo, por favor.",
 
   "friendai.voice.chat_line": "[🎤 %s] %s",
   "friendai.voice.need_companion": "Convoque seu companheiro primeiro: /friendai summon",
@@ -317,6 +324,7 @@
   "friendai.config.voice.tts.provider": "Provedor",
   "friendai.config.voice.tts.provider.local": "Local (grátis, offline)",
   "friendai.config.voice.tts.provider.openai": "OpenAI (pago)",
+  "friendai.config.voice.tts.provider.openai_realtime": "OpenAI Realtime (pago)",
   "friendai.config.voice.tts.provider.elevenlabs": "ElevenLabs (pago)",
   "friendai.config.voice.tts.provider.yandex": "Yandex SpeechKit (pago)",
   "friendai.config.voice.tts.local.voice": "Voz",
@@ -969,7 +977,7 @@
   "friendai.config.companion.chunk_loading": "Manter chunks carregados ao redor do companheiro",
   "friendai.config.companion.chunk_radius": "Raio de chunks carregados",
   "friendai.config.companion.chunk_radius.tooltip": "Quantos chunks ao redor do companheiro continuam ativos (0–4, padrão 1). 0 mantém apenas o próprio chunk. Valores altos custam desempenho do servidor.",
-  "friendai.config.chat.hearing_radius.tooltip": "Até onde o chat de um jogador alcança o companheiro (4–64 blocos, padrão 64).",
+  "friendai.config.chat.hearing_radius.tooltip": "Distância em que o companheiro ouve o dono (4–256 blocos, padrão 64). Voz próxima e convidados têm limite de 64. Vale ao salvar ou recarregar.",
   "friendai.config.chat.max_reply_chars": "Resposta mais longa (caracteres)",
   "friendai.config.chat.max_reply_chars.tooltip": "Máximo de caracteres numa resposta de chat; respostas mais longas são cortadas (32–256, padrão 256).",
   "friendai.config.chat.guest_cooldown_seconds": "Espera para convidados (segundos)",
@@ -1146,7 +1154,7 @@
   "friendai.config.memory.enabled.tooltip": "Se o companheiro guarda fatos duradouros sobre jogadores e o mundo e lembra do chat passado. Ligado por padrão. Aplica ao salvar.",
   "friendai.config.memory.compaction_enabled.tooltip": "Se o modelo pode reescrever um livro de fatos quase cheio para compactá-lo; um teste é sempre permitido. Ligado por padrão. Aplica ao salvar.",
   "friendai.config.voice.enabled.tooltip": "Se o push-to-talk grava e reconhece sua voz. Desligado deixa só o chat digitado, sem modelo nem API. Ligado por padrão. Aplica ao salvar.",
-  "friendai.config.voice.language.tooltip": "Etiqueta de idioma para reconhecimento, por ex. en-US ou ru-RU, ou auto para o provedor detectar. Texto livre, padrão auto. Aplica ao salvar.",
+  "friendai.config.voice.language.tooltip": "No OpenAI gpt-transcribe, auto sugere inglês e chinês. Use en, zh ou códigos de duas letras separados por vírgulas. Outros serviços usam um código ou auto. Vale ao salvar.",
   "friendai.config.voice.max_record.tooltip": "Gravação mais longa de push-to-talk; para neste limite (1–120 segundos, padrão 30). Aplica ao salvar.",
   "friendai.config.voice.device.tooltip": "Qual microfone o push-to-talk usa; Padrão do sistema segue o sistema operacional. Aplica ao salvar.",
   "friendai.config.voice.model.tooltip": "Modelo de fala local. O Whisper usa whisper.cpp; Parakeet, Nemotron e GigaAM usam o runtime sherpa-onnx incluído. Baixe o modelo selecionado antes de gravar.",
@@ -1161,5 +1169,5 @@
   "friendai.config.voice.field.model.tooltip": "Nome do modelo deste provedor, preenchido com o padrão. A fala na nuvem cobra por pedido ou caractere; um endpoint local é grátis. Aplica ao salvar.",
   "friendai.config.voice.field.voice.tooltip": "Voz deste provedor, da lista dele; a padrão vem selecionada. Vozes na nuvem cobram por caractere. Aplica ao salvar.",
   "friendai.config.voice.field.voice_id.tooltip": "ID de voz do painel do provedor. Obrigatório para ElevenLabs; texto livre. Vozes na nuvem cobram por caractere. Aplica ao salvar.",
-  "friendai.config.voice.tts.speed.cloud.tooltip": "Velocidade da voz na nuvem. Os limites do controle seguem o provedor: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Padrão 1.0."
+  "friendai.config.voice.tts.speed.cloud.tooltip": "Velocidade da voz na nuvem. Os limites do controle seguem o provedor: 0.5–2.0, ElevenLabs 0.7–1.2, Yandex 0.1–3.0. Padrão 1.0. OpenAI Realtime aceita 0,25–1,5."
 }

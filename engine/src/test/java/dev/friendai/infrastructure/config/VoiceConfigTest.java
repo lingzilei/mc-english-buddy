@@ -13,6 +13,16 @@ import org.junit.jupiter.api.Test;
 
 class VoiceConfigTest {
     @Test
+    void openAiRealtimeResolvesToTheCedarVoiceAndReplacementModel() {
+        ClientConfig config = ClientConfig.defaults();
+        config.voice.tts.provider = "openai_realtime";
+        var resolved = VoiceConfig.resolveTts(config.voice.tts, "en_us", name -> null);
+        assertEquals("openai_realtime", resolved.protocol());
+        assertEquals("gpt-realtime-2.1-mini", resolved.model());
+        assertEquals("cedar", resolved.voice());
+    }
+
+    @Test
     void resolvesCloudKeyFromEnvironment() {
         ClientConfig c = ClientConfig.defaults();
         c.voice.stt.provider = "openai";

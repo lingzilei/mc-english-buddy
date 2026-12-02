@@ -124,6 +124,20 @@ final class VoiceSettingsCategory {
             ClientConfig.CloudSettings sttCloud = cloud(stt.cloud, sttPreset);
             recognition.addAll(cloudOptions(
                     sttPreset, sttCloud, sttReveal, () -> host.reopen(parent, client, !sttReveal, ttsReveal)));
+            if (SttPresets.OPENAI.equals(sttPreset.id())) {
+                recognition.add(stringOption(
+                        "friendai.config.voice.stt.keywords",
+                        "friendai.config.voice.stt.keywords.tooltip",
+                        () -> stt.keywords,
+                        SttPresets.DEFAULT_KEYWORDS,
+                        value -> stt.keywords = value));
+                recognition.add(stringOption(
+                        "friendai.config.voice.stt.prompt",
+                        "friendai.config.voice.stt.prompt.tooltip",
+                        () -> stt.prompt,
+                        "",
+                        value -> stt.prompt = value));
+            }
             recognition.add(statusLabel(VoiceRuntime.sttStatus(stt)));
         }
 
@@ -641,6 +655,10 @@ final class VoiceSettingsCategory {
                 min = 0.7;
                 max = 1.2;
             }
+            case TtsPresets.OPENAI_REALTIME -> {
+                min = 0.25;
+                max = 1.5;
+            }
             case "yandex" -> {
                 min = 0.1;
                 max = 3.0;
@@ -790,6 +808,7 @@ final class VoiceSettingsCategory {
 
     private static Component ttsProviderLabel(String id) {
         return switch (id) {
+            case TtsPresets.OPENAI_REALTIME -> tr("friendai.config.voice.tts.provider.openai_realtime");
             case "openai" -> tr("friendai.config.voice.tts.provider.openai");
             case "elevenlabs" -> tr("friendai.config.voice.tts.provider.elevenlabs");
             case "yandex" -> tr("friendai.config.voice.tts.provider.yandex");

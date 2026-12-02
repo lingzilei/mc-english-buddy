@@ -17,6 +17,19 @@ class SettingsModelTest {
     private static final String PREFIX = "friendai.config.chat.prefix";
 
     @Test
+    void englishPracticeAndTranscriptionHintsAreSearchableAdvancedSettings() {
+        String hint = "friendai.config.companion.hint_language";
+        String words = "friendai.config.voice.stt.keywords";
+        String context = "friendai.config.voice.stt.prompt";
+        assertTrue(SettingsModel.matches("Chinese", hint));
+        assertTrue(SettingsModel.matches("vocabulary", words));
+        assertTrue(SettingsModel.matches("context", context));
+        for (String key : List.of(hint, words, context)) {
+            assertTrue(SettingsModel.entry(key).orElseThrow().advanced());
+        }
+    }
+
+    @Test
     void labelWordsMatch() {
         assertTrue(SettingsModel.matches("hearing", HEARING));
         assertTrue(SettingsModel.matches("radius", HEARING));
