@@ -127,35 +127,35 @@ public final class RecoverDropsTask implements Task {
         CompanionEntity companion = c.companion();
         owner = companion.ownerUuid();
         if (owner == null) {
-            fail("I have no owner to recover things for");
+            fail("You (the companion) have no owner to recover things for");
             return;
         }
         CompanionCarryData store = CompanionCarryData.get(c.level().getServer());
         if (store.refusedRecovery(owner)) {
-            abandon(c, "you told me not to go back for my things");
+            abandon(c, "your owner told you to leave your dropped items");
             return;
         }
         Optional<DeathRecord> open =
                 store.openDrops(owner).filter(death -> deliveryDeathTick < 0 || deliveryDeathTick == death.tick());
         if (open.isEmpty()) {
-            fail("I left nothing behind");
+            fail("You (the companion) left nothing behind");
             return;
         }
         DeathRecord death = open.get();
         if (!death.dimension().equals(c.level().dimension().identifier().getPath())) {
-            abandon(c, "my things are still in " + death.dimension() + ", and I am not there");
+            abandon(c, "your things are still in " + death.dimension() + ", and you are not there");
             return;
         }
         if (death.drops().unrecoverable()) {
-            abandon(c, "my things burnt or fell where I cannot reach them");
+            abandon(c, "your things burnt or fell where you cannot reach them");
             return;
         }
         if (tooLate(c, death)) {
-            abandon(c, "my things are long gone by now");
+            abandon(c, "your things are long gone by now");
             return;
         }
         if (companion.getHealth() < MIN_HEALTH || c.foodLevel() < MIN_FOOD) {
-            fail("I am too hurt or too hungry for that trip");
+            fail("You (the companion) are too hurt or too hungry for that trip");
             return;
         }
         target = new BlockPos(death.x(), death.y(), death.z());
@@ -163,12 +163,12 @@ public final class RecoverDropsTask implements Task {
         expectedStacks = Math.max(death.drops().stacks().size(), recorded.size());
         if (hazard(c, target)) {
             target = null;
-            abandon(c, "the place I died is on fire or full of lava");
+            abandon(c, "the place where you died is on fire or full of lava");
             return;
         }
         double away = companion.position().distanceTo(Vec3.atCenterOf(target));
         if (away > MAX_REACH) {
-            abandon(c, "where I died is too far to walk from here");
+            abandon(c, "where you died is too far to walk from here");
             return;
         }
     }
@@ -191,7 +191,7 @@ public final class RecoverDropsTask implements Task {
             if (journey == null) journey = new Approach(target);
             switch (journey.tick(c)) {
                 case UNREACHABLE -> {
-                    abandon(c, "I can't find a way back to where I died");
+                    abandon(c, "You (the companion) can't find a way back to where you died");
                     return TaskStatus.FAILED;
                 }
                 case MOVING -> {
@@ -215,7 +215,7 @@ public final class RecoverDropsTask implements Task {
         if (state == DropCollector.State.COLLECTING) {
             // Nothing of ours lies there any more (the owner took it, it burnt, it despawned): stop looking.
             if (!collector.sawIntended() && c.level().getGameTime() - startedAt > EMPTY_SEARCH_TICKS) {
-                summary = "I got back to the spot and my things were gone";
+                summary = "You (the companion) got back to the spot and your things were gone";
                 finish(c);
                 return TaskStatus.SUCCESS;
             }
@@ -251,8 +251,8 @@ public final class RecoverDropsTask implements Task {
     @Override
     public String describe() {
         return target == null
-                ? "looking for what I dropped"
-                : "fetching what I dropped at " + target.getX() + " " + target.getY() + " " + target.getZ();
+                ? "looking for what you dropped"
+                : "fetching what you dropped at " + target.getX() + " " + target.getY() + " " + target.getZ();
     }
 
     @Override

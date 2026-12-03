@@ -426,14 +426,14 @@ public final class FellTreeTask implements Task {
             int need = candidate.scaffoldNeeded();
             if (need > MAX_CLIMB) {
                 last = "the " + label + " tree needs " + need + " blocks of climbing, more than the " + MAX_CLIMB
-                        + " I can build";
+                        + " you can build";
                 candidateIndex++;
                 continue;
             }
             int available = scaffold.available(c);
             if (available < need) {
-                last = "I need " + need + " blocks of dirt or cobblestone to climb the " + label + " tree, I have "
-                        + available;
+                last = "You (the companion) need " + need + " blocks of dirt or cobblestone to climb the " + label
+                        + " tree, you have " + available;
                 candidateIndex++;
                 continue;
             }
@@ -562,12 +562,12 @@ public final class FellTreeTask implements Task {
                         .protectRoute(PROTECTED_ROUTE_BLOCKS);
                 return TaskStatus.RUNNING;
             }
-            refusal = "I can't climb through " + blockId(c.level(), cell) + " at " + coords(cell);
+            refusal = "You (the companion) can't climb through " + blockId(c.level(), cell) + " at " + coords(cell);
             return TaskStatus.RUNNING;
         }
         int left = target - feet.getY();
         if (left > 0 && scaffold.available(c) < left) {
-            refusal = "I ran out of dirt or cobblestone while climbing the " + label + " tree";
+            refusal = "You (the companion) ran out of dirt or cobblestone while climbing the " + label + " tree";
             return TaskStatus.RUNNING;
         }
         switch (scaffold.pillarTo(c, Math.min(target, feet.getY() + 1), MAX_CLIMB)) {
@@ -582,7 +582,7 @@ public final class FellTreeTask implements Task {
                 return TaskStatus.RUNNING;
             }
             case FAILED -> {
-                refusal = "I couldn't climb the " + label + " tree: " + scaffold.failure();
+                refusal = "You (the companion) couldn't climb the " + label + " tree: " + scaffold.failure();
                 return TaskStatus.RUNNING;
             }
         }
@@ -604,7 +604,7 @@ public final class FellTreeTask implements Task {
                         ? breaker.target()
                         : breaker.candidates().get(0);
                 breaker = null;
-                refusal = "I can't clear " + coords(cell) + " on the way up the " + label + " tree";
+                refusal = "You (the companion) can't clear " + coords(cell) + " on the way up the " + label + " tree";
                 return TaskStatus.RUNNING;
             }
         }

@@ -2132,7 +2132,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         if (stock.allowPartial()) return StockActivation.READY;
 
-        String reason = "could not replace the " + missing.item() + " needed for strict delivery";
+        String reason = "You (the companion) could not replace the " + missing.item() + " needed for strict delivery";
         queue.failForDecision(job.id(), reason);
         refuseActivation(job, reason, TaskDisposition.FAILED);
         queueDriver.markAwaitingDecision(job.planId());

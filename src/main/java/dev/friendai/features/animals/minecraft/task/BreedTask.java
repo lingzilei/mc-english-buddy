@@ -278,7 +278,7 @@ public final class BreedTask implements Task {
     }
 
     private String noFood() {
-        return "I have no food that " + id + " eats";
+        return "You (the companion) have no food that " + id + " eats";
     }
 
     private TaskStatus fail(String text) {

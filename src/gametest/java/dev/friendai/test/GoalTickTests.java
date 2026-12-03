@@ -155,7 +155,7 @@ public class GoalTickTests {
             if (latest.contains("Gently remind")) {
                 reminders++;
                 reply = "Which spot should we check for food next?";
-            } else if (latest.contains("needs a decision at job #")) {
+            } else if (latest.contains("needs a decision at job #") || latest.contains("is waiting at job #")) {
                 if (!tools.isEmpty()) throw new AssertionError("A status notice cannot start a repair.");
                 notices.add(latest);
                 reply = latest.contains(GetFoodTask.NOTHING_AVAILABLE)

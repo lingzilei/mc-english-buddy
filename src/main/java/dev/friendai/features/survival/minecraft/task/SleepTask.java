@@ -101,7 +101,9 @@ public final class SleepTask implements Task {
         if (bed == null) {
             bed = automatic ? nextAutomaticBed(c) : requestedBed != null ? head(c, requestedBed) : findBed(c);
             if (bed == null) {
-                summary = requestedBed != null ? "there is no bed at that spot" : "I can't find a bed nearby";
+                summary = requestedBed != null
+                        ? "there is no bed at that spot"
+                        : "You (the companion) can't find a bed nearby";
                 return TaskStatus.FAILED;
             }
             approach = new Approach(bed);

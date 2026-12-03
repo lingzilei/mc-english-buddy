@@ -219,7 +219,7 @@ public class BrewingTests {
     }
 
     private static String carrriedText(int count) {
-        return count + " in my inventory";
+        return count + " in your inventory";
     }
 
     private static int potions(Container container, Holder<Potion> potion) {

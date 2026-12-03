@@ -36,7 +36,7 @@ public sealed interface MiningRefusal {
         return switch (this) {
             case ServerProtected p -> "server protection";
             case PlaceProtected p -> "inside " + p.name();
-            case OwnSupport p -> p.safeDrop() ? "under my feet" : "unsafe drop under my feet";
+            case OwnSupport p -> p.safeDrop() ? "under your feet" : "unsafe drop under your feet";
             case LavaBelow l -> "lava below";
             case Blacklisted p -> "break list";
             case Unbreakable p -> "unbreakable";
@@ -139,7 +139,7 @@ public sealed interface MiningRefusal {
     record OwnSupport(BlockPos pos, boolean safeDrop) implements MiningRefusal {
         @Override
         public String describe() {
-            return coords(pos) + " is the block I am standing on"
+            return coords(pos) + " is the block you are standing on"
                     + (safeDrop ? "" : " and the drop below is not safe (lava or a long fall)");
         }
 
@@ -194,7 +194,7 @@ public sealed interface MiningRefusal {
     record WrongTool(BlockPos pos, String blockId) implements MiningRefusal {
         @Override
         public String describe() {
-            return coords(pos) + " (" + blockId + ") needs a better tool than I carry; breaking it now would destroy"
+            return coords(pos) + " (" + blockId + ") needs a better tool than you carry; breaking it now would destroy"
                     + " what it drops";
         }
 

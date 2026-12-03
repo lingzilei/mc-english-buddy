@@ -35,7 +35,7 @@ public final class InteractEntityTask extends ReachEntityTask {
         }
         if (!(target instanceof Animal animal)) {
             throw new IllegalArgumentException(
-                    "I can only interact with animals, not a " + EntityTargets.label(target));
+                    "You (the companion) can only interact with animals, not a " + EntityTargets.label(target));
         }
         if (Threats.isProtected((LivingEntity) animal, companion)) {
             throw new IllegalArgumentException("that " + EntityTargets.label(target) + " is not mine to touch");
@@ -55,7 +55,7 @@ public final class InteractEntityTask extends ReachEntityTask {
         if (item != null) {
             List<ItemStack> taken = InventoryOps.remove(companion.inventory(), item, 1);
             if (taken.isEmpty()) {
-                summary = "I don't have " + item.label();
+                summary = "You (the companion) don't have " + item.label();
                 return TaskStatus.FAILED;
             }
             stack = taken.get(0);
@@ -64,7 +64,7 @@ public final class InteractEntityTask extends ReachEntityTask {
         InteractionResult result = companion.hands().interact(target, stack);
         // The hands copy the stack and return whatever they did not use to the inventory themselves.
         if (!result.consumesAction()) {
-            summary = "nothing happened when I used " + (item == null ? "my hand" : item.label()) + " on the "
+            summary = "nothing happened when you used " + (item == null ? "your hand" : item.label()) + " on the "
                     + EntityTargets.label(target);
             return TaskStatus.FAILED;
         }

@@ -609,7 +609,7 @@ public class StorageTests {
         runner.start(new TakeItemsTask(matcher("minecraft:amethyst_shard"), 1, target), "take_items");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status + " " + result.summary);
-        h.assertTrue(result.summary.equals("my inventory is full"), "summary was " + result.summary);
+        h.assertTrue(result.summary.equals("your inventory is full"), "summary was " + result.summary);
         h.succeed();
     }
 

@@ -80,7 +80,7 @@ public final class FishTask implements Task {
         if (!preflightDone) {
             preflightDone = true;
             if (findRodSlot(c.companion()) < 0) {
-                summary = "I have no minecraft:fishing_rod";
+                summary = "You (the companion) have no minecraft:fishing_rod";
                 failed = true;
                 return TaskStatus.FAILED;
             }
@@ -140,7 +140,7 @@ public final class FishTask implements Task {
     private boolean catchFish(TaskContext c) {
         int slot = findRodSlot(c.companion());
         if (slot < 0) {
-            summary = "I have no minecraft:fishing_rod";
+            summary = "You (the companion) have no minecraft:fishing_rod";
             failed = true;
             return false;
         }
@@ -211,7 +211,7 @@ public final class FishTask implements Task {
             }
         }
         if (rodBroke) {
-            text.append("; my fishing rod broke after ").append(caughtCount).append(" catches");
+            text.append("; your fishing rod broke after ").append(caughtCount).append(" catches");
             if (caughtCount == 0) {
                 summary = text.toString();
                 failed = true;

@@ -181,7 +181,9 @@ public class PlaceBlockTests {
         runner.start(place(Items.END_STONE, target), "place_block");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status);
-        h.assertTrue(result.summary.equals("I don't have minecraft:end_stone"), "summary was " + result.summary);
+        h.assertTrue(
+                result.summary.equals("You (the companion) don't have minecraft:end_stone"),
+                "summary was " + result.summary);
         h.succeed();
     }
 

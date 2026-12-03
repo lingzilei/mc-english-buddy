@@ -90,7 +90,7 @@ public final class LeadTask implements Task {
             preflightDone = true;
             int leads = c.companion().inventory().countItem(Items.LEAD);
             if (leads == 0) {
-                summary = "I have no minecraft:lead";
+                summary = "You (the companion) have no minecraft:lead";
                 failed = true;
                 return TaskStatus.FAILED;
             }

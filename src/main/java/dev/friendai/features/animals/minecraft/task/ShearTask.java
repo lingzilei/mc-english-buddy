@@ -86,7 +86,7 @@ public final class ShearTask implements Task {
         if (!preflightDone) {
             preflightDone = true;
             if (!hasShears(c.companion())) {
-                summary = "I have no minecraft:shears";
+                summary = "You (the companion) have no minecraft:shears";
                 failed = true;
                 return TaskStatus.FAILED;
             }

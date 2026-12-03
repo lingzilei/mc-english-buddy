@@ -195,7 +195,7 @@ public class SocialOpeningTests {
 
         long[] firstOpeningAt = {-1};
         h.succeedWhen(() -> {
-            int count = openingsAbout(socialOpenings(script), "I died to a zombie");
+            int count = openingsAbout(socialOpenings(script), "You (the companion) died to a zombie");
             if (count > 0 && firstOpeningAt[0] < 0) {
                 firstOpeningAt[0] = h.getLevel().getGameTime();
             }
@@ -265,7 +265,7 @@ public class SocialOpeningTests {
         h.runAfterDelay(300, () -> {
             List<String> near = socialOpenings(nearScript);
             h.assertValueEqual(near.size(), 1, "one death must speak exactly once, openings: " + near);
-            h.assertValueEqual(openingsAbout(near, "you died"), 1, "the line must be about the death: " + near);
+            h.assertValueEqual(openingsAbout(near, "Your owner died"), 1, "the line must be about the death: " + near);
             List<String> far = socialOpenings(farScript);
             h.assertValueEqual(far.size(), 0, "a death out of earshot must stay silent, openings: " + far);
             h.succeed();
@@ -316,7 +316,7 @@ public class SocialOpeningTests {
         h.runAfterDelay(120, () -> {
             h.assertTrue(companion.getTarget() != null, "precondition: the threat must still hold the companion");
             h.assertValueEqual(
-                    openingsAbout(socialOpenings(script), "you died"),
+                    openingsAbout(socialOpenings(script), "Your owner died"),
                     0,
                     "no line while a threat is on the owner, openings: " + socialOpenings(script));
             threatened[0] = false;
@@ -327,7 +327,7 @@ public class SocialOpeningTests {
                     "precondition: the owner is back in earshot, distance " + owner.distanceTo(companion));
             h.runAfterDelay(120, () -> {
                 h.assertValueEqual(
-                        openingsAbout(socialOpenings(script), "you died"),
+                        openingsAbout(socialOpenings(script), "Your owner died"),
                         1,
                         "the held line must be spoken once the threat is gone, openings: " + socialOpenings(script));
                 h.succeed();
@@ -442,7 +442,7 @@ public class SocialOpeningTests {
                                 !"wait".equals(companion.executionCoordinator().currentToolName()),
                                 "the owner job should have finished");
                         h.assertValueEqual(
-                                openingsAbout(socialOpenings(script), "you discovered a small cave"),
+                                openingsAbout(socialOpenings(script), "Your owner discovered a small cave"),
                                 1,
                                 "the retained fact is spoken once after the job finishes");
                     }));
@@ -490,11 +490,11 @@ public class SocialOpeningTests {
                                     "you died to a creeper"));
             h.runAfterDelay(80, () -> {
                 h.assertValueEqual(
-                        openingsAbout(socialOpenings(script), "you died to a creeper"),
+                        openingsAbout(socialOpenings(script), "Your owner died to a creeper"),
                         1,
                         "an important fact bypasses the deferred low priority fact");
                 h.assertValueEqual(
-                        openingsAbout(socialOpenings(script), "you discovered a small cave"),
+                        openingsAbout(socialOpenings(script), "Your owner discovered a small cave"),
                         0,
                         "the advancement remains deferred while the job runs");
                 h.runAfterDelay(
@@ -507,7 +507,7 @@ public class SocialOpeningTests {
                                                     .currentToolName()),
                                     "the owner job should have finished");
                             h.assertValueEqual(
-                                    openingsAbout(socialOpenings(script), "you discovered a small cave"),
+                                    openingsAbout(socialOpenings(script), "Your owner discovered a small cave"),
                                     1,
                                     "the deferred fact is delivered after the job finishes");
                         }));
@@ -606,7 +606,7 @@ public class SocialOpeningTests {
                 h.succeedWhen(() -> {
                     List<String> openings = socialOpenings(script);
                     h.assertValueEqual(
-                            openingsAbout(openings, "you died to a creeper"),
+                            openingsAbout(openings, "Your owner died to a creeper"),
                             1,
                             "a retained event is spoken once after the owner's language is known: " + openings);
                     h.assertTrue(
@@ -638,7 +638,9 @@ public class SocialOpeningTests {
         h.succeedWhen(() -> {
             var openings = socialOpenings(script);
             h.assertValueEqual(
-                    openingsAbout(openings, "your health is low"), 1, "a proactive warning reaches the model");
+                    openingsAbout(openings, "Your owner " + owner.getName().getString() + " has low health"),
+                    1,
+                    "a proactive warning reaches the model");
             var prompt = script.systemPrompts.getFirst();
             h.assertTrue(prompt.contains("Reply mainly in English"), "the persona sets the reply language");
             h.assertTrue(prompt.contains("short spoken Chinese bridge"), "the persona still allows a Chinese bridge");
@@ -672,7 +674,8 @@ public class SocialOpeningTests {
         owner.setHealth(6.0F);
 
         h.succeedWhen(() -> h.assertValueEqual(
-                openingsAbout(socialOpenings(script), "your health is low"),
+                openingsAbout(
+                        socialOpenings(script), "Your owner " + owner.getName().getString() + " has low health"),
                 1,
                 "the configured language is enough for a proactive warning"));
     }
@@ -773,7 +776,7 @@ public class SocialOpeningTests {
         h.succeedWhen(() -> {
             List<String> openings = socialOpenings(script);
             h.assertValueEqual(
-                    openingsAbout(openings, "You told me earlier: I like building with oak"),
+                    openingsAbout(openings, "Your owner social-owner said earlier: \"I like building with oak\""),
                     1,
                     "the owner's own words must be attributed, openings: " + openings);
             for (String opening : openings) {
@@ -806,7 +809,9 @@ public class SocialOpeningTests {
 
         h.runAfterDelay(120, () -> {
             h.assertValueEqual(
-                    openingsAbout(socialOpenings(script), "your health is low"),
+                    openingsAbout(
+                            socialOpenings(script),
+                            "Your owner " + owner.getName().getString() + " has low health"),
                     1,
                     "the server observes the live owner's low health once");
             h.assertValueEqual(script.toolCounts, List.of(0), "the warning cannot start a task");
@@ -929,7 +934,8 @@ public class SocialOpeningTests {
         owner.getFoodData().setFoodLevel(7);
 
         h.succeedWhen(() -> h.assertValueEqual(
-                openingsAbout(socialOpenings(script), "your hunger bar is low"),
+                openingsAbout(
+                        socialOpenings(script), "Your owner " + owner.getName().getString() + " has a low hunger bar"),
                 1,
                 "the real food bar triggers a hunger event"));
     }
@@ -983,7 +989,10 @@ public class SocialOpeningTests {
         h.runAfterDelay(
                 120,
                 () -> h.succeedWhen(() -> h.assertValueEqual(
-                        openingsAbout(socialOpenings(fixture.script()), "you entered the mushroom fields biome"),
+                        openingsAbout(
+                                socialOpenings(fixture.script()),
+                                "Your owner " + fixture.owner().getName().getString()
+                                        + " entered the mushroom fields biome"),
                         1,
                         "entering a new biome must supply its actual registered identity")));
     }
@@ -1017,7 +1026,9 @@ public class SocialOpeningTests {
 
         h.startSequence()
                 .thenWaitUntil(() -> h.assertValueEqual(
-                        openingsAbout(socialOpenings(fixture.script()), "you are near a fortress"),
+                        openingsAbout(
+                                socialOpenings(fixture.script()),
+                                "Your owner " + fixture.owner().getName().getString() + " is near a fortress"),
                         1,
                         "the nearby loaded structure's start and bounds must reach the model"))
                 .thenExecute(() -> {
@@ -1040,7 +1051,10 @@ public class SocialOpeningTests {
         h.runAfterDelay(
                 1_300,
                 () -> h.succeedWhen(() -> h.assertValueEqual(
-                        openingsAbout(socialOpenings(fixture.script()), "you have walked around and returned"),
+                        openingsAbout(
+                                socialOpenings(fixture.script()),
+                                "Your owner " + fixture.owner().getName().getString()
+                                        + " has walked around and returned"),
                         1,
                         "a minute-long closed route needs the looping observation")));
     }

@@ -56,7 +56,7 @@ public final class MilkTask implements Task {
         if (!preflightDone) {
             preflightDone = true;
             if (!hasBucket(c.companion())) {
-                summary = "I have no minecraft:bucket";
+                summary = "You (the companion) have no minecraft:bucket";
                 failed = true;
                 return TaskStatus.FAILED;
             }

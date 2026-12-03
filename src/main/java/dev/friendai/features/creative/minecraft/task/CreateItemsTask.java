@@ -74,7 +74,7 @@ public final class CreateItemsTask implements Task {
     @Override
     public String describe() {
         return "creating " + requested + " " + itemName() + " for "
-                + (destination == Destination.SELF ? "my inventory" : "the owner's inventory");
+                + (destination == Destination.SELF ? "your inventory" : "the owner's inventory");
     }
 
     @Override

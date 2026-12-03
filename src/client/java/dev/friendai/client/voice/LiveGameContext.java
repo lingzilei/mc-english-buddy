@@ -32,6 +32,7 @@ final class LiveGameContext {
     }
 
     record Snapshot(
+            String ownerName,
             String light,
             String biome,
             String dimension,
@@ -61,13 +62,15 @@ final class LiveGameContext {
                     .append(shorten(biome, 40))
                     .append(" (")
                     .append(shorten(dimension, 28))
-                    .append("). Health: ")
+                    .append("). Your owner ")
+                    .append(ownerName)
+                    .append(" has health ")
                     .append(healthText(health))
                     .append('/')
                     .append(healthText(maxHealth))
-                    .append(". Food: ")
+                    .append(", food ")
                     .append(food)
-                    .append("/20. Holding: ")
+                    .append("/20 and is holding ")
                     .append(shorten(mainHand, 36));
             if (!offHand.isEmpty()) text.append("; off hand: ").append(shorten(offHand, 36));
             text.append(". Nearby monsters: ").append(creatures(monsters));
@@ -80,7 +83,9 @@ final class LiveGameContext {
             }
             text.append(". Nearby animals: ").append(creatures(animals)).append('.');
             if (!companion.isEmpty())
-                text.append(" Companion: ").append(shorten(companion, 48)).append('.');
+                text.append(" You (the companion): ")
+                        .append(shorten(companion, 48))
+                        .append('.');
             appendRecentChat(text);
             return shorten(text.toString(), SUMMARY_LIMIT);
         }

@@ -68,22 +68,26 @@ public final class EscortPolicy {
             return new Decision(
                     Action.AUTONOMOUS,
                     input.wantedRadius(),
-                    input.askedForGoal() ? "" : "free time: searching on its own, nobody to ask");
+                    input.askedForGoal() ? "" : "During free time, you (the companion) are searching independently");
         }
         if (config.waitForOwner() && input.holding() && input.ownerDistance() > config.resumeDistance()) {
             return new Decision(
-                    Action.WAIT, 0, "waiting for the owner, " + Math.round(input.ownerDistance()) + " blocks away");
+                    Action.WAIT,
+                    0,
+                    "You are waiting for your owner, " + Math.round(input.ownerDistance()) + " blocks away");
         }
         if (config.waitForOwner() && input.ownerWasNear() && input.ownerDistance() > config.holdDistance()) {
             return new Decision(
-                    Action.WAIT, 0, "waiting for the owner, " + Math.round(input.ownerDistance()) + " blocks away");
+                    Action.WAIT,
+                    0,
+                    "You are waiting for your owner, " + Math.round(input.ownerDistance()) + " blocks away");
         }
         if (input.ownerDistance() > config.holdDistance()) {
             return input.wantedRadius() > config.sightRadius() && !input.askedForGoal()
                     ? new Decision(
                             Action.ASK_ONCE,
                             config.sightRadius(),
-                            "the owner is "
+                            "Your owner is "
                                     + Math.round(input.ownerDistance()) + " blocks away; ask once whether to search ~"
                                     + input.wantedRadius() + " blocks or to wait")
                     : new Decision(Action.NONE, input.wantedRadius(), "");
@@ -94,7 +98,7 @@ public final class EscortPolicy {
             return new Decision(
                     Action.ASK_ONCE,
                     config.sightRadius(),
-                    "the owner is "
+                    "Your owner is "
                             + Math.round(input.ownerDistance()) + " blocks away; ask once whether to search ~"
                             + input.wantedRadius() + " blocks or to wait");
         }

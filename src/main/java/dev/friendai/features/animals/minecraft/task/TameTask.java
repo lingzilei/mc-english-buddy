@@ -86,7 +86,7 @@ public final class TameTask implements Task {
         if (!preflightDone) {
             preflightDone = true;
             if (findFood(c.companion()) == null) {
-                summary = "I have no " + foodPhrase + " to tame a " + target;
+                summary = "You (the companion) have no " + foodPhrase + " to tame a " + target;
                 failed = true;
                 return TaskStatus.FAILED;
             }
@@ -129,11 +129,11 @@ public final class TameTask implements Task {
         }
         Item food = findFood(c.companion());
         if (food == null) {
-            return fail("ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
+            return fail("ran out of " + foodPhrase + " before the " + target + " trusted you (tamed " + tamed + ")");
         }
         ItemStack one = takeOne(c.companion(), food);
         if (one.isEmpty()) {
-            return fail("ran out of " + foodPhrase + " before the " + target + " trusted me (tamed " + tamed + ")");
+            return fail("ran out of " + foodPhrase + " before the " + target + " trusted you (tamed " + tamed + ")");
         }
         c.companion().hands().interact(animal, one);
         cooldown = ATTEMPT_INTERVAL;

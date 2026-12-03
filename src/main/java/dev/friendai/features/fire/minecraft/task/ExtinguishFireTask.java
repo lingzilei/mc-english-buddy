@@ -156,7 +156,7 @@ public final class ExtinguishFireTask implements Task {
             return recoverEntityWater(c, entity);
         }
         if (entity == null) {
-            return entityFailure("I lost the burning mob");
+            return entityFailure("You (the companion) lost the burning mob");
         }
         if (!entity.isOnFire()) {
             return entitySuccess();
@@ -189,7 +189,7 @@ public final class ExtinguishFireTask implements Task {
                     }
                     case REFUSED -> retryEntityDouse();
                 };
-            default -> entityFailure("I could not make a plan to put out the mob's fire");
+            default -> entityFailure("You (the companion) could not make a plan to put out the mob's fire");
         };
     }
 
@@ -223,7 +223,7 @@ public final class ExtinguishFireTask implements Task {
         }
         pendingSource = null;
         if (entity == null) {
-            return entityFailure("I lost the burning mob");
+            return entityFailure("You (the companion) lost the burning mob");
         }
         if (!burning) {
             return entitySuccess();
@@ -311,7 +311,7 @@ public final class ExtinguishFireTask implements Task {
             return "the fires within " + radius + " blocks";
         }
         return switch (target) {
-            case FireTarget.Self self -> "my own fire";
+            case FireTarget.Self self -> "your own fire";
             case FireTarget.Owner owner -> "the fire on its owner";
             case FireTarget.BurningEntity entity -> "the fire on a " + entity.kind();
             case FireTarget.Block block ->

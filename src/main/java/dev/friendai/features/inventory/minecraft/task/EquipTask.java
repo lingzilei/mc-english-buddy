@@ -46,7 +46,7 @@ public final class EquipTask implements Task {
             }
         }
         if (found < 0) {
-            summary = "I don't have " + id;
+            summary = "You (the companion) don't have " + id;
             return TaskStatus.FAILED;
         }
         ItemStack stack = companion.inventory().getItem(found);

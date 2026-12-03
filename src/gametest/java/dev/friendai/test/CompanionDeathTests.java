@@ -1120,7 +1120,7 @@ public class CompanionDeathTests {
                             back.get(),
                             () -> new PerceptionContext(state.resourceCandidates(), state.settings(), state.freeTime()))
                     .describe();
-            h.assertTrue(prompt.contains("Last death:"), "the prompt should carry the death, was: " + prompt);
+            h.assertTrue(prompt.contains("Your last death:"), "the prompt should carry the death, was: " + prompt);
             h.assertTrue(
                     prompt.contains(h.getLevel().dimension().identifier().getPath()),
                     "the death line should name the dimension");

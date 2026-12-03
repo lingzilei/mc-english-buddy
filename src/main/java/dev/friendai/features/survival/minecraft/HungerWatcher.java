@@ -22,7 +22,8 @@ public final class HungerWatcher {
     /** How long after an own food quest ended before another one may start. */
     public static final int DEFAULT_COOL_DOWN_TICKS = 1_200;
     /** What the brain hears when the companion decides to feed itself. */
-    public static final String AUTO_QUEST_NOTICE = "starving: going to get food myself";
+    public static final String AUTO_QUEST_NOTICE =
+            "You (the companion) are starving and are going to get food on your own";
 
     public static final String GET_FOOD_TOOL = "get_food";
 

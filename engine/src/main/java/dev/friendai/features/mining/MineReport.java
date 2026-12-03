@@ -55,7 +55,7 @@ public final class MineReport {
         } else if (sawAnyDrop) {
             text.append("; its drop is gone (destroyed or despawned)");
         } else {
-            text.append("; it dropped nothing I could see");
+            text.append("; it dropped nothing you could see");
         }
         if (!left.isEmpty()) {
             text.append("; ").append(describe(left)).append(" (use pickup_items)");
@@ -68,7 +68,7 @@ public final class MineReport {
 
     /** The refusal before any block is touched, so the model does not have to infer it from a missing drop. */
     public static String notMined(String block, int x, int y, int z, String reason) {
-        return "I did not mine " + block + " at " + x + " " + y + " " + z + ": " + reason;
+        return "You (the companion) did not mine " + block + " at " + x + " " + y + " " + z + ": " + reason;
     }
 
     private static String list(List<Taken> taken) {

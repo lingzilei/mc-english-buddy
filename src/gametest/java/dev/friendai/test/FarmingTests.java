@@ -737,7 +737,7 @@ public class FarmingTests {
         runner.start(new BonemealTask(h.absolutePos(new BlockPos(5, 2, 5)), 4, 5), "use_bonemeal");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no minecraft:bone_meal", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no minecraft:bone_meal", "summary");
         h.succeed();
     }
 

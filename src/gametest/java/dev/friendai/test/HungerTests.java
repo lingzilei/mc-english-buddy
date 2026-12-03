@@ -628,7 +628,7 @@ public class HungerTests {
             h.assertTrue(n.status == TaskStatus.FAILED, "not failed: " + n.status + " " + n.summary);
             h.assertValueEqual(
                     n.summary,
-                    "I can't find any food here: no food in chests, no crops, no animals and no way to fish",
+                    "You (the companion) can't find any food here: no food in chests, no crops, no animals and no way to fish",
                     "summary");
             // The claim is auditable: one decision record names the radii the scans used.
             var decision = n.decisions.stream()
@@ -655,8 +655,8 @@ public class HungerTests {
         c.hungerWatcher().setAutoDelayTicks(40);
         h.runAfterDelay(100, () -> {
             long near = n.notices.stream()
-                    .filter(text ->
-                            text.startsWith("You (the companion) are hungry (6/20) and have no food; ") && text.endsWith("blocks away"))
+                    .filter(text -> text.startsWith("You (the companion) are hungry (6/20) and have no food; ")
+                            && text.endsWith("blocks away"))
                     .count();
             h.assertValueEqual(near, 1L, "notices " + n.notices);
             h.assertValueEqual(n.notices.size(), 1, "the stage notice must come once: " + n.notices);
@@ -680,9 +680,13 @@ public class HungerTests {
         c.executionCoordinator().setEventSink(n);
         c.hungerWatcher().setAutoDelayTicks(40);
         h.succeedWhen(() -> {
-            h.assertTrue(n.notices.contains("starving: going to get food myself"), "notices " + n.notices);
             h.assertTrue(
-                    n.notices.stream().anyMatch(text -> text.startsWith("You (the companion) are hungry (3/20) and have no food; ")),
+                    n.notices.contains("You (the companion) are starving and are going to get food on your own"),
+                    "notices " + n.notices);
+            h.assertTrue(
+                    n.notices.stream()
+                            .anyMatch(text ->
+                                    text.startsWith("You (the companion) are hungry (3/20) and have no food; ")),
                     "no starving notice: " + n.notices);
             h.assertTrue(
                     n.getFoodSuccesses == 1,
@@ -733,7 +737,9 @@ public class HungerTests {
         int[] fedAt = {-1};
         h.succeedWhen(() -> {
             if (fedAt[0] < 0) {
-                if (n.notices.stream().anyMatch(text -> text.startsWith("You (the companion) are hungry (3/20) and have no food; "))) {
+                if (n.notices.stream()
+                        .anyMatch(
+                                text -> text.startsWith("You (the companion) are hungry (3/20) and have no food; "))) {
                     // Food arrived and was eaten between two watcher samples, so no item is left to be seen.
                     c.hunger().load(5, 0.0f, 0.0f);
                     fedAt[0] = c.tickCount;
@@ -752,7 +758,7 @@ public class HungerTests {
                             .orElse(true),
                     "a get_food task is running at food 5");
             h.assertTrue(
-                    !n.notices.contains("starving: going to get food myself"),
+                    !n.notices.contains("You (the companion) are starving and are going to get food on your own"),
                     "the auto quest notice came at food 5: " + n.notices);
         });
     }

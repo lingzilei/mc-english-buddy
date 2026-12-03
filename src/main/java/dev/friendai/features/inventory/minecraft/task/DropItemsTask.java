@@ -34,7 +34,7 @@ public final class DropItemsTask implements Task {
         var companion = c.companion();
         int have = InventoryOps.count(companion.inventory(), matcher);
         if (have == 0) {
-            summary = "I don't have " + matcher.label();
+            summary = "You (the companion) don't have " + matcher.label();
             return TaskStatus.FAILED;
         }
         int dropped = 0;

@@ -65,7 +65,7 @@ class OwnerFocusTest {
     void outOfSightAdmitsItCannotTell() {
         OwnerFocus focus = OwnerFocus.unavailable("Speaker (Alex)", Visibility.OUT_OF_SIGHT, 41.3);
         assertEquals(
-                "Speaker (Alex): 41.3 blocks away, out of sight (I can't tell where they stand or look)",
+                "Speaker (Alex): 41.3 blocks away, out of sight (you cannot see where they stand or look)",
                 focus.toPromptText());
         assertFalse(focus.toPromptText().contains("null"), focus.toPromptText());
         assertFalse(focus.toPromptText().contains("wearing:"), focus.toPromptText());
@@ -125,7 +125,7 @@ class OwnerFocusTest {
             java.util.Locale.setDefault(java.util.Locale.GERMANY);
             OwnerFocus focus = OwnerFocus.unavailable("Owner", Visibility.OUT_OF_SIGHT, 3.5);
             assertEquals(
-                    "Owner: 3.5 blocks away, out of sight (I can't tell where they stand or look)",
+                    "Owner: 3.5 blocks away, out of sight (you cannot see where they stand or look)",
                     focus.toPromptText());
         } finally {
             java.util.Locale.setDefault(previous);

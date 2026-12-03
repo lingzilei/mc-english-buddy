@@ -47,7 +47,7 @@ public final class GetFoodTask implements Task {
     public static final int DEFAULT_MAX_TICKS = 12_000;
     /** What the player and the LLM hear when the surroundings offer nothing at all. */
     public static final String NOTHING_AVAILABLE =
-            "I can't find any food here: no food in chests, no crops, no animals and no way to fish";
+            "You (the companion) can't find any food here: no food in chests, no crops, no animals and no way to fish";
     /**
      * Raw items that cook into safe food. They never count as ready food: while they can be cooked they are
      * an ingredient, not a meal.
@@ -412,7 +412,7 @@ public final class GetFoodTask implements Task {
             }
             c.companion().inventory().setChanged();
             summary = taken == 0
-                    ? "my inventory is full"
+                    ? "your inventory is full"
                     : "took " + taken + " ready food from the " + ContainerAccess.shortLabel(c.level(), containerPos)
                             + " at " + coords(containerPos);
             return taken == 0 ? TaskStatus.FAILED : TaskStatus.SUCCESS;
@@ -589,8 +589,8 @@ public final class GetFoodTask implements Task {
         summary = kinds.isEmpty() ? "got " + gained + " food" : "got " + gained + " food: " + String.join(", ", kinds);
         if (usedCommittedStock) {
             summary += committedNote.isEmpty()
-                    ? " (nothing else was edible; I used stock set aside for queued work)"
-                    : " (nothing else was edible; I used " + committedNote + " set aside for queued work)";
+                    ? " (nothing else was edible; you used stock set aside for queued work)"
+                    : " (nothing else was edible; you used " + committedNote + " set aside for queued work)";
         }
         return TaskStatus.SUCCESS;
     }

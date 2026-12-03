@@ -64,7 +64,7 @@ public final class EatTask implements Task {
             return TaskStatus.SUCCESS;
         }
         if (++attempts >= MAX_ATTEMPTS) {
-            summary = "I couldn't eat " + id(eaten);
+            summary = "You (the companion) couldn't eat " + id(eaten);
             return TaskStatus.FAILED;
         }
         started = false;
@@ -83,7 +83,7 @@ public final class EatTask implements Task {
                 }
             }
             if (slot < 0) {
-                summary = "I don't have " + id;
+                summary = "You (the companion) don't have " + id;
                 return TaskStatus.FAILED;
             }
             ItemStack stack = companion.inventory().getItem(slot);
@@ -92,14 +92,14 @@ public final class EatTask implements Task {
                 return TaskStatus.FAILED;
             }
             if (!Food.isSafe(companion, stack, true)) {
-                summary = "I won't eat " + id;
+                summary = "You (the companion) won't eat " + id;
                 return TaskStatus.FAILED;
             }
             eaten = stack.getItem();
         } else {
             var found = Food.choose(companion, false);
             if (found.isEmpty()) {
-                summary = "I have no food I can eat";
+                summary = "You (the companion) have no food you can eat";
                 return TaskStatus.FAILED;
             }
             slot = found.getAsInt();

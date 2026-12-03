@@ -311,7 +311,7 @@ public final class TaskPersistenceCoordinator {
                                                 + " is unavailable"
                                         : "Saved queue job #" + job.id()
                                                 + " could not be resumed: the progress it recorded"
-                                                + " is unreadable, so check what it already did before asking again.");
+                                                + " is unreadable, so check what you already did before trying again.");
             }
         }
         for (String message : rejected) FriendaiMod.LOGGER.info("Execution restore: {}", message);

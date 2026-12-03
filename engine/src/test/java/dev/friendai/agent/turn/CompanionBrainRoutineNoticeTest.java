@@ -69,9 +69,10 @@ class CompanionBrainRoutineNoticeTest {
         assertFalse(guestContext.contains("Routine block count"));
 
         dialogue.enqueue(FakeGateway.text("The wall is ready."));
-        brain.post(new BrainEvent.PlayerSaid(owner, "Player", "How is our shelter going?", BrainEvent.Source.VOICE));
+        brain.post(new BrainEvent.PlayerSaid(owner, "Player", "How is my shelter going?", BrainEvent.Source.VOICE));
         String ownerContext = dialogue.requests.getLast().messages().getLast().text();
         assertTrue(ownerContext.contains("[recent game update] Routine block count 99"));
+        assertTrue(ownerContext.contains("[Player (owner), by voice]: How is my shelter going?"));
         assertFalse(ownerContext.contains("Routine block count 98"));
         dialogue.enqueue(FakeGateway.text("We were repairing the wall."));
         brain.post(new BrainEvent.PlayerSaid(owner, "Player", "What were we doing?", BrainEvent.Source.VOICE));

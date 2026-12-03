@@ -55,11 +55,11 @@ public final class AnvilItemTask extends MenuBlockTask {
             needLeft = 2;
         }
         if (InventoryOps.count(companion.inventory(), left) < needLeft) {
-            summary = "I don't have " + (needLeft == 2 ? "two " : "") + left.label();
+            summary = "You (the companion) don't have " + (needLeft == 2 ? "two " : "") + left.label();
             return TaskStatus.FAILED;
         }
         if (right != null && InventoryOps.count(companion.inventory(), right) < 1) {
-            summary = "I don't have " + right.label();
+            summary = "You (the companion) don't have " + right.label();
             return TaskStatus.FAILED;
         }
         if (!(companion.hands().openMenu(pos) instanceof AnvilMenu menu)) {
@@ -73,7 +73,7 @@ public final class AnvilItemTask extends MenuBlockTask {
         if (right != null) {
             List<ItemStack> second = InventoryOps.remove(companion.inventory(), right, 1);
             if (second.isEmpty()) {
-                summary = "I don't have a separate " + right.label() + " for the second input";
+                summary = "You (the companion) don't have a separate " + right.label() + " for the second input";
                 return TaskStatus.FAILED;
             }
             menu.getSlot(RIGHT_SLOT).set(second.getFirst());
@@ -91,7 +91,7 @@ public final class AnvilItemTask extends MenuBlockTask {
         int cost = menu.getCost();
         if (!menu.getSlot(RESULT_SLOT).mayPickup(player)) {
             summary = player.experienceLevel < cost
-                    ? "that needs " + cost + " experience levels; I have " + player.experienceLevel
+                    ? "that needs " + cost + " experience levels; you have " + player.experienceLevel
                     : "the anvil refused it (too expensive)";
             return TaskStatus.FAILED;
         }

@@ -76,7 +76,7 @@ public final class ThrowItemTask implements Task {
         }
         int have = InventoryOps.count(companion.inventory(), matcher);
         if (have == 0) {
-            summary = "I don't have " + matcher.label();
+            summary = "You (the companion) don't have " + matcher.label();
             return TaskStatus.FAILED;
         }
         Vec3 eye = companion.getEyePosition();

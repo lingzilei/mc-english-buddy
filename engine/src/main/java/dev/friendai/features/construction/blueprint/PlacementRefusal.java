@@ -24,10 +24,10 @@ public sealed interface PlacementRefusal {
     /** A short label for the debug line and lists, where a whole sentence does not fit. */
     default String cause() {
         return switch (this) {
-            case SelfBody r -> "my own body";
+            case SelfBody r -> "your own body";
             case OtherEntity r -> r.entityId();
             case ForeignBlock r -> "foreign block";
-            case OwnBlock r -> "my own block";
+            case OwnBlock r -> "your own block";
             case Protected r -> r.name().isBlank() ? "server protection" : "the place " + r.name();
             case NoFace r -> "nothing to click";
             case NoSupport r -> "missing support";
@@ -50,7 +50,7 @@ public sealed interface PlacementRefusal {
 
         @Override
         public String describe() {
-            return coords(pos) + " is where I am standing" + attemptSuffix(attempts);
+            return coords(pos) + " is where you are standing" + attemptSuffix(attempts);
         }
 
         @Override
@@ -102,7 +102,7 @@ public sealed interface PlacementRefusal {
 
         @Override
         public String describe() {
-            return coords(pos) + " holds my own " + blockId + (matchesPlan ? ", already matching the plan" : "")
+            return coords(pos) + " holds your own " + blockId + (matchesPlan ? ", already matching the plan" : "")
                     + attemptSuffix(attempts);
         }
 

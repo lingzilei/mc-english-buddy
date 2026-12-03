@@ -98,7 +98,7 @@ public final class ContainerTakeRun {
         if (!started) {
             started = true;
             if (!ContainerTransfer.canFit(c.companion(), matcher)) {
-                return done(TaskStatus.FAILED, "my inventory is full");
+                return done(TaskStatus.FAILED, "your inventory is full");
             }
             if (pinnedTarget != null) {
                 targets = List.of(pinnedTarget);

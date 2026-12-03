@@ -1786,6 +1786,11 @@ class CompanionBrainTest {
         brain.post(new BrainEvent.TaskFinished(1, "mine_blocks", true, "mined 3 logs"));
         assertTrue(speaker.said.isEmpty());
         assertTrue(gateway.requests.get(0).system().contains("This turn: task events or world notices"));
+        assertTrue(gateway.requests
+                .get(0)
+                .system()
+                .contains("Current input: game events addressed to you (the companion)."));
+        assertFalse(gateway.requests.get(0).system().contains("Current speaker:"));
         assertFalse(brain.isThinking());
     }
 

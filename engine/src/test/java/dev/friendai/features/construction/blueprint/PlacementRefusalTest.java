@@ -37,7 +37,7 @@ class PlacementRefusalTest {
 
     @Test
     void everyKindNamesItsCause() {
-        assertTrue(new PlacementRefusal.SelfBody(AT, 1).describe().contains("is where I am standing"));
+        assertTrue(new PlacementRefusal.SelfBody(AT, 1).describe().contains("is where you are standing"));
         assertTrue(new PlacementRefusal.OtherEntity(AT, "minecraft:zombie", 2)
                 .describe()
                 .contains("minecraft:zombie"));
@@ -46,7 +46,7 @@ class PlacementRefusalTest {
                 .contains("minecraft:chest"));
         assertTrue(new PlacementRefusal.OwnBlock(AT, "minecraft:dirt", false, 1)
                 .describe()
-                .contains("my own"));
+                .contains("your own"));
         assertTrue(new PlacementRefusal.Protected(AT, "", "", 0, 0, 0, 1)
                 .describe()
                 .contains("server"));

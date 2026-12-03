@@ -99,7 +99,7 @@ public final class PlaceBlockTask implements Task {
         var companion = c.companion();
         if (!prepared) {
             if (!hasItem(companion) && !c.canUseCreativeAction(CreativeAction.FREE_MATERIALS)) {
-                summary = "I don't have " + itemId();
+                summary = "You (the companion) don't have " + itemId();
                 return TaskStatus.FAILED;
             }
             if (target != null) {
@@ -162,7 +162,7 @@ public final class PlaceBlockTask implements Task {
         CreativeItemLease lease;
         if (held.isEmpty()) {
             if (!c.canUseCreativeAction(CreativeAction.FREE_MATERIALS)) {
-                summary = "I don't have " + itemId();
+                summary = "You (the companion) don't have " + itemId();
                 return TaskStatus.FAILED;
             }
             lease = CreativeItemLease.synthetic(item.getDefaultInstance());

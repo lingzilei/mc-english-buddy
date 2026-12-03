@@ -27,7 +27,7 @@ public final class FireText {
 
     /** The sentence a task reports when it stopped short. */
     public static String gaveUp(String reason) {
-        return "I can't put it out: " + reason + ".";
+        return "You (the companion) can't put it out: " + reason + ".";
     }
 
     /** The sentence a task reports when it finished. */

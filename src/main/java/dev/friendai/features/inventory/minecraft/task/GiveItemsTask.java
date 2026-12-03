@@ -137,7 +137,7 @@ public final class GiveItemsTask implements Task {
     public TaskStatus tick(TaskContext c) {
         CompanionEntity companion = c.companion();
         if (carried(companion) == 0)
-            return failDelivery(c, DeliveryFailure.MISSING_STOCK, "I don't have " + itemLabel());
+            return failDelivery(c, DeliveryFailure.MISSING_STOCK, "You (the companion) don't have " + itemLabel());
 
         ServerPlayer owner = c.owner().orElse(null);
         if (waitingForApproach) return waitForApproach(c, owner);

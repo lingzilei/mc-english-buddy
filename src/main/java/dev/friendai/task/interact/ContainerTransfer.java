@@ -70,12 +70,12 @@ public final class ContainerTransfer {
             return new Result(
                     TaskStatus.FAILED,
                     full
-                            ? "my inventory is full"
+                            ? "your inventory is full"
                             : "the " + prose + " at " + coords(position) + " has no " + matcher.label(),
                     0);
         }
         if (taken < requested) {
-            String reason = full ? "my inventory is full" : "that was all it had";
+            String reason = full ? "your inventory is full" : "that was all it had";
             return new Result(
                     TaskStatus.SUCCESS,
                     "took only " + taken + " of " + requested + " " + matcher.label() + " from " + containerId + " at "

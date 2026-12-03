@@ -66,7 +66,7 @@ public final class ContinuityPrompt {
                     && happening.kind() == Happening.Kind.ADVANCEMENT
                     && happening.text() != null
                     && !happening.text().isBlank()) {
-                return happening.text();
+                return happening.toPromptText();
             }
         }
         return "";

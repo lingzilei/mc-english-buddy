@@ -13,9 +13,9 @@ class LiveGameContextTest {
     @Test
     void summarizesTheAvailableGameFactsInEnglish() {
         assertEquals(
-                "Minecraft: night in plains (overworld). Health: 14/20. Food: 8/20. Holding: iron sword; off hand: shield."
+                "Minecraft: night in plains (overworld). Your owner Alex has health 14/20, food 8/20 and is holding iron sword; off hand: shield."
                         + " Nearby monsters: zombie, creeper (within 8 blocks: zombie). Nearby animals: cow."
-                        + " Companion: thinking."
+                        + " You (the companion): thinking."
                         + " Recent player chat: \"Let's build a shelter.\" Recent companion chat: \"I found wood.\"",
                 snapshot("night", "plains", 14, "zombie", "Let's build a shelter.", "I found wood.")
                         .summary());
@@ -25,7 +25,8 @@ class LiveGameContextTest {
     void truncatesLongUnicodeChatWithoutSplittingCharactersOrLosingCoreFacts() {
         String summary = snapshot("night", "plains", 14, "zombie", "🐮".repeat(800), "I found wood.")
                 .summary();
-        assertTrue(summary.startsWith("Minecraft: night in plains (overworld). Health: 14/20. Food: 8/20."));
+        assertTrue(summary.startsWith(
+                "Minecraft: night in plains (overworld). Your owner Alex has health 14/20, food 8/20"));
         assertTrue(summary.contains("🐮".repeat(20)));
         assertTrue(summary.contains("…"));
         assertTrue(summary.contains("\"I found wood.\""));
@@ -37,6 +38,7 @@ class LiveGameContextTest {
     void boundsTheWholeSummaryEvenWithUnusuallyLongRegistryNames() {
         String longName = "long registry name ".repeat(20);
         String summary = new LiveGameContext.Snapshot(
+                        "Alex",
                         "no daylight cycle",
                         longName,
                         longName,
@@ -53,7 +55,7 @@ class LiveGameContextTest {
                         "stay near me ".repeat(20))
                 .summary();
         assertEquals(600, summary.codePointCount(0, summary.length()));
-        assertTrue(summary.contains("Health: 14/20. Food: 8/20."));
+        assertTrue(summary.contains("Your owner Alex has health 14/20, food 8/20"));
         assertTrue(summary.contains("Recent player chat: \"found wood"));
         assertTrue(summary.contains("Recent companion chat: \"stay near me"));
         assertTrue(summary.endsWith("…\""));
@@ -90,7 +92,7 @@ class LiveGameContextTest {
         assertTrue(sent.get(2).contains("night in plains"));
         observed.set(snapshot("night", "plains", 18, "", "", ""));
         context.update(true, 22_000, observed::get, sent::add);
-        assertTrue(sent.get(3).contains("Health: 18/20"));
+        assertTrue(sent.get(3).contains("Your owner Alex has health 18/20"));
         observed.set(snapshot("night", "forest", 18, "", "", ""));
         context.update(true, 22_500, observed::get, sent::add);
         assertTrue(sent.get(4).contains("night in forest"));
@@ -120,6 +122,7 @@ class LiveGameContextTest {
     private static LiveGameContext.Snapshot snapshot(
             String light, String biome, float health, String closeHostile, String playerChat, String companionChat) {
         return new LiveGameContext.Snapshot(
+                "Alex",
                 light,
                 biome,
                 "overworld",

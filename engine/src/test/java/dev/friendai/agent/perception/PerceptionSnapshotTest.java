@@ -124,7 +124,7 @@ class PerceptionSnapshotTest {
                 null,
                 List.of());
         String text = snapshot.toPromptText();
-        assertTrue(text.contains("Position: 10 64 -5"), text);
+        assertTrue(text.contains("You (the companion) are at 10 64 -5"), text);
         assertTrue(text.contains("Health: 20/20"), text);
         assertTrue(text.contains("Health: 20/20\nHunger: 14/20\n"), text);
         assertTrue(text.contains("Nearby blocks: oak_log×12, poppy×3"), text);
@@ -158,7 +158,7 @@ class PerceptionSnapshotTest {
                 null,
                 List.of());
         String text = snapshot.toPromptText();
-        assertTrue(text.contains("Owner: not nearby"), text);
+        assertTrue(text.contains("Your owner: not nearby"), text);
         assertTrue(text.contains("Health: 7.5/20"), text);
         assertTrue(text.contains("Nearby blocks: none"), text);
     }
@@ -202,7 +202,7 @@ class PerceptionSnapshotTest {
         String text = snapshot.toPromptText();
         assertTrue(text.contains(focus.toPromptText() + "\nNearby blocks: none"), text);
         assertEquals(1, text.split("blocks away", -1).length - 1, text);
-        assertFalse(text.contains("Owner: 6.2 blocks away\n"), text);
+        assertFalse(text.contains("Your owner: 6.2 blocks away\n"), text);
     }
 
     @Test
@@ -228,8 +228,8 @@ class PerceptionSnapshotTest {
                 null,
                 List.of());
         assertTrue(
-                snapshot.toPromptText().contains("\nOwner: 6.2 blocks away\nNearby blocks: none\n")
-                        || snapshot.toPromptText().contains("\nOwner: 6.3 blocks away\nNearby blocks: none\n"),
+                snapshot.toPromptText().contains("\nYour owner: 6.2 blocks away\nNearby blocks: none\n")
+                        || snapshot.toPromptText().contains("\nYour owner: 6.3 blocks away\nNearby blocks: none\n"),
                 snapshot.toPromptText());
     }
 
@@ -272,7 +272,9 @@ class PerceptionSnapshotTest {
                 List.of());
         String text = snapshot.toPromptText();
         assertTrue(text.indexOf("Self: ") < text.indexOf("Owner: "), text);
-        assertTrue(text.contains("Threats: zombie 4.2 blocks behind-right, 18/20 hp, coming for me"), text);
+        assertTrue(
+                text.contains("Threats: zombie 4.2 blocks behind-right, 18/20 hp, coming for you (the companion)"),
+                text);
         assertTrue(text.contains("Landmarks: crafting_table at 12 64 -3, 4.1 blocks south-east"), text);
 
         PerceptionSnapshot empty = new PerceptionSnapshot(

@@ -61,7 +61,7 @@ class EscortPolicyTest {
         var first = policy.decide(input(true, true, 60, false, 512, false));
         assertEquals(EscortPolicy.Action.AUTONOMOUS, first.action());
         assertEquals(512, first.radiusCap());
-        assertTrue(first.message().contains("nobody to ask"));
+        assertTrue(first.message().contains("you (the companion) are searching independently"));
 
         var second = policy.decide(input(true, true, 60, false, 512, true));
         assertEquals(EscortPolicy.Action.AUTONOMOUS, second.action());

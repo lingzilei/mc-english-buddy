@@ -207,7 +207,7 @@ public final class DefaultSections {
                 + "- Long tasks finish later; you will get a message starting with \"[event]\" with the result.\n"
                 + "- If a request can't be done with the available tools, say so honestly.\n"
                 + (seesSpeakerView
-                        ? "- \"The block I'm looking at / standing on\" means the speaker's: read it from the Owner or Speaker lines or call player_view, then use those coordinates (for example with mine_block_at). If it says out of sight, say you can't see them; never guess.\n"
+                        ? "- \"The block I'm looking at / standing on\" means the speaker's: read it from the player view under Your owner or Speaker or call player_view, then use those coordinates (for example with mine_block_at). If it says out of sight, say you can't see them; never guess.\n"
                         : "")
                 + "- Your own state is in the Self line: shelter, light, what you stand on and how much room is above you. Trust it over guesswork.\n"
                 + "- The Threats line lists hostile mobs and dangers with distance, direction and who they are after. React to it: fight, flee, or warn the player. A mob marked \"danger, do not attack\" (the warden, the dragon) is never a target.\n"
@@ -293,7 +293,12 @@ public final class DefaultSections {
 
     /** Who is talking right now; it changes between speakers, so it stays out of the cached prefix. */
     static PromptSection speaker() {
-        return of("speaker", 55, ctx -> "- " + speakerLine(ctx.caller()));
+        return of(
+                "speaker",
+                55,
+                ctx -> ctx.turn() == dev.friendai.agent.turn.TurnKind.EVENT
+                        ? "- Current input: game events addressed to you (the companion)."
+                        : "- " + speakerLine(ctx.caller()));
     }
 
     static PromptSection memory() {
@@ -339,7 +344,7 @@ public final class DefaultSections {
 
     private static String speakerLine(Caller caller) {
         if (caller.name() == null || caller.name().isBlank()) {
-            return "Current speaker: your owner (task events).";
+            return "Current speaker: your owner.";
         }
         return "Current speaker: " + caller.name() + " (" + caller.access().label() + ").";
     }

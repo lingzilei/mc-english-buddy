@@ -271,7 +271,7 @@ public final class CompanionCarryData extends SavedData {
     /** One prompt line for the newest death, or an empty string when there is none. */
     public String lastDeathLine(UUID owner) {
         return lastDeath(owner)
-                .map(death -> "Last death: " + death.describe() + ".")
+                .map(death -> "Your last death: " + death.describe() + ".")
                 .orElse("");
     }
 }

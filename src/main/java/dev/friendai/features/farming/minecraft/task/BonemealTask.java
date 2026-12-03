@@ -52,7 +52,7 @@ public final class BonemealTask implements Task {
     @Override
     public void start(TaskContext c) {
         if (boneMeal(c.companion()) == 0) {
-            summary = "I have no minecraft:bone_meal";
+            summary = "You (the companion) have no minecraft:bone_meal";
             outOfBoneMeal = true;
             return;
         }

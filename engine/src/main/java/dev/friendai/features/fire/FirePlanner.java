@@ -25,7 +25,7 @@ public final class FirePlanner {
     /** A cell the adapter could not find among the burning ones. */
     static final String ALREADY_OUT = "it is already out";
     /** The companion's own cooking campfire or the one it smokes a hive with. */
-    static final String COOKING_STATION = "it is my cooking station";
+    static final String COOKING_STATION = "it is your cooking station";
     /** The level or a place refuses the action. */
     static final String PROTECTED = "it is protected";
     /** The companion cannot get to the cell. */
@@ -35,7 +35,7 @@ public final class FirePlanner {
     /** A campfire without water: it must not be broken. */
     static final String CAMPFIRE_STAYS_LIT = "a campfire stays lit without water";
     /** The break list forbids it and water is not an option. */
-    static final String CANNOT_BREAK = "I cannot break it";
+    static final String CANNOT_BREAK = "You (the companion) cannot break it";
 
     private FirePlanner() {}
 

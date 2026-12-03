@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * <p>Only an owner's own durable statement about themselves qualifies: a {@link Category#PROFILE},
  * {@link Category#PREFERENCE} or {@link Category#PROMISE} fact whose subject and author are the owner. The rendered
- * line names the source ("You told me earlier: …") so the model cannot present it as something the companion saw.
+ * line names the source ("Your owner … said earlier: …") so the model cannot present it as something the companion saw.
  * Inferred results, facts about other players and perishable place or note records are excluded, and no candidate is
  * built from the happening journal: happenings already travel the separate HIGH news path and must not be repeated
  * as an ambient recollection.
@@ -37,7 +37,10 @@ public final class SocialTopics {
             if (text == null || text.isBlank()) {
                 continue;
             }
-            candidates.add(new TopicCandidate("fact:" + fact.id(), "You told me earlier: " + text.strip()));
+            String author = fact.authorName();
+            String attribution = author == null || author.isBlank() ? "Your owner" : "Your owner " + author;
+            candidates.add(
+                    new TopicCandidate("fact:" + fact.id(), attribution + " said earlier: \"" + text.strip() + '\"'));
         }
         return candidates;
     }

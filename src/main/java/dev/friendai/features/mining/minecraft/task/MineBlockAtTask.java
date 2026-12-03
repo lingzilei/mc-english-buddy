@@ -143,7 +143,7 @@ public final class MineBlockAtTask implements Task {
         String here = c.level().dimension().identifier().toString();
         if (dimension != null && !dimension.equals(here)) {
             refusedReferent = "the block at " + coords() + " is in " + dimension + ", not here (" + here
-                    + "); I did not mine anything";
+                    + "); you did not mine anything";
             return;
         }
         startBlock = c.level().getBlockState(pos);
@@ -151,7 +151,7 @@ public final class MineBlockAtTask implements Task {
             String now = BuiltInRegistries.BLOCK.getKey(startBlock.getBlock()).toString();
             if (!now.equals(expect)) {
                 refusedReferent = "the block at " + coords() + " is now " + now + ", not " + expect
-                        + "; it changed since the order, so I left it alone";
+                        + "; it changed since the order, so you left it alone";
             }
         }
     }
@@ -270,7 +270,7 @@ public final class MineBlockAtTask implements Task {
             case GONE -> {
                 breaker = null;
                 if (mined == 0) {
-                    summary = "the block at " + coords() + " changed before I could mine it";
+                    summary = "the block at " + coords() + " changed before you could mine it";
                     return TaskStatus.FAILED;
                 }
                 // A vein cell someone else took is simply skipped; the rest of the vein is still there.
@@ -416,7 +416,7 @@ public final class MineBlockAtTask implements Task {
         String where = target == null ? coords() : coords(target);
         stop = refusal != null
                 ? "stopped at a neighbour at " + where + ": " + refusal.describe()
-                : "stopped at a neighbour I could not reach at " + where;
+                : "stopped at a neighbour you could not reach at " + where;
         vein.clear();
         return next(c);
     }

@@ -129,7 +129,7 @@ public class AnimalTests {
         runner.start(new BreedTask(EntityTypes.SHEEP, 1), "breed_animals");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no food that minecraft:sheep eats", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no food that minecraft:sheep eats", "summary");
         h.succeed();
     }
 
@@ -230,7 +230,7 @@ public class AnimalTests {
         runner.start(new ShearTask(EntityTypes.SHEEP, 1), "shear");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no minecraft:shears", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no minecraft:shears", "summary");
         h.succeed();
     }
 
@@ -286,7 +286,7 @@ public class AnimalTests {
         runner.start(new MilkTask(1, EntityTypes.COW), "milk");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no minecraft:bucket", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no minecraft:bucket", "summary");
         h.succeed();
     }
 
@@ -354,7 +354,7 @@ public class AnimalTests {
         runner.start(new TameTask("cat", 1), "tame_animal");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no raw cod or salmon to tame a cat", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no raw cod or salmon to tame a cat", "summary");
         h.succeed();
     }
 
@@ -689,7 +689,7 @@ public class AnimalTests {
         runner.start(new FishTask(1, () -> 20), "fish");
         runner.tick();
         h.assertValueEqual(result.status, TaskStatus.FAILED, "status");
-        h.assertValueEqual(result.summary, "I have no minecraft:fishing_rod", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no minecraft:fishing_rod", "summary");
         h.succeed();
     }
 

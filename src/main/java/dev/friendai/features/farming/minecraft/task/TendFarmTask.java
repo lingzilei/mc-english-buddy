@@ -137,7 +137,11 @@ public final class TendFarmTask implements Task {
         Optional<Container> chest = chestPos.flatMap(pos -> ContainerAccess.at(c.level(), pos));
         if (chest.isEmpty()) {
             if (!totals.isEmpty()) {
-                notice(c, noChestNotified, "no chest near the farm at " + coords() + "; keeping the harvest");
+                notice(
+                        c,
+                        noChestNotified,
+                        "You (the companion) found no chest near the farm at " + coords()
+                                + "; you are keeping the harvest");
                 noChestNotified = true;
             } else {
                 noChestNotified = false;
@@ -229,7 +233,8 @@ public final class TendFarmTask implements Task {
             notice(
                     c,
                     seedsNotified,
-                    "I'm out of seeds for the farm at " + coords() + (need.isEmpty() ? "" : " (" + need + ")"));
+                    "You (the companion) are out of seeds for the farm at " + coords()
+                            + (need.isEmpty() ? "" : " (" + need + ")"));
             seedsNotified = true;
         } else {
             seedsNotified = false;

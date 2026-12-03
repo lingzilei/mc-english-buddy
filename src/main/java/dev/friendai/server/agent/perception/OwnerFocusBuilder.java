@@ -44,15 +44,16 @@ public final class OwnerFocusBuilder {
      */
     public static OwnerFocus of(CompanionEntity c, UUID principal) {
         if (!(c.level() instanceof ServerLevel level)) {
-            return OwnerFocus.unavailable("Owner", OwnerFocus.Visibility.OFFLINE, 0);
+            return OwnerFocus.unavailable("Your owner", OwnerFocus.Visibility.OFFLINE, 0);
         }
         ServerPlayer player = named(c, principal);
         if (player == null) {
             boolean owner = principal == null || principal.equals(c.ownerUuid());
-            return OwnerFocus.unavailable(owner ? "Owner" : "Speaker", OwnerFocus.Visibility.OFFLINE, 0);
+            return OwnerFocus.unavailable(owner ? "Your owner" : "Speaker", OwnerFocus.Visibility.OFFLINE, 0);
         }
         boolean isOwner = player.getUUID().equals(c.ownerUuid());
-        String label = isOwner ? "Owner" : "Speaker (" + player.getName().getString() + ")";
+        String name = player.getName().getString();
+        String label = isOwner ? "Your owner " + name : "Speaker (" + name + ")";
         if (player.level() != level) {
             return OwnerFocus.unavailable(label, OwnerFocus.Visibility.OTHER_DIMENSION, 0);
         }

@@ -183,11 +183,11 @@ public final class QueuePolicy {
 
     public static String notReadyReason(JobQueue queue, Job job, GuardFacts facts) {
         // A prerequisite that failed, was cancelled or is missing is the concrete blocker, so it is named before the
-        // plan's own "waiting for your decision", which would hide it.
+        // plan's own "waiting for the owner's decision", which would hide it.
         String dependency = dependencyReason(queue, job);
         if (dependency != null) return dependency;
         if (job.planId() != 0 && planStatus(queue, job.planId()) == PlanStatus.NEEDS_DECISION)
-            return "plan waits for your decision";
+            return "plan waits for a decision from your owner";
         QueueHold planHold = job.planId() == 0
                 ? null
                 : queue.hold(HoldKey.plan(job.planId())).orElse(null);

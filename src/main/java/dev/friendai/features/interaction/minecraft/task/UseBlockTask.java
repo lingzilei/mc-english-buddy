@@ -55,8 +55,8 @@ public final class UseBlockTask implements Task {
             return awaitButtonRelease(state);
         }
         if (!whitelisted(state)) {
-            summary = "I can only use doors, trapdoors, fence gates, levers and buttons; " + coords() + " is "
-                    + blockId(state);
+            summary = "You (the companion) can only use doors, trapdoors, fence gates, levers and buttons; " + coords()
+                    + " is " + blockId(state);
             return TaskStatus.FAILED;
         }
         BooleanProperty requested = null;

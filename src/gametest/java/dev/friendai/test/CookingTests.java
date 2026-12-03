@@ -139,7 +139,7 @@ public class CookingTests {
             h.assertTrue(
                     result.status != null && result.status != TaskStatus.RUNNING, "still running: " + result.summary);
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.contains("no longer holds my batch"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("no longer holds your batch"), "summary was " + result.summary);
             h.assertTrue(furnace.getItem(0).is(Items.RAW_GOLD), "the other player's input stays untouched");
             h.assertValueEqual(furnace.getItem(0).getCount(), 3, "the other player's input is untouched");
             h.assertTrue(furnace.getItem(2).isEmpty(), "nothing was taken from the station: " + furnace.getItem(2));
@@ -227,7 +227,7 @@ public class CookingTests {
             }
             h.assertTrue(closed[0], "waiting for the batch to load");
             h.assertTrue(result.status == TaskStatus.FAILED, "not finished: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.contains("no longer holds my batch"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("no longer holds your batch"), "summary was " + result.summary);
             h.assertValueEqual(c.inventory().countItem(Items.COPPER_INGOT), 0, "nothing may be taken");
             // The station keeps cooking and holds its own result: the companion stopped before collecting anything,
             // and the second share is either cooking or already queued behind the first.
@@ -531,7 +531,7 @@ public class CookingTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
             h.assertValueEqual(
                     result.summary,
-                    "my inventory is full; 2 minecraft:gold_ingot left in the furnace at " + coords(pos),
+                    "your inventory is full; 2 minecraft:gold_ingot left in the furnace at " + coords(pos),
                     "summary");
             h.assertValueEqual(furnace.getItem(2).getCount(), 2, "the result stays in the furnace");
             h.assertValueEqual(c.inventory().countItem(Items.GOLD_INGOT), 0, "nothing entered the bag");
@@ -568,7 +568,7 @@ public class CookingTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
             h.assertValueEqual(
                     result.summary,
-                    "collected 1 minecraft:gold_ingot from 1 furnace; my inventory is full; "
+                    "collected 1 minecraft:gold_ingot from 1 furnace; your inventory is full; "
                             + "1 minecraft:gold_ingot left in the furnace at " + coords(pos),
                     "summary");
             h.assertValueEqual(furnace.getItem(2).getCount(), 1, "the share that did not fit stays");
@@ -991,7 +991,7 @@ public class CookingTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.contains("I have no pickaxe to pick it up"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("you have no pickaxe to pick it up"), "summary was " + result.summary);
             h.assertTrue(hasBlock(h, Blocks.FURNACE, 16, NOPICK_DECK), "the furnace must stay");
             h.assertTrue(c.furnaceJobs().all().isEmpty(), "a waited job leaves no furnace job");
         });
@@ -1069,7 +1069,7 @@ public class CookingTests {
         runner.start(new CookFoodTask(256, false, StationPolicy.AUTO, 60 * 20), "cook_food");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
-        h.assertValueEqual(result.summary, "I have no raw food", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) have no raw food", "summary");
         h.succeed();
     }
 
@@ -1133,7 +1133,7 @@ public class CookingTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not finished: " + result.status + " " + result.summary);
             h.assertValueEqual(
                     result.summary,
-                    "my inventory is full; 1 minecraft:copper_ingot left in the furnace at " + coords(pos),
+                    "your inventory is full; 1 minecraft:copper_ingot left in the furnace at " + coords(pos),
                     "summary");
             h.assertValueEqual(
                     furnace != null && furnace.getItem(2).is(Items.COPPER_INGOT)
@@ -1644,7 +1644,7 @@ public class CookingTests {
         ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_copper", 1, Station.FURNACE, null, false, 20);
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
-        h.assertValueEqual(result.summary, "I don't have minecraft:raw_copper", "summary");
+        h.assertValueEqual(result.summary, "You (the companion) don't have minecraft:raw_copper", "summary");
         h.succeed();
     }
 
@@ -1675,7 +1675,7 @@ public class CookingTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
-            h.assertValueEqual(result.summary, "I have no fuel I'm allowed to burn", "summary");
+            h.assertValueEqual(result.summary, "You (the companion) have no fuel you are allowed to burn", "summary");
         });
     }
 
@@ -1727,7 +1727,7 @@ public class CookingTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
             h.assertValueEqual(
                     result.summary,
-                    "that would take too long on a campfire; ask me to wait or give me a furnace",
+                    "that would take too long on a campfire; ask your owner whether to wait or use a furnace",
                     "summary");
         });
     }
