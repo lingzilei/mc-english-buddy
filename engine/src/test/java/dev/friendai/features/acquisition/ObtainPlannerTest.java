@@ -1013,7 +1013,9 @@ class ObtainPlannerTest {
 
         assertTrue(plan.ok(), plan.missing().toString());
         assertEquals(
-                List.of(new ObtainStep.Shear("minecraft:sheep", 2, "white")), plan.steps(), plan.steps().toString());
+                List.of(new ObtainStep.Shear("minecraft:sheep", 2, "white")),
+                plan.steps(),
+                plan.steps().toString());
     }
 
     @Test
@@ -1027,12 +1029,16 @@ class ObtainPlannerTest {
     @Test
     void aShearingOrderObtainsItsShearsFirst() {
         WorldFacts facts = woolWorld(2, 0, false);
-        ObtainPlan plan = plan(WHITE_WOOL, 2, Map.of("minecraft:iron_ingot", 2, "minecraft:oak_planks", 3, STICK, 2), facts);
+        ObtainPlan plan =
+                plan(WHITE_WOOL, 2, Map.of("minecraft:iron_ingot", 2, "minecraft:oak_planks", 3, STICK, 2), facts);
 
         assertTrue(plan.ok(), plan.missing().toString());
         assertTrue(hasCraft(plan, "minecraft:shears"), plan.steps().toString());
         assertTrue(
-                indexOf(plan, step -> step instanceof ObtainStep.Craft made && made.item().equals("minecraft:shears"))
+                indexOf(
+                                plan,
+                                step -> step instanceof ObtainStep.Craft made
+                                        && made.item().equals("minecraft:shears"))
                         < indexOf(plan, step -> step instanceof ObtainStep.Shear),
                 "the shears come before the sheep: " + plan.steps());
     }
@@ -1049,13 +1055,7 @@ class ObtainPlannerTest {
     void aShornFlockIsNotSupply() {
         // The visible mob count still names two sheep, but the scan saw neither as ready to shear.
         WorldFacts facts = new WorldFacts(
-                        Map.of(OAK_LOG, 6),
-                        Map.of("minecraft:sheep", 2),
-                        Map.of(),
-                        Map.of(),
-                        Set.of(),
-                        false,
-                        true)
+                        Map.of(OAK_LOG, 6), Map.of("minecraft:sheep", 2), Map.of(), Map.of(), Set.of(), false, true)
                 .withShearableNearby(Map.of());
         ObtainPlan plan = plan(WHITE_WOOL, 1, Map.of("minecraft:shears", 1), facts);
 
