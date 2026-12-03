@@ -1,92 +1,112 @@
 package dev.friendai.features.social;
 
-/**
- * The pace of unprompted lines: a per-scene gap with a little jitter, a quiet window after the owner speaks, a
- * silence while one question waits for an answer, and a backoff when a line drew no answer. Pure and cheap.
- */
+import dev.friendai.foundation.social.Happening.Kind;
+import java.util.ArrayDeque;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** Per-owner pacing for a single proactive turn, bounded even when every model reply is silent. */
 public final class ConversationCadence {
-    public enum Scene {
-        BUSY,
-        FREE,
-        REST,
-        COMBAT,
-        AWAY
-    }
+    private static final int QUIET_TICKS = 160;
+    private static final int WORK_QUIET_TICKS = 200;
+    private static final int IDLE_TICKS = 1_200;
+    private static final int NEWS_GAP_TICKS = 1_200;
+    private static final int DANGER_GAP_TICKS = 300;
+    private static final int HOUR_TICKS = 72_000;
 
-    // The item's numbers: a calm companion speaks about every two minutes, never closer than a minute and a half.
-    private static final int[] BASE_GAP = {3_600, 2_400, 4_800, 200, 6_000};
-    private static final int[] JITTER = {600, 400, 800, 80, 1_000};
-    private static final int QUIET_AFTER_OWNER = 100;
-
-    /**
-     * Ten seconds after work was reported: the companion first answers for the job it just did, in a turn of its own.
-     * An opening that lands beside the report strips that turn of its tools, and "clear this sand" then ended with one
-     * block removed and a question instead of the rest of the pile.
-     */
-    private static final int QUIET_AFTER_WORK = 200;
-
-    private static final int MAX_BACKOFF = 3;
-
-    private int nextAllowedAt;
-    private int lastOwnerAt = Integer.MIN_VALUE / 2;
-    private int lastWorkAt = Integer.MIN_VALUE / 2;
-    private int backoff;
+    private final ArrayDeque<Long> attempts = new ArrayDeque<>();
+    private final Map<Kind, Long> kinds = new EnumMap<>(Kind.class);
+    private long lastAttempt = -HOUR_TICKS;
+    private long lastSpeech = -HOUR_TICKS;
+    private long lastWork = -HOUR_TICKS;
+    private long idleFrom = -1;
     private boolean awaitingAnswer;
+    private int speechRevision;
+    private double jitter = ThreadLocalRandom.current().nextDouble();
 
-    public boolean maySpeak(Scene scene, int tick) {
-        if (tick < nextAllowedAt || tick < lastOwnerAt + QUIET_AFTER_OWNER) {
-            return false;
-        }
-        return !(scene == Scene.COMBAT && backoff > 0);
+    public void ownerSpoke(long tick) {
+        companionSpoke(tick);
+        awaitingAnswer = false;
     }
 
-    /**
-     * Whether a subject of the companion's own may be opened now. News (a death, an advancement) is not held back by
-     * work; small talk is, until the report of the job has had its turn.
-     */
-    public boolean mayOpenTopic(int tick) {
-        return tick >= lastWorkAt + QUIET_AFTER_WORK;
+    public void companionSpoke(long tick) {
+        lastSpeech = tick;
+        speechRevision++;
     }
 
-    /** A job is running or its result was just reported. */
-    public void workReported(int tick) {
-        lastWorkAt = tick;
+    public int speechRevision() {
+        return speechRevision;
+    }
+
+    public void workReported(long tick) {
+        lastWork = tick;
+    }
+
+    public boolean mayOpenTopic(long tick) {
+        return tick - lastWork >= WORK_QUIET_TICKS;
     }
 
     public boolean mayAskQuestion() {
         return !awaitingAnswer;
     }
 
-    public void ownerSpoke(int tick) {
-        lastOwnerAt = tick;
-        awaitingAnswer = false;
+    public void questionDelivered() {
+        awaitingAnswer = true;
     }
 
-    /** Keeps ambient conversation quiet after the companion itself delivered a line. */
-    public void companionSpoke(int tick) {
-        lastOwnerAt = tick;
-    }
-
-    public void recordLine(Scene scene, int tick, boolean question, boolean gotAnswer) {
-        int gap = BASE_GAP[scene.ordinal()] + jitter(scene, tick);
-        if (backoff > 0) {
-            gap *= 1 << backoff;
+    public boolean maySpeak(ProactiveChatFrequency frequency, long tick, Kind kind, boolean dangerAround) {
+        if (idleFrom < 0) idleFrom = tick;
+        while (!attempts.isEmpty() && tick - attempts.getFirst() >= HOUR_TICKS) attempts.removeFirst();
+        if (!enabled(frequency, kind)
+                || tick - lastSpeech < QUIET_TICKS
+                || attempts.size() >= frequency.hourlyLimit()
+                || (dangerAround && !danger(kind))) return false;
+        int gap = interval(frequency);
+        if (kind == null) {
+            return mayOpenTopic(tick)
+                    && tick - lastSpeech >= IDLE_TICKS
+                    && tick - Math.max(idleFrom, lastAttempt) >= gap;
         }
-        nextAllowedAt = tick + gap;
-        awaitingAnswer = question && !gotAnswer;
-        backoff = gotAnswer || !question ? 0 : Math.min(MAX_BACKOFF, backoff + 1);
+        int newsGap = switch (frequency) {
+            case QUIET -> gap;
+            case NORMAL -> 1_800;
+            case CHATTY -> NEWS_GAP_TICKS;
+        };
+        return tick - lastAttempt >= (danger(kind) ? DANGER_GAP_TICKS : newsGap)
+                && tick - kinds.getOrDefault(kind, -(long) HOUR_TICKS) >= cooldown(kind);
     }
 
-    public int backoff() {
-        return backoff;
+    private int interval(ProactiveChatFrequency frequency) {
+        int spread = frequency.maxIntervalTicks() - frequency.minIntervalTicks() + 1;
+        return frequency.minIntervalTicks() + (int) (spread * jitter);
     }
 
-    public boolean awaitingAnswer() {
-        return awaitingAnswer;
+    public void recordAttempt(long tick, Kind kind) {
+        lastAttempt = tick;
+        jitter = ThreadLocalRandom.current().nextDouble();
+        attempts.addLast(tick);
+        if (kind != null) kinds.put(kind, tick);
     }
 
-    private static int jitter(Scene scene, int tick) {
-        int spread = JITTER[scene.ordinal()];
-        return Math.floorMod(tick * 31 + scene.ordinal() * 17, spread + 1);
+    public static boolean enabled(ProactiveChatFrequency frequency, Kind kind) {
+        if (kind == Kind.IDLE) return frequency == ProactiveChatFrequency.CHATTY;
+        if (kind == null || kind == Kind.DUSK || kind == Kind.BIOME || kind == Kind.STRUCTURE)
+            return frequency != ProactiveChatFrequency.QUIET;
+        return true;
+    }
+
+    public static boolean danger(Kind kind) {
+        return kind == Kind.LOW_HEALTH;
+    }
+
+    private static int cooldown(Kind kind) {
+        return switch (kind) {
+            case LOW_HEALTH -> 1_800;
+            case HUNGER, BIOME, STRUCTURE -> 3_600;
+            case IDLE -> 6_000;
+            case DUSK -> 12_000;
+            default -> NEWS_GAP_TICKS;
+        };
     }
 }

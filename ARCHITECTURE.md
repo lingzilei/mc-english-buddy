@@ -350,40 +350,28 @@ respawn and a restart, and `/friendai social status` shows the same three reason
 
 ### Speaking first
 
-The companion answers by default; it may also start a line, and only about a fact. `server/agent/social/SocialDirector`
-runs once a second from `ServerTickPipeline`. It stays silent until the owner's language has been learned from an
-owner message; while language is unknown it leaves happenings unconsumed so they can be delivered afterwards. Once
-known, it reads the owner's happenings journal — a death, a respawn, a change of dimension, a return after half an
-hour, an announced advancement, each recorded by `HappeningFeed` from the Fabric events the server already receives
-(the advancement rides a one-line mixin because Fabric has no such event) — and, when the owner is near enough to hear
-it, in the same dimension, not in a fight, not hurt and not holding an open container, posts one
-`BrainEvent.SocialOpening` for the newest entry nobody has spoken about yet. An entry is marked spoken only when that
-line is actually posted, so a quiet window, a fight or a hold cannot swallow it. A line nobody could hear is held for
-6,000 ticks and then dropped once. During an active owner job, advancement and low-priority facts are held and ordinary
-topics wait; urgent facts remain eligible, and passive following does not count as an owner job. An ordinary topic also waits 200 ticks after a job ran or its result was posted (`ConversationCadence.mayOpenTopic`, fed by `SocialDirector.workReported` from the session's task-event sink) and while the brain has pending work, so a work report gets a turn of its own with its tools instead of being batched with an opener. Two lines never come closer than 1,200 ticks; a death already spoken about is never
-repeated. When there is no fact to tell it may open a subject of its own: `SocialDirector` first offers facts the
-owner stated about themselves — a `PROFILE`, `PREFERENCE` or `PROMISE` whose subject and author are the owner — and
-`SocialTopics` renders each one with its source named ("You told me earlier: …"), so a recorded claim is never
-presented as something the companion witnessed. `TopicCandidates` picks the first candidate `TopicRing` has not
-raised that `BannedTopics` allows and the cadence's question policy permits; the ring stores a stable `fact:<id>` for a
-record and the opener text for the bank. When no grounded candidate passes it falls back to `TopicBank`, whose openers
-are neutral questions about plans, preferences or work and assert no past event or unseen place. An empty result is
-silence: no event, no remembered key and no cadence charge. Ordinary topic openers are suppressed while free-time
-autonomy is on, so small talk does not compete with the activity director; journaled facts remain eligible. The chosen
-identity is committed only when the event is actually posted. Both the ring and the taste learned from answers live in
-the owner's versioned `SocialMemorySave` record (`infrastructure/persistence/social/SocialMemoryStore`), loaded on first
-use and saved whenever they change, so a restart neither repeats a subject nor forgets a preference.
+The companion can start a private, owner-only line through `BrainEvent.SocialOpening`. `SocialDirector`
+checks once a second that the owner is online and within the nearby speech radius in the same dimension, and
+defers openings until the owner's language is known. The brain admits proactive turns only while idle, uses
+a tool-free `agent.dialogue` request, and checks delivery again on the server thread when a full reply arrives.
+A player message supersedes an in-flight opening. `ReplyGuard` handles silence and repeated replies. A missing
+or failed dialogue provider can use a neutral `TopicBank` opener without a main-profile request.
 
-A chatter-only batch carries no tools at all: when a `SocialOpening` is batched with nothing but a world notice, a
-taught-run outcome, a stop or a successful report, `CompanionBrain` sends `List.of()` schemas and an empty tool-name
-set for the turn, so the model can only answer in words. A batch that also reports a failure, a blocked plan, an idle
-goal or a shift keeps its tools: the model is never told to repair a plan with nothing to repair it with. `ReplyGuard`
-strips the `[silent]` sentinel, ids, coordinates and repeats, and also drops a tool call the model typed into its
-message body instead of returning it as a call (`<tool_calls>`, `<invoke>`, `<parameter>`, the `antml:` spelling, the
-`<function=name>` form and chat-template tokens such as `<|im_end|>`); a reply that was only markup becomes silence and
-is remembered as the sentinel. A late reply dies on the generation counter like any other. The
-owner switches it off with `chat.ambientSpeech` (off means the companion answers only) and reads the state with
-`/friendai speak status`.
+`HappeningFeed` joins observed player conditions and exploration to the existing owner-scoped happenings
+journal. Only danger lines are eligible in combat. Time-sensitive entries expire when their condition is gone or
+their age exceeds one minute. Available news has priority over idle chat. Advancement and discovery wait for
+owner work to finish. Passive following leaves them eligible. The existing `PerceptionSource` and owner memory
+ground the request. Owner statements remain attributed, and `TopicTaste` and `TopicRing` supply preferences
+and recent subjects without making a canned line the model's topic. Free-time autonomy keeps its own turn.
+
+`ConversationCadence` bounds attempts as well as speech, including deliberate silence and provider failures.
+Quiet, normal and chatty have ordinary intervals of 6–8, 3–5 and 1.5–3 minutes and rolling hour caps of 6, 12
+and 24. The quiet interval applies to follow-up news. Normal and chatty news can use a 90- and 60-second
+gap, respectively. Danger can use a 15-second gap and still counts toward the cap. The owner and companion's
+latest speech both start an eight-second pause. Idle chat requires 60 seconds of silence and waits 10 seconds
+after owner work. Quiet keeps safety and legacy news and disables idle chat, dusk and discovery. Normal also allows
+idle chat, dusk and discovery. Chatty adds stationary and looping movement observations. Save the frequency
+under `chat.proactiveChatFrequency`. Use `chat.ambientSpeech` as the main switch.
 
 ### Death and respawn
 
@@ -412,7 +400,8 @@ so a partial round leaves the rest to a later attempt.
 the per-owner refusal that both paths honour until the owner reverses it or the next death clears it.
 
 `CompanionManager.tick` replaces the dead body after its unload callback, building the new entity
-with the owner, the stored name, the skin store and the bed/shared spawn; a shared spawn that is not a free
+with the owner, the stored name and the skin store. A live owner in the death dimension gets a nearby safe spawn
+when a suitable loaded cell exists. The bed/shared spawn remains the fallback. A shared spawn that is not a free
 standing cell (a desert spawn inside sand) moves to the nearest free surface cell within eight blocks
 (`CompanionManager.surfaceSpawnSpot`), so the new body does not suffocate at once. It registers the entity,
 drops any brain that still points at the dead body (`CompanionSessions.onEntityReplaced`, which bumps
@@ -667,7 +656,7 @@ files remain read-only until explicit repair, which makes a fresh backup before 
 | Companion carry | World `SavedData` `friendai:companion_carry` | Version 2, per owner: the body captured at death (body state only — the loot was already dropped and the inventory is empty) and the last five deaths (dimension, position, cause, killer, tick, the dropped item-entity UUIDs, a stack fallback, an `unrecoverable` flag and the respawn point), plus the owner's recovery refusal. Version 1 files read with no recovery facts. Applied on respawn or the next summon; the death log outlives the applied body, feeds one prompt line and is what `RecoverDropsTask` walks to. |
 | Companion anchors | World `SavedData` `friendai:companion_anchors` | Owner → dimension + chunk, used to load the companion on startup. The chunk ticket itself is runtime-only and never saved. |
 | Drifted manner | Memory book file, record format 5 | Per owner: five traits (humour, warmth, curiosity, energy, teasing), each 0–3, stepped one at a time by an applied memory compaction and dropped to zero by `dropTrait`. Rendered as one short tone clause in the prompt; it never changes a fact, a permission or a safety rule. |
-| Happenings journal | Memory book file, record format 3 | Per owner: at most 12 entries of one fact each (kind, importance, tick, key, at most 160 characters), newest first, a repeated key replacing the older entry. Fed by `HappeningFeed` from death, respawn, dimension, absence and advancement events; older formats read with an empty journal. |
+| Happenings journal | Memory book file, record format 3 | Per owner: at most 12 entries of one fact each (kind, importance, tick, key, at most 160 characters), newest first, a repeated key replacing the older entry. Fed by `HappeningFeed` from death, respawn, dimension, absence, advancement and sampled owner conditions; older formats read with an empty journal. |
 | Companion bond | Memory book file, record format 5 (the book is one file; bonds, journal and manner share it) | Per owner: points, the last counted day, the day's awarded points, at most three reasons and per-kind gift peaks. Written after every change, read lazily by the body; a format 1 file reads with no bond. |
 | Conversation transcript | `<world>/friendai/transcript/<owner-uuid>.json` | Format version 2 (each line stores its audience; a version-1 line loads as private), bounded by `memory.transcriptMaxEntries`, text length and `transcriptRetentionDays`; both sides of every conversation with the owner's companion, redacted before it is written and again when read. It also backs `RecentConversation`: a recreated brain restores at most four delivered exchanges per principal through the transcript's own visibility policy, filtered to the audience class of the turn it starts (a version-1 line counts as private), and clearing it clears the live context too. `TranscriptStore` borrows the runtime writer, flushes on the server tick at a 5 s debounce, re-applies reloaded bounds to every loaded book in place (`OwnerFileStore.forEachLoaded` → `TranscriptBook.applyLimits`, keeping ids and object identity, marking the book dirty only when data changed). Age is one rule, `TranscriptLimits.cutoff(now)`: `recent_chat`, the memory panel and diagnostics read through `TranscriptBook.all(limit, now)`, a saved file is pruned at load (`TranscriptFile.decode(json, limits, now)`), and `TranscriptStore.maintain(now)` runs from the server tick just before the debounced flush, so an exchange that ages out during an idle session leaves an open panel, a fresh export and the next file write without a new message; ids stay monotonic, so pagination is unaffected. It leaves unsupported, corrupt and oversized files untouched and read-only (the owner talks to an empty in-memory book). A `.bak` holds the same redacted text. |
 | Memory | `<world>/friendai/memory/<owner-uuid>.json` | One memory-only record per owner, format version 5: facts, player records/trust and learned language, food rules, next fact ID, and the bounded derived retrieval index (owner/visibility-partition keyed, invalidated by fact or redaction changes). Independent revision, periodic server-tick flush at a 5 s debounce; `.bak` on corruption, then the original stays read-only. Prior combined memory formats remain read-only. |
@@ -676,7 +665,7 @@ files remain read-only until explicit repair, which makes a fresh backup before 
 | Routines | `<world>/friendai/routines/<owner-uuid>.json` | Format version 1: name, phase or interval, ordered flat steps, run cap and count, enabled flag, `nextDueTick`, last started tick, linked plan id, outcome and bounded summary. Independent revision; `OwnerRecordFlush` submits due snapshots at the 5 s debounce. A newer/corrupt file stays read-only and reads as no routine. |
 | Free time | `<world>/friendai/free-time/<owner-uuid>.json` | Format version 1: shift state, linked execution-plan ID, history, lessons, cooldowns and away summaries. Independent revision; `OwnerRecordFlush` submits due snapshots on server ticks at a 5 s debounce. After execution restore, a shift is closed as failed if its plan was not restored. |
 | Terrain map | `<world>/friendai/terrain/<owner-uuid>.json` | Format version 2, at most 8 MiB for the file and 6 MiB for its escaped JSON payload: up to 4096 observed columns (dimension + x/z, biome, surface Y, water, landmark, last-seen tick), plus up to 128 sites (dimension + x/z, kind, name, discovered tick), 128 roads (dimension, endpoints, kind, last-seen tick) and the world generation; oldest evicted. `TerrainSamplerService` samples only already-loaded chunks, at most 8 columns per visited owner and at most 4 owners per 20-tick sampling window in a stable rotation, so the shared allowance is fixed regardless of owner count; it accumulates a walked route from the last recorded end (`WalkRoadAccumulator`), so a walk sampled in short steps still becomes roads; `TerrainSelection` picks a seeded, spaced, fresh-first view; `OwnerRecordFlush` submits the 5 s debounced snapshot. A missing, corrupt or newer record reads as empty and is never overwritten. |
-| Social memory | `<world>/friendai/social/<owner-uuid>.json` | Format version 1: the last twelve raised subjects (oldest first) and the learned taste weights (at most 64 positive weights). `OwnerRecordFlush` submits due snapshots on server ticks at a 5 s debounce. A missing or corrupt record reads as empty; a newer version is left untouched and blocks writes. |
+| Social memory | `<world>/friendai/social/<owner-uuid>.json` | Format version 1: the last twelve raised subjects (oldest first), at most 64 positive taste weights, and up to 256 optional exploration keys for first-visit deduplication. `OwnerRecordFlush` submits due snapshots on server ticks at a 5 s debounce. A missing or corrupt record reads as empty; a newer version is left untouched and blocks writes. |
 | Instruction skills | `<world>/friendai/skills/<owner-uuid>.json`, `server.json` | Version 1; records, local builtin/server overrides, revisions and model-write ledger. ISO-8601 record timestamps, 5 s debounce, atomic replace, corruption backup; future versions are never overwritten. Builtin bodies and index are under `assets/friendai/skills/`. |
 | Places | `<world>/friendai/places/<owner-uuid>.json` | One book per owner, format version 2: id-keyed places with names, aliases, dimension, anchor, radius and vertical band, visits, author and source; an auto-registered mine covers the box it dug, not the search radius; 5 s debounced flush; `.bak` on corruption. |
 | Placed blocks | `<world>/friendai/placed/<owner-uuid>.json` | One ledger per owner, format version 1: dimension, cell, block id, game tick and source for every block the companion placed; cap 512 (oldest evicted), pruned lazily when a loaded chunk no longer holds the block; 5 s debounced flush; `.bak` on corruption. |

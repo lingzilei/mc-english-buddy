@@ -5,14 +5,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The part of the director's session state that must outlive a restart: the subjects already raised and the taste
- * learned from whether the owner answered.
+ * learned from whether the owner answered, plus recorded exploration.
  *
  * <p>Both halves are the exact shapes the live ring and taste use, so restoring them costs no conversion: the raised
  * list is oldest first and capped at {@link TopicRing#CAPACITY}, the taste map holds positive weights only (the answer
@@ -20,7 +22,7 @@ import java.util.Optional;
  * fields are ignored, and anything oversized, repeated or malformed yields an empty result so the caller starts clean
  * instead of trusting half a record.
  */
-public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) {
+public record SocialMemorySave(List<String> raised, Map<String, Integer> taste, Set<String> visits) {
     /** Raised subjects kept, taken from the ring so the two bounds cannot drift apart. */
     public static final int MAX_RAISED = TopicRing.CAPACITY;
     /** Taste weights kept, taken from the taste model. */
@@ -29,8 +31,11 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
     public static final int MAX_TOPIC_CHARS = TopicBank.MAX_LENGTH;
     /** A weight is a small count of answers, never an arbitrary number read from disk. */
     public static final int MAX_WEIGHT = 1_000;
-    /** Decoded text larger than this is rejected before parsing; well above the two per-owner caps. */
-    static final int MAX_INPUT = 32 * 1024;
+
+    public static final int MAX_VISITS = 256;
+    public static final int MAX_VISIT_CHARS = 180;
+    /** Leave room for the bounded visit keys as well as older topic records. */
+    static final int MAX_INPUT = 96 * 1024;
 
     /** Nothing remembered yet, and what a missing, corrupt or newer record becomes. */
     public static final SocialMemorySave EMPTY = new SocialMemorySave(List.of(), Map.of());
@@ -38,6 +43,11 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
     public SocialMemorySave {
         raised = List.copyOf(raised);
         taste = Map.copyOf(taste);
+        visits = Set.copyOf(visits);
+    }
+
+    public SocialMemorySave(List<String> raised, Map<String, Integer> taste) {
+        this(raised, taste, Set.of());
     }
 
     /** The JSON payload carried by the owner record; keys are sorted so an unchanged state encodes identically. */
@@ -53,6 +63,11 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> weights.addProperty(entry.getKey(), entry.getValue()));
         root.add("taste", weights);
+        if (!visits.isEmpty()) {
+            JsonArray keys = new JsonArray();
+            visits.stream().sorted().forEach(keys::add);
+            root.add("visits", keys);
+        }
         return root.toString();
     }
 
@@ -71,7 +86,18 @@ public record SocialMemorySave(List<String> raised, Map<String, Integer> taste) 
             if (taste == null) {
                 return Optional.empty();
             }
-            return Optional.of(new SocialMemorySave(raised, taste));
+            Set<String> visits = new HashSet<>();
+            if (root.has("visits")) {
+                JsonArray keys = root.getAsJsonArray("visits");
+                if (keys.size() > MAX_VISITS) return Optional.empty();
+                for (JsonElement element : keys) {
+                    if (!element.isJsonPrimitive()
+                            || !element.getAsJsonPrimitive().isString()) return Optional.empty();
+                    String key = element.getAsString();
+                    if (key.isBlank() || key.length() > MAX_VISIT_CHARS || !visits.add(key)) return Optional.empty();
+                }
+            }
+            return Optional.of(new SocialMemorySave(raised, taste, visits));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

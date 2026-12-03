@@ -21,7 +21,7 @@ import java.util.UUID;
  */
 public final class SocialMemoryStore implements SocialMemoryRepository, AutoCloseable {
     public static final int FORMAT_VERSION = 1;
-    private static final long MAX_BYTES = 64 * 1024;
+    private static final long MAX_BYTES = 128 * 1024;
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private final OwnerFileStore<State> store;
 

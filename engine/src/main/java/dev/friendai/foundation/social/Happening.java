@@ -11,7 +11,20 @@ public record Happening(Kind kind, Importance importance, int tick, String key, 
         LEAVE,
         TASK_FINISHED,
         PLAN_BLOCKED,
-        TRUST_REQUEST
+        TRUST_REQUEST,
+        DUSK,
+        LOW_HEALTH,
+        HUNGER,
+        BIOME,
+        STRUCTURE,
+        IDLE;
+
+        public boolean situation() {
+            return switch (this) {
+                case DUSK, LOW_HEALTH, HUNGER, BIOME, STRUCTURE, IDLE -> true;
+                default -> false;
+            };
+        }
     }
 
     public enum Importance {

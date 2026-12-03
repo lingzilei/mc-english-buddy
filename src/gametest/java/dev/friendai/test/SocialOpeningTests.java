@@ -46,7 +46,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aJournalEntryReachesTheOwnerAsOneToollessLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -59,7 +60,7 @@ public class SocialOpeningTests {
                         new dev.friendai.foundation.social.Happening(
                                 dev.friendai.foundation.social.Happening.Kind.DEATH,
                                 dev.friendai.foundation.social.Happening.Importance.HIGH,
-                                0,
+                                (int) h.getLevel().getGameTime(),
                                 "death:1",
                                 "you died to a creeper"));
 
@@ -81,7 +82,8 @@ public class SocialOpeningTests {
     @GameTest(maxTicks = 300)
     public void anAdvancementLandsInTheJournal(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
         var holder = runtime.server()
@@ -124,7 +126,8 @@ public class SocialOpeningTests {
         h.setBlock(
                 new BlockPos(8, 2, 7),
                 Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         runtime.companionLife()
@@ -157,7 +160,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3500)
     public void aJournaledCompanionDeathDoesNotRepeatFromCarryFallback(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -329,7 +333,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void aNormalTaskFinishProducesNoSocialLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -368,7 +373,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void noOpeningLandsBesideAFreshWorkReport(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -390,7 +396,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1100)
     public void advancementFactWaitsUntilAnOwnerJobFinishes(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -404,7 +411,7 @@ public class SocialOpeningTests {
                         new dev.friendai.foundation.social.Happening(
                                 dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT,
                                 dev.friendai.foundation.social.Happening.Importance.HIGH,
-                                0,
+                                (int) h.getLevel().getGameTime(),
                                 "advancement:busy-low",
                                 "you discovered a small cave"));
         companion.executionCoordinator().start(new WaitTask(600), "wait");
@@ -433,11 +440,16 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5500)
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2400,
+            environment = "friendai-gametest:social_reply_cooldown")
     public void importantFactBypassesDeferredAdvancement(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.config().brain.cooldownMs = 0;
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
         runtime.sessions().setGatewayOverride(owner.getUUID(), script);
@@ -450,7 +462,7 @@ public class SocialOpeningTests {
                         new dev.friendai.foundation.social.Happening(
                                 dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT,
                                 dev.friendai.foundation.social.Happening.Importance.HIGH,
-                                0,
+                                (int) h.getLevel().getGameTime(),
                                 "advancement:deferred-low",
                                 "you discovered a small cave"));
         companion.executionCoordinator().start(new WaitTask(600), "wait");
@@ -464,7 +476,7 @@ public class SocialOpeningTests {
                             new dev.friendai.foundation.social.Happening(
                                     dev.friendai.foundation.social.Happening.Kind.DEATH,
                                     dev.friendai.foundation.social.Happening.Importance.HIGH,
-                                    1,
+                                    (int) h.getLevel().getGameTime(),
                                     "death:urgent-during-job",
                                     "you died to a creeper"));
             h.runAfterDelay(80, () -> {
@@ -477,7 +489,7 @@ public class SocialOpeningTests {
                         0,
                         "the advancement remains deferred while the job runs");
                 h.runAfterDelay(
-                        4300,
+                        1_400,
                         () -> h.succeedWhen(() -> {
                             h.assertTrue(
                                     !"wait"
@@ -494,14 +506,12 @@ public class SocialOpeningTests {
         });
     }
 
-    /**
-     * A fresh Russian owner must never receive the invented cave: with no happenings and an empty book, the only
-     * topic available is a neutral question from the bank, and no fabricated recollection may reach the request.
-     */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    /** An empty book still allows a contextual opener, with no example wording or fabricated recollection. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
     public void aFreshRussianOwnerGetsNoInventedMemory(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         runtime.memory().book(owner.getUUID()).ensurePlayer(owner.getUUID(), "social-russian");
         runtime.memory().book(owner.getUUID()).setOwnerLanguage(owner.getUUID(), "Russian");
@@ -509,7 +519,9 @@ public class SocialOpeningTests {
         runtime.sessions().setGatewayOverride(owner.getUUID(), script);
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
 
-        h.runAfterDelay(160, () -> {
+        keepWalking(h, owner);
+        h.runAfterDelay(140, () -> h.assertTrue(socialOpenings(script).isEmpty(), "no opener right after joining"));
+        h.succeedWhen(() -> {
             List<String> openings = socialOpenings(script);
             h.assertFalse(openings.isEmpty(), "an empty book still allows a neutral question");
             for (String opening : openings) {
@@ -518,20 +530,25 @@ public class SocialOpeningTests {
                 h.assertFalse(opening.contains("вспоминаю"), "no fabricated recollection: " + opening);
                 h.assertFalse(opening.contains("копали"), "no fabricated shared work: " + opening);
                 h.assertTrue(
-                        opening.contains("Topic:") && opening.contains("?"),
-                        "the line must be a neutral question, not a statement: " + opening);
+                        opening.contains("Russian") && !opening.contains("Optional owner-reported topic:"),
+                        "the empty book supplies a language without supplying a canned topic: " + opening);
             }
-            h.succeed();
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 900,
+            environment = "friendai-gametest:social_reply_cooldown")
     public void socialOpeningsWaitUntilOwnerLanguageIsKnown(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         // A unique owner keeps this test's journal and social state out of the shared mock-player record.
         ServerPlayer owner = GameTestSupport.onlinePlayer(h, "social-language", 2, 2, 2, true)
                 .player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        // This scenario measures the in-game quiet window; accelerated game ticks do not advance the brain's wall
+        // clock.
+        runtime.config().brain.cooldownMs = 0;
         Script script = new Script();
         runtime.sessions().setGatewayOverride(owner.getUUID(), script);
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
@@ -542,7 +559,7 @@ public class SocialOpeningTests {
                         new dev.friendai.foundation.social.Happening(
                                 dev.friendai.foundation.social.Happening.Kind.DEATH,
                                 dev.friendai.foundation.social.Happening.Importance.HIGH,
-                                0,
+                                (int) h.getLevel().getGameTime(),
                                 "death:before-language",
                                 "you died to a creeper"));
 
@@ -587,7 +604,8 @@ public class SocialOpeningTests {
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void ordinarySmallTalkDoesNotCompeteWithFreeTimePlanning(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         Script script = new Script();
@@ -612,10 +630,11 @@ public class SocialOpeningTests {
      * A fact the owner stated is said back with its source named. The companion may repeat what it was told; it may
      * not present that as something it witnessed.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
     public void anOwnerStatementIsAttributedNotWitnessed(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "social", 2, 2, 2, true).player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         setOwnerLanguage(runtime, owner.getUUID(), "English");
         runtime.memory()
@@ -632,7 +651,8 @@ public class SocialOpeningTests {
         runtime.sessions().setGatewayOverride(owner.getUUID(), script);
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
 
-        h.runAfterDelay(160, () -> {
+        keepWalking(h, owner);
+        h.succeedWhen(() -> {
             List<String> openings = socialOpenings(script);
             h.assertValueEqual(
                     openingsAbout(openings, "You told me earlier: I like building with oak"),
@@ -643,8 +663,213 @@ public class SocialOpeningTests {
                         opening.contains("we like building with oak"),
                         "the companion must not claim the owner's preference as shared experience: " + opening);
             }
+        });
+    }
+
+    private static void keepWalking(GameTestHelper h, ServerPlayer owner) {
+        h.onEachTick(() -> {
+            if (h.getTick() % 450 != 0) return;
+            var pos = h.absoluteVec(new Vec3((h.getTick() / 450 % 2 == 0) ? 2 : 7, 2, 2));
+            owner.teleportTo(pos.x, pos.y, pos.z);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void lowHealthStartsOnePrivateDangerTurnWithoutModelTools(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "health", 2, 2, 2, true);
+        var owner = online.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        owner.setHealth(6.0F);
+
+        h.runAfterDelay(120, () -> {
+            h.assertValueEqual(
+                    openingsAbout(socialOpenings(script), "your health is low"),
+                    1,
+                    "the server observes the live owner's low health once");
+            h.assertValueEqual(script.toolCounts, List.of(0), "the warning cannot start a task");
+            h.assertTrue(
+                    online.drainSystemMessages().stream()
+                            .anyMatch(line -> line.getString().contains("I am back.")),
+                    "the dialogue reply actually reaches the owner");
             h.succeed();
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)
+    public void standingStillEntersTheJournalAfterOneMinute(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, "idle", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+
+        h.runAfterDelay(
+                1_100,
+                () -> h.assertValueEqual(
+                        openingsAbout(socialOpenings(script), "stayed in one spot"),
+                        0,
+                        "a short pause does not count"));
+        h.runAfterDelay(
+                1_300,
+                () -> h.succeedWhen(() -> h.assertValueEqual(
+                        openingsAbout(socialOpenings(script), "stayed in one spot"),
+                        1,
+                        "an actual minute at the same position reaches the dialogue profile")));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = "friendai-gametest:social_dusk")
+    public void theOwnersDimensionClockAnnouncesDusk(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, "dusk", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+
+        // The environment restores the clock. Set the fixture time after the arena's chunks are ready.
+        var level = h.getLevel();
+        level.clockManager().setTotalTicks(level.dimensionType().defaultClock().orElseThrow(), 11_000);
+        h.succeedWhen(() -> h.assertValueEqual(
+                openingsAbout(socialOpenings(script), "daylight is about to end"),
+                1,
+                "dusk must reach the model through the happenings journal"));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void anOwnerWithLowFoodGetsAHungerOpening(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, "hungry", 2, 2, 2, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        owner.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        owner.getFoodData().setFoodLevel(7);
+
+        h.succeedWhen(() -> h.assertValueEqual(
+                openingsAbout(socialOpenings(script), "your hunger bar is low"),
+                1,
+                "the real food bar triggers a hunger event"));
+    }
+
+    private record OpeningFixture(ServerPlayer owner, Script script) {}
+
+    private static OpeningFixture setupOpening(GameTestHelper h, String name) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, name, 2.5, 2, 2.5, true).player();
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        runtime.companions().summon(owner);
+        return new OpeningFixture(owner, script);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void crossingIntoANewBiomeReportsTheActualBiome(GameTestHelper h) {
+        var fixture = setupOpening(h, "biome");
+        BlockPos target = h.absolutePos(new BlockPos(10, 2, 8));
+        var level = h.getLevel();
+        var biome = level.registryAccess()
+                .lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)
+                .getOrThrow(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS);
+        // BiomeManager samples the surrounding quart cells around a block.
+        BlockPos from = target.offset(-4, -4, -4);
+        BlockPos to = target.offset(4, 4, 4);
+        for (int x = from.getX() >> 4; x <= to.getX() >> 4; x++) {
+            for (int z = from.getZ() >> 4; z <= to.getZ() >> 4; z++) {
+                var chunk = level.getChunk(x, z);
+                chunk.fillBiomesFromNoise((bx, by, bz) -> bx >= from.getX() >> 2
+                                && bx <= to.getX() >> 2
+                                && by >= from.getY() >> 2
+                                && by <= to.getY() >> 2
+                                && bz >= from.getZ() >> 2
+                                && bz <= to.getZ() >> 2
+                        ? biome
+                        : chunk.getNoiseBiome(bx, by, bz));
+            }
+        }
+        h.assertTrue(
+                h.getLevel().getBiome(target).is(net.minecraft.world.level.biome.Biomes.MUSHROOM_FIELDS),
+                "the destination biome fixture must be effective");
+
+        h.runAfterDelay(80, () -> {
+            h.assertTrue(socialOpenings(fixture.script()).isEmpty(), "the starting biome is only a baseline");
+            Vec3 destination = Vec3.atBottomCenterOf(target);
+            fixture.owner().teleportTo(destination.x, destination.y, destination.z);
+        });
+        h.runAfterDelay(
+                120,
+                () -> h.succeedWhen(() -> h.assertValueEqual(
+                        openingsAbout(socialOpenings(fixture.script()), "you entered the mushroom fields biome"),
+                        1,
+                        "entering a new biome must supply its actual registered identity")));
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = "friendai-gametest:social_structure")
+    public void aLoadedStructureReferenceSuppliesDiscoveryEvidence(GameTestHelper h) {
+        var fixture = setupOpening(h, "structure");
+        var level = h.getLevel();
+        BlockPos pos = fixture.owner().blockPosition();
+        var chunk = level.getChunkAt(pos);
+        var structure = level.registryAccess()
+                .lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                .getOrThrow(net.minecraft.world.level.levelgen.structure.BuiltinStructures.FORTRESS)
+                .value();
+        var piece = new net.minecraft.world.level.levelgen.structure.structures.NetherFortressPieces.StartPiece(
+                net.minecraft.util.RandomSource.create(40), pos.getX(), pos.getZ());
+        piece.move(0, pos.getY() - piece.getBoundingBox().minY(), 0);
+        var start = new net.minecraft.world.level.levelgen.structure.StructureStart(
+                structure,
+                chunk.getPos(),
+                0,
+                new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(List.of(piece)));
+        var oldStarts = new java.util.HashMap<>(chunk.getAllStarts());
+        var oldReferences = new java.util.HashMap<>(chunk.getAllReferences());
+        var fixtureReferences = new java.util.HashMap<>(oldReferences);
+        var fortressReferences = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        fortressReferences.add(chunk.getPos().pack());
+        fixtureReferences.put(structure, fortressReferences);
+        chunk.setStartForStructure(structure, start);
+        chunk.setAllReferences(fixtureReferences);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertValueEqual(
+                        openingsAbout(socialOpenings(fixture.script()), "you are near a fortress"),
+                        1,
+                        "the nearby loaded structure's start and bounds must reach the model"))
+                .thenExecute(() -> {
+                    // Later environment batches can reuse nearby chunks.
+                    chunk.setAllStarts(oldStarts);
+                    chunk.setAllReferences(oldReferences);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)
+    public void aClosedRouteReportsMovementInsteadOfStandingStill(GameTestHelper h) {
+        var fixture = setupOpening(h, "circling");
+        var points =
+                List.of(new Vec3(9.5, 2, 2.5), new Vec3(9.5, 2, 9.5), new Vec3(2.5, 2, 9.5), new Vec3(2.5, 2, 2.5));
+        for (int i = 0; i < points.size(); i++) {
+            Vec3 absolute = h.absoluteVec(points.get(i));
+            h.runAfterDelay(200 * (i + 1), () -> fixture.owner().teleportTo(absolute.x, absolute.y, absolute.z));
+        }
+        h.runAfterDelay(
+                1_300,
+                () -> h.succeedWhen(() -> h.assertValueEqual(
+                        openingsAbout(socialOpenings(fixture.script()), "you have walked around and returned"),
+                        1,
+                        "a minute-long closed route needs the looping observation")));
     }
 
     /**

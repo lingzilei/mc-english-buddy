@@ -5,6 +5,7 @@ import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.world.movement.LevelCellView;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +25,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -48,10 +51,12 @@ public final class CompanionManager {
             List<dev.friendai.features.crafting.StationLease.Kept> leases,
             ExecutionCoordinator.DeliveryDeathCarry delivery) {}
 
+    private record PendingDeath(UUID entity, ResourceKey<Level> dimension) {}
+
     private final MinecraftServer server;
     private ServerRuntime runtime;
     private final Map<UUID, CompanionEntity> byOwner = new HashMap<>();
-    private final Map<UUID, UUID> pendingDeaths = new HashMap<>();
+    private final Map<UUID, PendingDeath> pendingDeaths = new HashMap<>();
     private final Map<UUID, TransientCarry> transientCarry = new HashMap<>();
     private final List<Listener> listeners = new ArrayList<>();
 
@@ -97,8 +102,8 @@ public final class CompanionManager {
             return;
         }
         CompanionEntity existing = byOwner.get(owner);
-        UUID dyingEntity = pendingDeaths.get(owner);
-        if (dyingEntity != null && !dyingEntity.equals(entity.getUUID())) {
+        PendingDeath pending = pendingDeaths.get(owner);
+        if (pending != null && !pending.entity().equals(entity.getUUID())) {
             pendingDeaths.remove(owner);
         }
         if (existing != null && existing != entity && !existing.isRemoved()) {
@@ -157,7 +162,7 @@ public final class CompanionManager {
                                         .map(CompanionEntity.DeathDrop::deliveryItemId)
                                         .filter(java.util.Objects::nonNull)
                                         .collect(java.util.stream.Collectors.toUnmodifiableSet()))));
-        pendingDeaths.put(owner, companion.getUUID());
+        pendingDeaths.put(owner, new PendingDeath(companion.getUUID(), level.dimension()));
     }
 
     private DeathRecord deathOf(
@@ -186,7 +191,7 @@ public final class CompanionManager {
                 killer,
                 level.getGameTime(),
                 drops,
-                respawnPointOf(companion.ownerUuid(), level));
+                respawnPointOf(companion.ownerUuid()));
     }
 
     /**
@@ -201,8 +206,8 @@ public final class CompanionManager {
         return level.getFluidState(pos).is(FluidTags.LAVA) || state.is(Blocks.FIRE) || state.is(Blocks.LAVA);
     }
 
-    /** The checkpoint respawn will use, recorded at death so the prompt can say where the body came back. */
-    private DeathRecord.Respawn respawnPointOf(@Nullable UUID owner, ServerLevel level) {
+    /** The configured fallback checkpoint at the time of death. */
+    private DeathRecord.Respawn respawnPointOf(@Nullable UUID owner) {
         if (owner == null) {
             return null;
         }
@@ -219,11 +224,12 @@ public final class CompanionManager {
     /** Replaces eligible dead companions after their entity-unload callback has removed the old index entry. */
     public void tick() {
         CompanionLifeData life = runtime().companionLife();
-        for (Map.Entry<UUID, UUID> entry : new ArrayList<>(pendingDeaths.entrySet())) {
+        for (Map.Entry<UUID, PendingDeath> entry : new ArrayList<>(pendingDeaths.entrySet())) {
             UUID owner = entry.getKey();
+            PendingDeath death = entry.getValue();
             CompanionEntity indexed = byOwner.get(owner);
             if (indexed != null && !indexed.isRemoved()) {
-                if (!indexed.getUUID().equals(entry.getValue())) {
+                if (!indexed.getUUID().equals(death.entity())) {
                     pendingDeaths.remove(owner);
                 }
                 continue;
@@ -233,22 +239,32 @@ public final class CompanionManager {
                 pendingDeaths.remove(owner);
                 continue;
             }
-            if (respawn(owner, life)) {
+            if (respawn(owner, life, death.dimension())) {
                 pendingDeaths.remove(owner);
             }
         }
     }
 
-    private boolean respawn(UUID owner, CompanionLifeData life) {
+    private boolean respawn(UUID owner, CompanionLifeData life, ResourceKey<Level> deathDimension) {
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
-        CompanionLifeData.RespawnPoint point = life.respawnPoint(owner).orElse(null);
-        if (point != null) {
-            ServerLevel checkpointLevel = server.getLevel(point.dimension());
-            if (checkpointLevel != null) {
-                spawn = bedSpawnSpot(checkpointLevel, point.bed());
-                if (spawn != null) {
-                    level = checkpointLevel;
+        ServerPlayer player = server.getPlayerList().getPlayer(owner);
+        if (player != null && player.isAlive() && player.level().dimension().equals(deathDimension)) {
+            ServerLevel ownerLevel = player.level();
+            spawn = nearbySpawnSpot(ownerLevel, player.blockPosition());
+            if (spawn != null) {
+                level = ownerLevel;
+            }
+        }
+        if (spawn == null) {
+            CompanionLifeData.RespawnPoint point = life.respawnPoint(owner).orElse(null);
+            if (point != null) {
+                ServerLevel checkpointLevel = server.getLevel(point.dimension());
+                if (checkpointLevel != null) {
+                    spawn = bedSpawnSpot(checkpointLevel, point.bed());
+                    if (spawn != null) {
+                        level = checkpointLevel;
+                    }
                 }
             }
         }
@@ -276,6 +292,27 @@ public final class CompanionManager {
         runtime().sessions().onEntityReplaced(owner);
         restoreCarry(companion, owner);
         return true;
+    }
+
+    private static final int OWNER_RESPAWN_RADIUS = 4;
+
+    /** Search near the owner's feet without loading chunks or mistaking the surface above a cave for nearby ground. */
+    @Nullable
+    private static BlockPos nearbySpawnSpot(ServerLevel level, BlockPos feet) {
+        for (BlockPos pos :
+                BlockPos.withinBoxByManhattanDistance(feet, OWNER_RESPAWN_RADIUS, 1, OWNER_RESPAWN_RADIUS)) {
+            if (pos.getX() == feet.getX() && pos.getZ() == feet.getZ()) {
+                continue;
+            }
+            if (!level.isOutsideBuildHeight(pos.below())
+                    && !level.isOutsideBuildHeight(pos.above())
+                    && level.getWorldBorder().isWithinBounds(new AABB(pos))
+                    && freeStandingCell(level, pos)
+                    && !LevelCellView.hazardous(level.getBlockState(pos.below()))) {
+                return pos.immutable();
+            }
+        }
+        return null;
     }
 
     /** Applies the pending body, furnaces and leases to a freshly created companion and clears the record. */
@@ -355,19 +392,22 @@ public final class CompanionManager {
 
     private static BlockPos safeSpawnSpot(ServerLevel level, List<BlockPos> candidates) {
         for (BlockPos pos : candidates) {
-            BlockPos below = pos.below();
-            if (!level.hasChunkAt(pos) || !level.hasChunkAt(pos.above()) || !level.hasChunkAt(below)) {
-                continue;
-            }
-            if (level.getBlockState(pos).isAir()
-                    && level.getBlockState(pos.above()).isAir()
-                    && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                    && level.getEntities(null, new AABB(pos).expandTowards(0, 1, 0))
-                            .isEmpty()) {
+            if (freeStandingCell(level, pos)) {
                 return pos;
             }
         }
         return null;
+    }
+
+    private static boolean freeStandingCell(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos)) {
+            return false;
+        }
+        BlockPos below = pos.below();
+        return level.getBlockState(pos).isAir()
+                && level.getBlockState(pos.above()).isAir()
+                && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
+                && level.getEntities(null, new AABB(pos).expandTowards(0, 1, 0)).isEmpty();
     }
 
     /** Spawns a companion next to the owner, or calls an existing companion over on foot. */

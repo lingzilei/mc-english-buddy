@@ -664,6 +664,23 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         entryFor(owner).ifPresent(session -> session.brain().post(event));
     }
 
+    public boolean trySocialOpening(
+            UUID owner,
+            BrainEvent.SocialOpening opening,
+            java.util.function.BooleanSupplier mayDeliver,
+            java.util.function.Consumer<String> delivered) {
+        return entryFor(owner)
+                .map(session -> session.brain()
+                        .trySocialOpening(
+                                opening,
+                                session.gatewayOverride() == null
+                                        ? gateways.dialogue(session)
+                                        : session.gatewayOverride(),
+                                mayDeliver,
+                                delivered))
+                .orElse(false);
+    }
+
     private CompanionSession session(UUID owner) {
         return sessions.getOrCreate(owner, id -> new CompanionSession(id, memory.book(id)));
     }

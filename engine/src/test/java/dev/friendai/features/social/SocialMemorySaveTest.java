@@ -13,6 +13,18 @@ import org.junit.jupiter.api.Test;
 
 class SocialMemorySaveTest {
     @Test
+    void explorationKeysSurviveAlongsideOlderTopicData() {
+        var old = SocialMemorySave.decode("{\"raised\":[\"oak\"],\"taste\":{\"oak\":2}}")
+                .orElseThrow();
+        assertTrue(old.visits().isEmpty());
+        var visits =
+                java.util.Set.of("biome:minecraft:plains", "structure:minecraft:overworld:minecraft:village_plains:1");
+        var extended = new SocialMemorySave(old.raised(), old.taste(), visits);
+
+        assertEquals(extended, SocialMemorySave.decode(extended.encode()).orElseThrow());
+    }
+
+    @Test
     void encodeDecodeKeepsRaisedOrderAndTasteWeights() {
         List<String> raised = List.of("first subject", "second subject", "third subject");
         Map<String, Integer> taste = new LinkedHashMap<>();

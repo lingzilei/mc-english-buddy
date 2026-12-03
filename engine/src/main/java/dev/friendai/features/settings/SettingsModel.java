@@ -260,6 +260,14 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.chat.listen_all", "chat", "listen", "eavesdrop", "nearby"));
         entries.add(basic("friendai.config.chat.guests_enabled", "chat", "guests", "strangers", "players"));
         entries.add(basic("friendai.config.chat.ambient_speech", "chat", "ambient", "chatter", "idle"));
+        entries.add(basic(
+                "friendai.config.chat.proactive_chat_frequency",
+                "chat",
+                "chatter",
+                "pace",
+                "quiet",
+                "normal",
+                "chatty"));
         entries.add(advanced("friendai.config.chat.hearing_radius", "chat", "radius", "hearing", "distance", "range"));
         entries.add(advanced("friendai.config.chat.max_reply_chars", "chat", "reply", "length", "chars"));
         entries.add(advanced("friendai.config.chat.guest_cooldown_seconds", "chat", "cooldown", "delay", "guests"));

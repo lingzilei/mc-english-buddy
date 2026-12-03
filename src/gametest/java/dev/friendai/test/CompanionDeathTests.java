@@ -110,18 +110,23 @@ public class CompanionDeathTests {
     /** A floor with a valid bed at the far edge, so the manager has somewhere to respawn inside the test area. */
     private static ServerPlayer ready(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        setRespawnBed(h, owner);
+        return owner;
+    }
+
+    private static BlockPos setRespawnBed(GameTestHelper h, ServerPlayer owner) {
         h.setBlock(new BlockPos(BED_X, BED_Y, BED_Z), Blocks.BED.red().defaultBlockState());
         h.setBlock(
                 new BlockPos(BED_X, BED_Y, BED_Z - 1),
                 Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
-        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        BlockPos bed = h.absolutePos(new BlockPos(BED_X, BED_Y, BED_Z));
         GameTestSupport.runtime(h.getLevel().getServer())
                 .companionLife()
                 .setRespawnPoint(
                         owner.getUUID(),
-                        new CompanionLifeData.RespawnPoint(
-                                h.getLevel().dimension(), h.absolutePos(new BlockPos(BED_X, BED_Y, BED_Z))));
-        return owner;
+                        new CompanionLifeData.RespawnPoint(h.getLevel().dimension(), bed));
+        return bed;
     }
 
     private static void kill(CompanionEntity companion, GameTestHelper h) {
@@ -349,6 +354,73 @@ public class CompanionDeathTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void autoRespawnPrefersSafeGroundNearAnOnlineOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "near-respawn", 2.5, 2, 2.5, true)
+                .player();
+        setRespawnBed(h, owner);
+        CompanionManager manager = GameTestSupport.runtime(h).companions();
+        CompanionEntity companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        // All the closest standing cells except the owner's own stand over magma.
+        for (int x = 1; x <= 3; x++) {
+            for (int z = 1; z <= 3; z++) {
+                if (x != 2 || z != 2) h.setBlock(x, 1, z, Blocks.MAGMA_BLOCK);
+            }
+        }
+        kill(companion, h);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        replacement(manager, owner.getUUID(), dead).isPresent(), "the companion should respawn"))
+                .thenExecute(() -> {
+                    CompanionEntity revived =
+                            replacement(manager, owner.getUUID(), dead).orElseThrow();
+                    h.assertTrue(revived.distanceTo(owner) < 5, "the replacement should appear beside the owner");
+                    h.assertTrue(
+                            h.getLevel()
+                                    .getBlockState(revived.blockPosition().below())
+                                    .is(Blocks.STONE),
+                            "the replacement should stand on safe ground instead of magma");
+                    h.assertFalse(
+                            revived.getBoundingBox().intersects(owner.getBoundingBox()),
+                            "the replacement should have room beside the owner");
+                    h.getLevel().getServer().getPlayerList().remove(owner);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void autoRespawnFallsBackToTheBedWhenTheOwnerHasNoNearbyGround(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "bed-respawn", 5.5, 2, 5.5, true)
+                .player();
+        BlockPos bed = setRespawnBed(h, owner);
+        CompanionManager manager = GameTestSupport.runtime(h).companions();
+        CompanionEntity companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        owner.setNoGravity(true);
+        Vec3 airborne = h.absoluteVec(new Vec3(5.5, 6, 5.5));
+        owner.teleportTo(airborne.x, airborne.y, airborne.z);
+        kill(companion, h);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        replacement(manager, owner.getUUID(), dead).isPresent(), "the companion should respawn"))
+                .thenExecute(() -> {
+                    CompanionEntity revived =
+                            replacement(manager, owner.getUUID(), dead).orElseThrow();
+                    var facing = h.getLevel().getBlockState(bed).getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    BlockPos spawn = revived.blockPosition();
+                    h.assertTrue(
+                            spawn.distSqr(bed) == 1 || spawn.distSqr(bed.relative(facing)) == 1,
+                            "with no supported landing by the owner, respawn must be adjacent to the foot or head");
+                    h.getLevel().getServer().getPlayerList().remove(owner);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void deathDropsLootButKeepsBodyState(GameTestHelper h) {
         ServerPlayer owner = ready(h);
         CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
@@ -386,6 +458,9 @@ public class CompanionDeathTests {
         UUID dead = companion.getUUID();
 
         kill(companion, h);
+        // A nearby replacement can reclaim the item entities before the first observation.
+        // Decline recovery here so the assertions measure the death and restored body only.
+        CompanionCarryData.get(h.getLevel().getServer()).setRefuseRecovery(owner.getUUID(), true);
 
         h.succeedWhen(() -> {
             Optional<CompanionEntity> back = replacement(manager, owner.getUUID(), dead);
@@ -559,6 +634,9 @@ public class CompanionDeathTests {
         int expected = carried;
 
         kill(companion, h);
+        // A nearby replacement can reclaim the item entities before the first observation.
+        // Decline recovery here so the assertions measure the death and restored body only.
+        CompanionCarryData.get(h.getLevel().getServer()).setRefuseRecovery(owner.getUUID(), true);
 
         h.succeedWhen(() -> {
             List<ItemEntity> drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, spot);
