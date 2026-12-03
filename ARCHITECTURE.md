@@ -35,7 +35,7 @@ The root Gradle project remains the Loom mod and uses `loom.splitEnvironmentSour
 | Tasks | `task/Task`, `server/execution/ExecutionCoordinator`, `server/execution/persistence/`, and feature-owned `features/*/minecraft/task/`. |
 | LLM access | Engine `agent/llm` models, protocols and provider routing; root adapters `llm/LlmClient` and `llm/http/HttpTransport`. |
 | The companion | `entity/CompanionEntity`, `entity/CompanionManager`. |
-| Places | `features/places/minecraft/PlaceService` (server-thread entry point with injected owner-book/settings providers, and the `task/PlaceLookup` implementation), `engine/.../features/places/PlaceRegistry` (the book), `engine/.../foundation/places/PlaceProtection` (which place refuses an autonomous job), `client/ui/PlacesTab`. |
+| Places | `features/places/minecraft/PlaceService` (server-thread entry point with injected owner-book/settings providers, and the `task/PlaceLookup` implementation), `engine/.../features/places/PlaceRegistry` (the book), `engine/.../foundation/places/PlaceProtection` (which place refuses an autonomous job), `client/ui/PlacesTab`. `features/places/minecraft/OwnerLandmarkWatch` looks at each online owner once a second and, through the same `PlaceService`, keeps `home` on the bed that set their respawn point and remembers each village they enter as `village`, `village 2`, … (pure choice in `engine/.../features/places/OwnerLandmarks`); each new or moved place becomes one `WorldNotice` the companion words itself. |
 | Search | `engine/.../features/knowledge/search/` (targets, ranking, hint, escort, budget, and the resumable `SearchSession`/`SearchLedger`), `features/acquisition/minecraft/task/ResourceSearchDriver` and `SearchResourceTask` (with its restart checkpoint), `features/acquisition/minecraft/tool/ResourceTools`. |
 | Storage | `engine/.../features/storage/` (bounded `StorageIndex`, `StorageTargets`, `StorageText`), `features/inventory/minecraft/storage/StorageIndexService` (query view over the knowledge store's container observations), `StorageTools` (`find_stored_item`, `move_items`, `check_containers`, coordinate-free take/store), `task/interact/ContainerTour`, `task/interact/ContainerTakeRun` (the bounded candidate walk both coordinate-free take paths use), and `ContainerAccess.refreshLive` (the five-minute live view). |
 | Commands | `command/FriendaiCommands`, `command/PlaceCommand`. |
@@ -386,6 +386,17 @@ latest speech both start an eight-second pause. Idle chat requires 60 seconds of
 after owner work. Quiet keeps safety and legacy news and disables idle chat, dusk and discovery. Normal also allows
 idle chat, dusk and discovery. Chatty adds stationary and looping movement observations. Save the frequency
 under `chat.proactiveChatFrequency`. Use `chat.ambientSpeech` as the main switch.
+
+The guide's look is a third kind of opening, after news and before idle chat: `SocialOpening.coaching` asks the
+model which step of the beginner route the owner is on and for one short line or `[silent]`, with no tools. It runs
+only while the owner is near, the companion has no owner job, free time is off and nothing is dangerous, every
+`coach.intervalSec` seconds (150 by default) and at most `coach.maxPerHour` times an hour (24). It shares the
+cadence's hour cap and gaps, waits 30 seconds after either speaker and 60 seconds after any other opening, and is
+answered by `coach.profile`, or the active profile when unset, never by `agent.events`. Its facts are the owner's
+own `OwnerProgress` lines in the perception: the backpack summed per item (at most 12 kinds, 300 characters) and the
+vanilla beginner steps reached (300 characters), read from advancements and statistics. Only the owner's focus
+carries them. Its model requests are recorded under the route `COACH` in `llm.usage`, apart from chat. A look that
+cannot start (no model answers the guide) waits one more interval, so it never holds small talk back.
 
 Proactive openings use the configured companion language and its normal hint rule. With automatic language,
 they use the owner's learned language. The same effective language selects a local small-talk fallback.

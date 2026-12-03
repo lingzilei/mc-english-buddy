@@ -32,7 +32,6 @@
   "friendai.companion.died": "%s погиб. Призови снова: /friendai summon",
   "friendai.companion.died.auto_respawn": "%s выбыл из строя! Скоро вернётся!",
   "friendai.companion.too_far": "Компаньон слишком далеко, чтобы вас услышать.",
-  "friendai.companion.goal_blocked": "Я застрял на «%s». Что мне делать?",
   "friendai.companion.recovery_blocked": "Я не могу это преодолеть: %s. Скажи, что мне изменить.",
   "friendai.companion.plan_waiting": "План №%s ждёт выполнения задачи №%s: %s",
   "friendai.agent.plan_queued": "Хорошо! Сейчас займусь.",

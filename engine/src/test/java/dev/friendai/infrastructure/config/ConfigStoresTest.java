@@ -126,7 +126,7 @@ class ConfigStoresTest {
         ConfigStores.server(path).load();
 
         JsonObject saved = json(path);
-        assertEquals(26, saved.get("version").getAsInt());
+        assertEquals(ServerConfig.VERSION, saved.get("version").getAsInt());
         JsonObject companion = saved.getAsJsonObject("companion");
         assertEquals(11, companion.get("respawnDelaySec").getAsInt());
         assertEquals(16, companion.get("respawnThreatRadius").getAsInt());
@@ -267,6 +267,34 @@ class ConfigStoresTest {
                 "an unknown field of the old file survives the upgrade");
         assertEquals(
                 "off", json(path).getAsJsonObject("memory").get("retrieval").getAsString());
+    }
+
+    @Test
+    void schema26GainsTheGuideAndAutomaticPlacesOnByDefaultAndKeepsEveryOtherChoice() throws IOException {
+        Path path = dir.resolve("server-26-coach.json");
+        Files.writeString(path, """
+                {"version":26,"chat":{"ambientSpeech":false},"agent":{"goalTickSec":120},
+                 "places":{"maxPlaces":64},"custom":{"x":1}}
+                """);
+        var store = ConfigStores.server(path);
+        ServerConfig config = store.load();
+
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertTrue(config.coach.enabled, "the guide is on unless the owner turns it off");
+        assertEquals(150, config.coach.intervalSec);
+        assertEquals(24, config.coach.maxPerHour);
+        assertEquals(null, config.coach.profile, "the active profile answers by default");
+        assertFalse(config.chat.ambientSpeech, "the owner's ambient switch is kept");
+        assertEquals(120, config.agent.goalTickSec);
+        assertTrue(config.places.rememberHome, "home is remembered unless the owner turns it off");
+        assertTrue(config.places.rememberVillages, "villages are remembered unless the owner turns it off");
+        assertEquals(80, config.places.villageRadius);
+        assertEquals(64, config.places.maxPlaces, "the owner's place limit is kept");
+
+        store.save(config);
+        assertEquals(1, json(path).getAsJsonObject("custom").get("x").getAsInt(), "an unknown field survives");
+        assertTrue(json(path).getAsJsonObject("coach").get("enabled").getAsBoolean());
+        assertTrue(json(path).getAsJsonObject("places").get("rememberHome").getAsBoolean());
     }
 
     @Test

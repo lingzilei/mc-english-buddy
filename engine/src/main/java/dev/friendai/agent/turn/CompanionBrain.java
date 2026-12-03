@@ -155,6 +155,8 @@ public final class CompanionBrain {
     private CompletableFuture<PlanProposal> plannerFuture;
     /** A social batch answers with words only: no schema is sent and no tool call is accepted. */
     private boolean socialTurn;
+    /** A coaching opening: its requests are billed under their own route so its cost shows apart from chat. */
+    private boolean coachTurn;
 
     private java.util.function.BooleanSupplier socialDelivery;
     private java.util.function.Consumer<String> socialSpoken;
@@ -892,6 +894,10 @@ public final class CompanionBrain {
         return social;
     }
 
+    private static boolean isCoaching(List<BrainEvent> batch) {
+        return batch.stream().anyMatch(event -> event instanceof BrainEvent.SocialOpening opening && opening.coach());
+    }
+
     /** Events a words-only reply can absorb whole: a notice, a taught run, a stop or a success. */
     private static boolean reportsNothingToActOn(BrainEvent event) {
         return event instanceof BrainEvent.WorldNotice
@@ -1171,7 +1177,9 @@ public final class CompanionBrain {
                 0L);
         decision = withEventToolContext(
                 router.route(turnSignals, agentSettings.get().plannerMode()), batch);
-        LlmGateway eventSpeech = turnKind == TurnKind.EVENT ? eventsGateway.get() : null;
+        // A coaching opening is answered by the profile the server chose for it, never by the event profile.
+        coachTurn = isCoaching(batch);
+        LlmGateway eventSpeech = turnKind == TurnKind.EVENT && !coachTurn ? eventsGateway.get() : null;
         eventProfileTurn = eventSpeech != null
                 && batch.stream()
                         .allMatch(event -> CompanionSpeechPolicy.isInformational(
@@ -1732,8 +1740,8 @@ public final class CompanionBrain {
             // schema the budget had to drop is as unavailable as one routing never sent.
             offeredTools = fittedTools.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             observe(o -> o.onRequest(prompt, fittedHistory, fittedTools));
-            RequestTelemetry telemetry =
-                    telemetryFor(gen, turnSeq, decision.mode().name());
+            RequestTelemetry telemetry = telemetryFor(
+                    gen, turnSeq, coachTurn ? "COACH" : decision.mode().name());
             requestIdForGeneration = telemetry.requestId();
             requestIdGeneration = gen;
             streamedTurn = false;
@@ -2125,10 +2133,9 @@ public final class CompanionBrain {
                         .filter(java.util.Objects::nonNull)
                         .map(ToolCall::normalized)
                         .toList();
-        if (calls.isEmpty() && spoken == null) {
-            answerIdleGoal();
-            if (replyAfterSilence(gen)) return;
-        }
+        // A silent answer to the idle-goal nudge stays silent: the turn ends "silent" in the log, and the unchanged
+        // goal is not nudged again, so no fixed line is put in front of a player who did not ask.
+        if (calls.isEmpty() && spoken == null && replyAfterSilence(gen)) return;
         Message heldAssistant = null;
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
@@ -2476,21 +2483,6 @@ public final class CompanionBrain {
         while (recentSpeech.size() > RECENT_SPEECH_LINES) {
             recentSpeech.removeLast();
         }
-    }
-
-    /**
-     * A turn opened by the queue-idle goal nudge exists to repair the plan or to say what blocks it. When the
-     * model answers silently the owner sees a companion that stands still and says nothing, so the blocked
-     * line comes from the mod instead.
-     */
-    private void answerIdleGoal() {
-        if (!(turnEvent instanceof BrainEvent.GoalTick tick)) {
-            return;
-        }
-        // The blocker names the owner's own goal, so it stays owner-only even when the turn was not private.
-        speakSafely("blocked goal", () -> speaker.say(UserMessage.of("friendai.companion.goal_blocked", tick.goal())));
-        observe(o -> o.onDirectLine("friendai.companion.goal_blocked"));
-        turnReplyDelivered = true;
     }
 
     /**

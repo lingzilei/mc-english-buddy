@@ -41,6 +41,8 @@ public final class TurnRouter {
     private static final Pattern DECLARATIVE = Pattern.compile(
             "^[a-z]+(?: [a-z]+){0,2} (?:is|are|was|were|has|have|looks?|seems?|can|could|will|would)\\b");
     private static final Set<String> PRIMARY_COMMANDS = Set.of("take", "grab", "go", "find");
+    /** "remember this is home", "remember here": an order to write the spot down, not a remark about it. */
+    private static final Pattern REMEMBER_SPOT = Pattern.compile("^remember (?:this|here)\\b");
 
     private final IntentVocabulary vocabulary;
     private final PlanningPolicy planningPolicy;
@@ -89,6 +91,7 @@ public final class TurnRouter {
             text = text.substring(action.end());
             direct = true;
         }
+        if (REMEMBER_SPOT.matcher(text).find()) return true;
         var item = ITEM_REQUEST.matcher(text);
         if (item.find()) {
             return tokens(text.substring(item.end())).stream()

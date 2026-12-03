@@ -452,7 +452,9 @@ public sealed interface BrainEvent {
 
     /**
      * An unprompted line the companion may say: what happened, a topic of its own, or both, with no tools and at most
-     * one question. The owner can switch ambient speech off; a refusal is a switch, never a prompt hint.
+     * one question. The owner can switch ambient speech off; a refusal is a switch, never a prompt hint. A coaching
+     * opening is the guide's periodic look at the owner's progress: it carries no happenings and no topic, may stay
+     * silent, and is answered by the profile the server chose for coaching.
      */
     record SocialOpening(
             Urgency urgency,
@@ -461,7 +463,8 @@ public sealed interface BrainEvent {
             boolean mayAsk,
             String language,
             String fallback,
-            boolean advancement)
+            boolean advancement,
+            boolean coach)
             implements BrainEvent {
         public enum Urgency {
             DANGER,
@@ -473,6 +476,22 @@ public sealed interface BrainEvent {
             this(urgency, happenings, topic, mayAsk, "", "", false);
         }
 
+        public SocialOpening(
+                Urgency urgency,
+                java.util.List<String> happenings,
+                String topic,
+                boolean mayAsk,
+                String language,
+                String fallback,
+                boolean advancement) {
+            this(urgency, happenings, topic, mayAsk, language, fallback, advancement, false);
+        }
+
+        /** The guide's periodic look at the owner's progress; there is no canned fallback line. */
+        public static SocialOpening coaching(String language, boolean mayAsk) {
+            return new SocialOpening(Urgency.ORDINARY, java.util.List.of(), "", mayAsk, language, "", false, true);
+        }
+
         public SocialOpening {
             happenings = happenings == null ? java.util.List.of() : java.util.List.copyOf(happenings);
             topic = topic == null ? "" : topic;
@@ -480,6 +499,15 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
+            if (coach) {
+                return "[event] coach: you are also your owner's guide in this game. From their backpack and progress"
+                        + " lines in the perception, and from any coaching instruction skill you have, work out which"
+                        + " step of the beginner route they are on and the one next thing worth doing together. Say"
+                        + " one short, friendly line that invites them to it, with at most one simple English phrase"
+                        + " for them to try, or reply exactly [silent] if nothing is worth saying now. No tools, no"
+                        + " task, no coordinates, never repeat yourself, and never invent progress they have not made."
+                        + (mayAsk ? "" : " Do not ask a question this time.");
+            }
             StringBuilder line =
                     new StringBuilder("[event] social: say one short line to your owner, or reply exactly [silent]."
                             + " No tools, no task, no coordinates, never repeat yourself."

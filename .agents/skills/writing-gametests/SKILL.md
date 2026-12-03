@@ -16,6 +16,7 @@ GameTests share one world and run in parallel.
 - Use `GameTestSupport.mockPlayerAt(...)`: mock players log in at the world origin, in an unloaded area.
 - Load extra chunks explicitly when entities must move farther. Add `GameTestSupport.enclose(h, y, size, height)` when a hurt or fleeing mob could run off the edge.
 - A test that changes server settings needs its own `friendai-gametest:config` environment resource under `src/gametest/resources/data/friendai-gametest/test_environment/`. Minecraft restores saved configuration at batch teardown, including after a failure. Assert on the test's own entity, owner or chunk ticket.
+- The run starts with the guide (`coach.enabled`) off, because a look before a small-talk test's opening holds it past its window. A guide test turns it on in its own config environment.
 
 ## Arena and coordinates
 

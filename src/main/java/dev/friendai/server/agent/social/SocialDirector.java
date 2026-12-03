@@ -33,7 +33,11 @@ import java.util.UUID;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Picks an observed reason to speak, or offers an idle opening through the same owner-only brain turn. */
+/**
+ * Picks an observed reason to speak, or offers an idle opening through the same owner-only brain turn. News and
+ * warnings come first; the guide's periodic look at the owner's progress comes next; small talk fills the rest. All
+ * three share one cadence, so they never stack.
+ */
 public final class SocialDirector {
     private static final int LOOK_EVERY_TICKS = 20;
     private static final int REPORT_EVERY_TICKS = 24_000;
@@ -150,11 +154,65 @@ public final class SocialDirector {
                     "",
                     fact.kind() == Kind.ADVANCEMENT);
             if (start(runtime, companion, player, state, now, opening, fact, null)) state.consume(fact.key());
-        } else if (!activeJob
-                && !runtime.freeTime().state(owner).on()
-                && state.pace.maySpeak(frequency, now, null, dangerAround)) {
+        } else if (activeJob || runtime.freeTime().state(owner).on()) {
+            return;
+        } else if (coachDue(runtime, state, frequency, now, dangerAround)) {
+            coach(runtime, companion, player, state, language, now);
+        } else if (state.pace.maySpeak(frequency, now, null, dangerAround)) {
             openTopic(runtime, companion, player, owner, state, language, now);
         }
+    }
+
+    private static boolean coachDue(
+            ServerRuntime runtime, State state, ProactiveChatFrequency frequency, long now, boolean dangerAround) {
+        var coach = runtime.config().coach;
+        return coach.enabled
+                && state.pace.mayCoach(frequency, now, coach.intervalSec * 20, coach.maxPerHour, dangerAround);
+    }
+
+    /**
+     * One look at the owner's progress through the coaching profile: a short line or silence, never a task. A look
+     * that cannot start (no model answers the guide) is put off one interval, so it never stands in small talk's way.
+     */
+    private void coach(
+            ServerRuntime runtime,
+            CompanionEntity companion,
+            ServerPlayer player,
+            State state,
+            String language,
+            long now) {
+        int speechRevision = state.pace.speechRevision();
+        var level = player.level();
+        boolean started = runtime.sessions()
+                .trySocialOpening(
+                        player.getUUID(),
+                        SocialOpening.coaching(language, state.pace.mayAskQuestion()),
+                        () -> runtime.config().coach.enabled
+                                && !ownerJobActive(companion)
+                                && stillOpen(runtime, companion, player, level, state, speechRevision)
+                                && !dangerAround(companion, player),
+                        spoken -> {
+                            state.activity.line(false);
+                            if (TopicBank.asks(spoken)) state.pace.questionDelivered();
+                        });
+        if (started) state.pace.recordCoach(now);
+        else state.pace.coachSkipped(now);
+    }
+
+    /** The delivery checks every proactive line repeats on the server thread just before it is spoken. */
+    private static boolean stillOpen(
+            ServerRuntime runtime,
+            CompanionEntity companion,
+            ServerPlayer player,
+            ServerLevel level,
+            State state,
+            int speechRevision) {
+        return runtime.config().chat.ambientSpeech
+                && state.pace.speechRevision() == speechRevision
+                && companion.owner().orElse(null) == player
+                && player.level() == level
+                && canHear(runtime, companion, player)
+                && available(player);
     }
 
     private Happening nextFact(
@@ -267,15 +325,10 @@ public final class SocialDirector {
                 .trySocialOpening(
                         owner,
                         opening,
-                        () -> runtime.config().chat.ambientSpeech
-                                && ConversationCadence.enabled(
+                        () -> ConversationCadence.enabled(
                                         ProactiveChatFrequency.parse(runtime.config().chat.proactiveChatFrequency),
                                         kind)
-                                && state.pace.speechRevision() == speechRevision
-                                && companion.owner().orElse(null) == player
-                                && player.level() == level
-                                && canHear(runtime, companion, player)
-                                && available(player)
+                                && stillOpen(runtime, companion, player, level, state, speechRevision)
                                 && (ConversationCadence.danger(kind) || !dangerAround(companion, player))
                                 && (fact == null
                                         || (!expired(

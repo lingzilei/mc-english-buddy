@@ -111,19 +111,22 @@ public final class ToolCatalog {
         return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.BODY);
     }
 
-    /** The groups a question with no action in it starts with: read the world, memory and the inventory. */
+    /**
+     * The groups a question with no action in it starts with: read the world, memory and the inventory, and look up a
+     * recipe, because "how do I make a bed?" is a question a recipe answers better than memory does.
+     */
     public static Set<ToolGroup> questionGroups() {
-        return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.INVENTORY);
+        return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.INVENTORY, ToolGroup.CRAFTING);
     }
 
     /**
-     * The groups an unrecognized action starts with: look, move, remember and handle items. The router prefers
-     * capability over token cost only up to this floor; every other group stays reachable through
+     * The groups an unrecognized action starts with: look, move, go to a remembered place, remember and handle items.
+     * The router prefers capability over token cost only up to this floor; every other group stays reachable through
      * {@code request_tools}, which is why a language the intent vocabulary does not know no longer sends the whole
-     * registry.
+     * registry. Saved places are in the floor because "take me home" in such a language is a move to a named place.
      */
     public static Set<ToolGroup> fallbackGroups() {
-        return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.MEMORY, ToolGroup.INVENTORY);
+        return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.PLACE, ToolGroup.MEMORY, ToolGroup.INVENTORY);
     }
 
     /**

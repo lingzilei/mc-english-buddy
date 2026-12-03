@@ -32,7 +32,6 @@
   "friendai.companion.died": "%s died. Summon again: /friendai summon",
   "friendai.companion.died.auto_respawn": "%s got knocked out. Be right back!",
   "friendai.companion.too_far": "Your companion is too far away to hear you.",
-  "friendai.companion.goal_blocked": "I'm stuck on \"%s\". What should I do?",
   "friendai.companion.recovery_blocked": "I can't get past this: %s. Tell me what to change.",
   "friendai.companion.plan_waiting": "Plan #%s is waiting at job #%s: %s",
   "friendai.agent.plan_queued": "Okay! I'll get on it.",

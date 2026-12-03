@@ -30,6 +30,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -876,6 +878,135 @@ public class SocialOpeningTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * The guide's periodic look reaches the owner through the active (work) profile, not the event or dialogue
+     * profile, with no game tools, and its prompt carries the owner's own backpack. It shares the reply-cooldown
+     * batch: its neighbours script their own gateways, and a new environment would reorder the batches so that the
+     * default batch starts at dusk.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 6_000,
+            environment = "friendai-gametest:social_reply_cooldown")
+    public void theGuideLooksAtTheOwnersProgressThroughTheWorkProfileWithoutTools(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "coach", 2, 2, 2, true);
+        var owner = online.player();
+        var runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        owner.getInventory().setItem(9, new ItemStack(Items.OAK_LOG, 5));
+        var http = new MockHttpServer();
+        try {
+            http.enqueueStream(
+                    200,
+                    List.of(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Let's make a crafting table!\"}}]}\n\n",
+                            "data: [DONE]\n\n"));
+            // The batch's private copy is edited in place, so a neighbour's quiet-window setting survives.
+            var config = runtime.config();
+            config.agent.dialogue = "dialogue";
+            config.agent.events = "alerts";
+            config.coach.enabled = true;
+            config.coach.intervalSec = 30;
+            for (String name : List.of("main", "dialogue", "alerts")) {
+                var profile = new ServerConfig.ProfileConfig();
+                profile.provider = "openai_compat";
+                profile.baseUrl = http.baseUrl();
+                profile.model = name + "-test";
+                profile.apiKey = "synthetic";
+                config.profiles.put(name, profile);
+            }
+            runtime.applyConfig(config);
+            CompanionManager.get(runtime.server()).summon(owner);
+        } catch (RuntimeException | Error e) {
+            http.close();
+            throw e;
+        }
+        // Ticks run far faster than the mock server answers, so the window is wide and the checks wait for the look.
+        h.runAtTickTime(5_950, http::close);
+        boolean[] heard = {false};
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    heard[0] |= online.drainSystemMessages().stream()
+                            .anyMatch(line -> line.getString().contains("Let's make a crafting table!"));
+                    h.assertTrue(heard[0], "the guide's line reaches the owner");
+                })
+                .thenExecute(() -> {
+                    try (http) {
+                        var looks = http.requests().stream()
+                                .filter(request -> request.body().contains("[event] coach"))
+                                .toList();
+                        h.assertValueEqual(looks.size(), 1, "one request for the look");
+                        String body = looks.getFirst().body();
+                        var payload = JsonParser.parseString(body).getAsJsonObject();
+                        h.assertValueEqual(
+                                payload.get("model").getAsString(), "main-test", "the active profile answers");
+                        h.assertFalse(payload.has("tools"), "the look receives no game tools");
+                        h.assertTrue(body.contains("[event] coach"), "the request is the guide's look: " + body);
+                        h.assertTrue(body.contains("backpack: oak_log 5"), "the owner's backpack is in view: " + body);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Danger comes first: no look while a threat is on the owner. Once it is gone the guide looks once, and its hourly
+     * cap keeps it from looking again two intervals later.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 3_000,
+            environment = "friendai-gametest:social_reply_cooldown")
+    public void theGuideWaitsOutDangerAndKeepsToItsHourlyCap(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        runtime.config().coach.enabled = true;
+        runtime.config().coach.intervalSec = 30;
+        runtime.config().coach.maxPerHour = 1;
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "coach-danger", 2, 2, 2, true).player();
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionEntity companion = CompanionManager.get(runtime.server()).summon(owner);
+        keepWalking(h, owner);
+
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 3, 2, 2);
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        zombie.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                .setBaseValue(500.0);
+        zombie.setHealth(500.0f);
+        boolean[] threatened = {true};
+        h.onEachTick(() -> {
+            if (threatened[0] && zombie.isAlive()) companion.setTarget(zombie);
+        });
+
+        h.startSequence()
+                .thenExecuteAfter(900, () -> {
+                    h.assertValueEqual(coachLooks(script), 0, "no look while a threat is on the owner");
+                    threatened[0] = false;
+                    zombie.discard();
+                    companion.setTarget(null);
+                })
+                .thenWaitUntil(() -> h.assertValueEqual(coachLooks(script), 1, "the guide looks once it is safe"))
+                .thenExecuteAfter(
+                        1_300,
+                        () -> h.assertValueEqual(
+                                coachLooks(script), 1, "one look an hour at most, even two intervals later"))
+                .thenSucceed();
+    }
+
+    private static int coachLooks(Script script) {
+        int looks = 0;
+        synchronized (script.requests) {
+            for (List<Message> request : script.requests) {
+                if (!request.isEmpty() && request.getLast().text().contains("[event] coach")) looks++;
+            }
+        }
+        return looks;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)

@@ -1547,8 +1547,12 @@ class CompanionBrainTest {
         assertEquals(List.of("cancelled"), ends);
     }
 
+    /**
+     * The idle-goal nudge is a background check. When the model has nothing to say, the player hears nothing: no fixed
+     * "I'm stuck" line in the mod's own words, and the silence is what the log records.
+     */
     @Test
-    void theIdleGoalNudgeIsAnsweredWhenTheModelStaysSilent() {
+    void theIdleGoalNudgeStaysSilentWhenTheModelStaysSilent() {
         List<String> ends = new ArrayList<>();
         brain.setObserver(new BrainObserver() {
             @Override
@@ -1558,8 +1562,9 @@ class CompanionBrainTest {
         });
         gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.GoalTick("stone tools", List.of("stone pickaxe")));
-        assertEquals(List.of(UserMessage.of("friendai.companion.goal_blocked", "stone tools")), speaker.messages);
-        assertEquals(List.of("delivered"), ends, "the answered nudge ends the turn in the log");
+        assertEquals(List.of(), speaker.messages, "no fixed line reaches the player");
+        assertEquals(List.of(), speaker.said, "nothing is spoken");
+        assertEquals(List.of("silent"), ends, "the silent nudge ends the turn as silent in the log");
     }
 
     @Test
@@ -1947,6 +1952,43 @@ class CompanionBrainTest {
                 "English",
                 "What are you making?",
                 false);
+    }
+
+    /** The family's cost page reads coaching apart from chat: the look's request carries its own route. */
+    @Test
+    void aCoachingLookIsBilledUnderItsOwnRoute() {
+        var routes = new ArrayList<String>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onRequestUsage(
+                    long request, long turn, String route, dev.friendai.agent.llm.RequestUsage usage) {
+                routes.add(route);
+            }
+        });
+        LlmGateway billed = new LlmGateway() {
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system, List<Message> messages, List<ToolSpec> tools) {
+                return CompletableFuture.completedFuture(text("Nice work!"));
+            }
+
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system,
+                    List<Message> messages,
+                    List<ToolSpec> tools,
+                    dev.friendai.agent.llm.RequestTelemetry telemetry) {
+                telemetry.reportUsage(new dev.friendai.agent.llm.RequestUsage(
+                        "openai", "coach-fixture", "json", 1, 200, tools.size(), null));
+                return complete(system, messages, tools);
+            }
+        };
+
+        assertTrue(brain.trySocialOpening(
+                BrainEvent.SocialOpening.coaching("English", true), billed, () -> true, ignored -> {}));
+        assertTrue(brain.trySocialOpening(proactiveOpening(), billed, () -> true, ignored -> {}));
+
+        assertEquals(List.of("COACH", "CHAT"), routes);
     }
 
     @Test

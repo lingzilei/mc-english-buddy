@@ -32,7 +32,6 @@
   "friendai.companion.died": "%s est mort. Invoquez-le à nouveau : /friendai summon",
   "friendai.companion.died.auto_respawn": "%s a été mis K.-O. ! De retour dans un instant !",
   "friendai.companion.too_far": "Votre compagnon est trop loin pour vous entendre.",
-  "friendai.companion.goal_blocked": "Je bloque sur « %s ». Qu'est-ce que je fais ?",
   "friendai.companion.recovery_blocked": "Je n'arrive pas à dépasser ceci : %s. Dis-moi quoi changer.",
   "friendai.companion.plan_waiting": "Le plan n° %s attend à la tâche n° %s : %s",
   "friendai.agent.plan_queued": "D'accord ! Je m'en occupe.",

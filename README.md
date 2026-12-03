@@ -94,7 +94,7 @@ The **Search and profiles** tab holds the search field, the Basic/Advanced switc
 
 ## Logs
 
-Usage records (`llm.usage`) give the provider, model, route and available billing counters for each model request, including retries and streaming fallbacks. Cloud voice usage is in the client speech log. Use `python3 scripts/usage-report.py --prices scripts/usage-prices.example.json <log.jsonl> ...` to estimate cost and prompt cache savings at the supplied prices.
+Usage records (`llm.usage`) give the provider, model, route and available billing counters for each model request, including retries and streaming fallbacks. The guide's requests carry the route `COACH`, so they can be totalled apart from chat. Cloud voice usage is in the client speech log. Use `python3 scripts/usage-report.py --prices scripts/usage-prices.example.json <log.jsonl> ...` to estimate cost and prompt cache savings at the supplied prices.
 
 The server writes a durable log of what the companion did: one JSON object per line with a level, a category, a sequence id and a `cause` link to the record that started it, so a failure can be followed back to the turn that caused it. Each world keeps its own tree, `server/<date>/` and `owners/<uuid>/<date>/` under `<world>/friendai/logs/`, so two saves never mix and the companion in one world cannot search another. The client's own records stay in `<gameDir>/logs/friendai/client/`, beside an `index.jsonl` that names the world each game session belonged to. A readable `.md` digest and a `README.md` sit in each tree.
 
@@ -249,6 +249,23 @@ A complex request, an explicit request for a plan, a live troubled plan, an idle
 | `plannerMode` | `auto` | `auto` plans a complex or explicitly requested order, a troubled plan, an unmet goal and a free-time shift; `off` never asks the planner about any of them, so free time uses its deterministic fallback; `always` asks about every actionable order, for diagnosis. |
 | `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects is not sent again; a transport fault *inside* one send is still retried by the HTTP layer, and a call that hits the planner timeout is sent again, so this is a count of sends, not of HTTP requests. |
 | `plannerTimeoutSec` | `40` | How long a planner call may take (5–120). |
+
+The companion also acts as a guide. While you are near, it is idle and nothing is dangerous, it looks at your backpack and the beginner steps you have reached (wood, crafting table, pickaxes, furnace, bed, iron) and may say one short line about what to try next, or nothing. These settings are under `coach` in `config/friendai-server.json`, and `chat.ambientSpeech` switches it off too:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Whether the guide looks at all. |
+| `intervalSec` | `150` | Seconds between two looks (30–3600). |
+| `maxPerHour` | `24` | Most looks in any hour (0–60); `0` switches the guide off. |
+| `profile` | none | Profile that answers a look; empty uses the active profile. |
+
+The companion also remembers two places without being asked, in the same place list as `remember_place`: `home`, on the bed that sets your respawn point (sleeping in another bed moves it), and each village you walk into, named `village`, `village 2`, … It tells you once in its own words. These settings are under `places`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `rememberHome` | `true` | Keep `home` on the bed that sets your respawn point. |
+| `rememberVillages` | `true` | Remember each village you walk into. |
+| `villageRadius` | `80` | A village whose centre is closer than this to a remembered trading place is the same village (16–512). 80 is how far vanilla village pieces reach from the centre. |
 
 ## Routines
 

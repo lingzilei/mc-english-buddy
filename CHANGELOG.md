@@ -16,9 +16,16 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can start a short, private conversation about the game or a known interest. The server has quiet, normal and chatty pacing presets.
 - Live voice hands game orders, detailed questions and remembered facts to the same companion as push-to-talk. Each delegated reply appears in game chat and is spoken by Live voice.
 - Servers can assign a separate model profile to informational events and proactive conversation.
+- The companion can act as a guide: while you are near and nothing is dangerous, it looks at your backpack and the beginner steps you reached and may suggest one next step in a short line. It is on by default and has its own interval and hourly limit.
+- The companion sees what is in your backpack and which beginner steps you have reached when you talk to it.
+- The companion remembers your home when your bed sets your respawn point, and each village you walk into, and tells you once. Both are on by default.
 
 ### Changed
 
+- An unfinished goal with nothing left to try no longer makes the companion say a fixed "I'm stuck" line; it stays quiet unless it has something to say.
+- Questions can look up a recipe without asking for more tools, and orders in an unrecognized language can travel to a saved place.
+- "Remember this is home" and "remember here" reach a turn that can save the place.
+- Usage records show the guide's requests under their own route.
 - Exact English and Chinese movement orders, routine progress and repeated goal checks use local handling. Automatic recovery stops when it reaches its configured failure limit.
 
 ### Fixed

@@ -13,12 +13,14 @@ import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.places.PlaceCandidate;
+import dev.friendai.features.places.minecraft.OwnerLandmarkWatch;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
 import java.util.ArrayList;
@@ -39,6 +41,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.storage.LevelData;
 
 public class PlaceTests {
     private static final class Result implements TaskEventSink {
@@ -558,5 +561,122 @@ public class PlaceTests {
                     farm.updatedTick() > created[0],
                     "a refresh stamps updatedTick " + farm.updatedTick() + " after " + created[0]);
         });
+    }
+
+    /** A watch over one owner whose notices land in {@code notices}, reading {@code settings} on every look. */
+    private static OwnerLandmarkWatch landmarks(
+            CompanionEntity companion, ServerConfig.PlacesSection settings, List<String> notices) {
+        return new OwnerLandmarkWatch(placeService(companion), settings::landmarks, (owner, text) -> notices.add(text));
+    }
+
+    /** Puts a bed at the test-relative spot and lets the game make it the owner's respawn point. */
+    private static BlockPos sleepIn(GameTestHelper h, ServerPlayer owner, int x, int z, float facing) {
+        BlockPos bed = h.absolutePos(new BlockPos(x, 2, z));
+        h.getLevel().setBlockAndUpdate(bed, Blocks.BED.red().defaultBlockState());
+        owner.setRespawnPosition(
+                new ServerPlayer.RespawnConfig(
+                        LevelData.RespawnData.of(h.getLevel().dimension(), bed, facing, 0F), false),
+                false);
+        return bed;
+    }
+
+    private static String overworld(GameTestHelper h) {
+        return h.getLevel().dimension().identifier().toString();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void homeFollowsTheBedThatSetsTheRespawnPoint(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, new ServerConfig.PlacesSection(), notices);
+        PlaceService places = placeService(companion);
+        String dimension = overworld(h);
+
+        watch.observe(owner, companion);
+        h.assertTrue(places.find(companion, "home", dimension) == null, "no home before a bed");
+
+        BlockPos first = sleepIn(h, owner, 4, 4, 0F);
+        watch.observe(owner, companion);
+        Place home = places.find(companion, "home", dimension);
+        h.assertTrue(
+                home != null && home.anchor().equals(new Pos(first.getX(), first.getY(), first.getZ())),
+                "home is the bed: " + home);
+        h.assertTrue(notices.size() == 1 && notices.getFirst().contains("'home'"), "one notice: " + notices);
+
+        sleepIn(h, owner, 4, 4, 90F);
+        watch.observe(owner, companion);
+        h.assertTrue(notices.size() == 1, "the same bed again is not news: " + notices);
+
+        BlockPos second = sleepIn(h, owner, 9, 9, 0F);
+        watch.observe(owner, companion);
+        Place moved = places.find(companion, "home", dimension);
+        h.assertTrue(moved.id() == home.id(), "the same home moved: " + moved);
+        h.assertTrue(moved.anchor().equals(new Pos(second.getX(), second.getY(), second.getZ())), "moved: " + moved);
+        h.assertTrue(notices.size() == 2 && notices.get(1).contains("new bed"), "a move is told once: " + notices);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void anOldBedOnlyFillsInAMissingHome(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        PlaceService places = placeService(companion);
+        String dimension = overworld(h);
+        BlockPos told = h.absolutePos(new BlockPos(10, 2, 10));
+        places.rememberAsOwner(
+                companion,
+                new PlaceValues(
+                        "home",
+                        PlaceKind.HOUSE,
+                        "",
+                        dimension,
+                        new Pos(told.getX(), told.getY(), told.getZ()),
+                        8,
+                        Set.of(),
+                        PlaceSource.MANUAL,
+                        owner.getUUID(),
+                        ""),
+                1);
+        sleepIn(h, owner, 4, 4, 0F);
+        List<String> notices = new ArrayList<>();
+        ServerConfig.PlacesSection settings = new ServerConfig.PlacesSection();
+        settings.rememberHome = false;
+        OwnerLandmarkWatch watch = landmarks(companion, settings, notices);
+
+        watch.observe(owner, companion);
+        settings.rememberHome = true;
+        watch.observe(owner, companion);
+
+        Place home = places.find(companion, "home", dimension);
+        h.assertTrue(home.anchor().equals(new Pos(told.getX(), told.getY(), told.getZ())), "kept: " + home);
+        h.assertTrue(notices.isEmpty(), "nothing to tell: " + notices);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aVillageIsRememberedAndToldOnce(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, new ServerConfig.PlacesSection(), notices);
+        String dimension = overworld(h);
+
+        watch.rememberVillage(owner, companion, dimension, new Pos(500, 64, 500), 40);
+        // Walking another street of it: the generator gave its pieces another box centre.
+        watch.rememberVillage(owner, companion, dimension, new Pos(540, 66, 470), 40);
+
+        List<Place> villages = placeService(companion).all(companion).stream()
+                .filter(place -> place.kind() == PlaceKind.TRADE)
+                .toList();
+        h.assertTrue(villages.size() == 1 && villages.getFirst().name().equals("village"), "one village: " + villages);
+        h.assertTrue(notices.size() == 1 && notices.getFirst().contains("'village'"), "told once: " + notices);
+        h.succeed();
     }
 }

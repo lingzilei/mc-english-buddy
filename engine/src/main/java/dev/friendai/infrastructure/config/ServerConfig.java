@@ -9,6 +9,7 @@ import dev.friendai.execution.settings.TaskRuntimeSettings;
 import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.mining.MiningRuntimeSettings;
+import dev.friendai.features.places.OwnerLandmarks;
 import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.social.ProactiveChatFrequency;
 import dev.friendai.foundation.diagnostics.ConfigException;
@@ -28,7 +29,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 26;
+    public static final int VERSION = 27;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -46,6 +47,24 @@ public class ServerConfig {
     public AutonomySection autonomy = new AutonomySection();
     public SkillsSection skills = new SkillsSection();
     public LoggingSection logging = new LoggingSection();
+    public CoachSection coach = new CoachSection();
+
+    /**
+     * The guide's periodic look at the owner's progress: one short line or silence, never a task. It rides on the
+     * proactive conversation, so {@code chat.ambientSpeech} switches it off too.
+     */
+    public static class CoachSection {
+        public boolean enabled = true;
+        /**
+         * Seconds between two looks while the owner is near and the companion idle. 150 s sits inside the chatty
+         * pacing (90-180 s) and is about how long one beginner step (a tree, a table, a pickaxe) takes.
+         */
+        public int intervalSec = 150;
+        /** Most looks in any hour; 24 is 3600 / 150, so by default the interval sets the pace and this is a backstop. */
+        public int maxPerHour = 24;
+        /** Profile that answers the look; null uses the active (work) profile, because the look has to reason. */
+        public String profile = null;
+    }
 
     /** What the durable log records and how much of it the server keeps. */
     public static class LoggingSection {
@@ -361,6 +380,19 @@ public class ServerConfig {
         public int promptLimit = 6;
         public int promptBudget = 1_200;
         public int plannerLimit = 40;
+        /** Remember the owner's bed as "home" whenever it sets their respawn point. */
+        public boolean rememberHome = true;
+        /** Remember each village the owner walks into as "village", "village 2", … */
+        public boolean rememberVillages = true;
+        /**
+         * A village whose centre is closer than this to a remembered one is the same village. 80 is how far the
+         * vanilla village generator lets pieces reach from the centre ({@code max_distance_from_center}).
+         */
+        public int villageRadius = 80;
+
+        public OwnerLandmarks.Settings landmarks() {
+            return new OwnerLandmarks.Settings(enabled && rememberHome, enabled && rememberVillages, villageRadius);
+        }
     }
 
     /** Free time: when the companion may work on its own, how often it asks the model, and what it protects. */
@@ -580,6 +612,7 @@ public class ServerConfig {
         places.promptLimit = clamp(problems, "places.promptLimit", places.promptLimit, 1, 12);
         places.promptBudget = clamp(problems, "places.promptBudget", places.promptBudget, 200, 4_000);
         places.plannerLimit = clamp(problems, "places.plannerLimit", places.plannerLimit, 1, 128);
+        places.villageRadius = clamp(problems, "places.villageRadius", places.villageRadius, 16, 512);
         if (structures == null) {
             structures = new StructuresSection();
             problems.add("structures was missing");
@@ -624,6 +657,21 @@ public class ServerConfig {
                 agent.events = null;
             } else if (!profiles.containsKey(agent.events)) {
                 problems.add("agent.events is not a configured profile; using normal event routing");
+            }
+        }
+        if (coach == null) {
+            coach = new CoachSection();
+            problems.add("coach was missing");
+        }
+        coach.intervalSec = clamp(problems, "coach.intervalSec", coach.intervalSec, 30, 3_600);
+        coach.maxPerHour = clamp(problems, "coach.maxPerHour", coach.maxPerHour, 0, 60);
+        if (coach.profile != null) {
+            coach.profile = coach.profile.strip();
+            if (coach.profile.isEmpty()) {
+                coach.profile = null;
+            } else if (!profiles.containsKey(coach.profile)) {
+                problems.add("coach.profile " + coach.profile + " is not a configured profile, using active profile");
+                coach.profile = null;
             }
         }
         if (agent.promptBudget != 0) {
