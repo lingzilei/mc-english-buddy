@@ -50,6 +50,7 @@ final class LiveBridgeClient {
     private final MicCapture mic;
     private final Consumer<Boolean> suppressLocalPlayback;
     private final IntSupplier captionFadeMillis;
+    private final LiveAnnouncements announcements;
     private CompletableFuture<Void> localRelease;
     private CompletableFuture<HttpResponse<String>> pending;
     private CompletableFuture<HttpResponse<String>> supervisorTake;
@@ -67,7 +68,13 @@ final class LiveBridgeClient {
     private Phase phase = Phase.IDLE;
 
     LiveBridgeClient(URI endpoint, String token, MicCapture mic, Consumer<Boolean> suppressLocalPlayback) {
-        this(endpoint, token, mic, suppressLocalPlayback, () -> TtsSection.DEFAULT_CAPTION_FADE_MILLIS);
+        this(
+                endpoint,
+                token,
+                mic,
+                suppressLocalPlayback,
+                () -> TtsSection.DEFAULT_CAPTION_FADE_MILLIS,
+                (text, duringLive) -> {});
     }
 
     LiveBridgeClient(
@@ -75,12 +82,14 @@ final class LiveBridgeClient {
             String token,
             MicCapture mic,
             Consumer<Boolean> suppressLocalPlayback,
-            IntSupplier captionFadeMillis) {
+            IntSupplier captionFadeMillis,
+            LiveAnnouncements.Voice voice) {
         this.endpoint = endpoint;
         this.token = token;
         this.mic = mic;
         this.suppressLocalPlayback = suppressLocalPlayback;
         this.captionFadeMillis = captionFadeMillis;
+        this.announcements = new LiveAnnouncements(voice);
     }
 
     static LiveBridgeClient fromEnvironment(MicCapture mic) {
@@ -108,7 +117,11 @@ final class LiveBridgeClient {
                 token,
                 mic,
                 SpeechRuntime::setExternalPlaybackActive,
-                () -> FriendaiClient.clientConfig().voice.tts.captionFadeMillis);
+                () -> FriendaiClient.clientConfig().voice.tts.captionFadeMillis,
+                (text, duringLive) -> {
+                    if (duringLive) SpeechRuntime.speakDuringExternalPlayback(text);
+                    else SpeechRuntime.speak(text);
+                });
     }
 
     boolean engaged() {
@@ -123,6 +136,7 @@ final class LiveBridgeClient {
             return;
         }
         VoiceState.clearLiveDisconnect();
+        announcements.cancelWaiting();
         openRequested = true;
         generation = 0;
         gameContextSequence = 0;
@@ -252,7 +266,7 @@ final class LiveBridgeClient {
             pending = null;
             boolean valid;
             try {
-                valid = apply(finished.join());
+                valid = apply(finished.join(), now);
             } catch (CompletionException
                     | JsonParseException
                     | IllegalArgumentException
@@ -273,6 +287,7 @@ final class LiveBridgeClient {
                 }
             }
         }
+        announcements.tick(now, audioMayStillBeActive());
         if (pending != null || !(engaged() || audioMayStillBeActive()) || now < nextPoll) return;
         nextPoll = now + POLL_MS;
         if (openRequested && now - renewAt >= 0) {
@@ -320,7 +335,7 @@ final class LiveBridgeClient {
                 .header("Content-Type", "application/json");
     }
 
-    private boolean apply(HttpResponse<String> response) {
+    private boolean apply(HttpResponse<String> response, long now) {
         if (response.statusCode() != 200 && response.statusCode() != 409) return false;
         JsonObject status = JsonParser.parseString(response.body()).getAsJsonObject();
         boolean released = requiredBoolean(status, "mic_released");
@@ -354,6 +369,7 @@ final class LiveBridgeClient {
         } else {
             show(actual, caption, childCaption);
         }
+        announcements.offer(status, now, openRequested, audioMayStillBeActive());
         return true;
     }
 

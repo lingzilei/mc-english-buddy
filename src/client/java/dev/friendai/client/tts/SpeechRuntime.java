@@ -120,8 +120,15 @@ public final class SpeechRuntime {
             int captionFadeMillis,
             SpatialAudio.Mix initialMix) {}
 
-    /** One clip; the plan travels with it so a newer reply cannot repoint older chunks. */
-    record Chunk(Segment segment, Plan plan, ClientSessionId sessionId) {}
+    /**
+     * One clip; the plan travels with it so a newer reply cannot repoint older chunks. A clip {@code duringExternal}
+     * plays even though the Live bridge holds the audio output.
+     */
+    record Chunk(Segment segment, Plan plan, ClientSessionId sessionId, boolean duringExternal) {
+        Chunk(Segment segment, Plan plan, ClientSessionId sessionId) {
+            this(segment, plan, sessionId, false);
+        }
+    }
 
     /** Where local voices are downloaded to and loaded from. */
     public static VoiceModelManager models() {
@@ -141,7 +148,19 @@ public final class SpeechRuntime {
 
     /** Queues a reply for speech. Called on the client thread. */
     public static void speak(String text) {
-        if (!allowsLocalPlayback()) return;
+        speakCentered(text, false);
+    }
+
+    /**
+     * Speaks a Live bridge announcement while the bridge holds the audio output, in the current voice. It opens no
+     * microphone and shows no subtitle: the bridge captions it. The next hand-over to Live still stops it.
+     */
+    public static void speakDuringExternalPlayback(String text) {
+        speakCentered(text, true);
+    }
+
+    private static void speakCentered(String text, boolean duringExternal) {
+        if (!duringExternal && !allowsLocalPlayback()) return;
         ClientConfig.TtsSection cfg = section();
         if (cfg == null || !cfg.enabled) {
             return;
@@ -154,9 +173,11 @@ public final class SpeechRuntime {
         ClientSessionId session = currentSession();
         enqueue(
                 chunks.stream()
-                        .map(textChunk -> List.of(new Chunk(new Segment(textChunk, null), plan, session)))
+                        .map(textChunk ->
+                                List.of(new Chunk(new Segment(textChunk, null), plan, session, duringExternal)))
                         .toList(),
-                session);
+                session,
+                duringExternal);
     }
 
     /** Speaks the localized sample sentence, whether or not speech is enabled, and reports the outcome. */
@@ -432,7 +453,7 @@ public final class SpeechRuntime {
                         .map(segment -> new Chunk(segment, plan, expectedSession))
                         .toList())
                 .toList();
-        if (!batches.isEmpty()) enqueue(batches, expectedSession);
+        if (!batches.isEmpty()) enqueue(batches, expectedSession, false);
     }
 
     /**
@@ -464,9 +485,12 @@ public final class SpeechRuntime {
         }
     }
 
-    private static void enqueue(List<List<Chunk>> batches, ClientSessionId expectedSession) {
+    private static void enqueue(List<List<Chunk>> batches, ClientSessionId expectedSession, boolean duringExternal) {
         synchronized (LOCK) {
-            if (closed || externalPlaybackActive || expectedSession == null || !expectedSession.equals(sessionId)) {
+            if (closed
+                    || (externalPlaybackActive && !duringExternal)
+                    || expectedSession == null
+                    || !expectedSession.equals(sessionId)) {
                 return;
             }
             QUEUE.addAll(batches);
@@ -496,13 +520,13 @@ public final class SpeechRuntime {
                     playOne(work, gen, permit, true);
                 } catch (UserFacingException e) {
                     synchronized (LOCK) {
-                        if (!isCurrentLocked(gen, chunk.sessionId())) continue;
+                        if (!isCurrentLocked(gen, chunk)) continue;
                         QUEUE.clear();
                     }
                     toastOnce(e.userMessage(), gen, chunk.sessionId());
                 } catch (RuntimeException e) {
                     synchronized (LOCK) {
-                        if (!isCurrentLocked(gen, chunk.sessionId())) continue;
+                        if (!isCurrentLocked(gen, chunk)) continue;
                         QUEUE.clear();
                     }
                     LOGGER.warn("Speech failed: {}", e.getClass().getSimpleName());
@@ -561,7 +585,7 @@ public final class SpeechRuntime {
         Plan plan = chunk.plan();
         if (plan.directOwner() && plan.spatial()) {
             synchronized (LOCK) {
-                if (!isCurrentLocked(gen, chunk.sessionId())) return;
+                if (!isCurrentLocked(gen, chunk)) return;
                 // Keep the mix current if the player moves while the direct reply is synthesized.
                 sourceMix = plan.initialMix();
                 currentPlan = plan;
@@ -570,15 +594,17 @@ public final class SpeechRuntime {
         try {
             TtsClip clip = awaitClip(work);
             synchronized (LOCK) {
-                if (!isCurrentLocked(gen, chunk.sessionId())) return;
+                if (!isCurrentLocked(gen, chunk)) return;
                 if (currentPlan != plan) {
                     sourceMix = plan.initialMix();
                     currentPlan = plan;
                 }
                 QUEUE.playing(work, prefetch);
             }
-            SpeechCaption caption =
-                    new SpeechCaption(chunk.segment().text(), plan.captionLingerMillis(), plan.captionFadeMillis());
+            // The bridge captions its own announcements; a second subtitle would repeat it.
+            SpeechCaption caption = chunk.duringExternal()
+                    ? null
+                    : new SpeechCaption(chunk.segment().text(), plan.captionLingerMillis(), plan.captionFadeMillis());
             try {
                 OUTPUT.play(
                         clip,
@@ -592,14 +618,14 @@ public final class SpeechRuntime {
                                 plan.range(),
                                 () -> {
                                     synchronized (LOCK) {
-                                        if (!isCurrentLocked(gen, chunk.sessionId())) return;
-                                        caption.started();
+                                        if (!isCurrentLocked(gen, chunk)) return;
+                                        if (caption != null) caption.started();
                                     }
                                     updateSpeakingMood(chunk, gen, true);
                                 }),
                         permit);
             } finally {
-                caption.finished();
+                if (caption != null) caption.finished();
                 updateSpeakingMood(chunk, gen, false);
             }
         } finally {
@@ -717,9 +743,18 @@ public final class SpeechRuntime {
     }
 
     private static boolean isCurrentLocked(int expectedGeneration, ClientSessionId expectedSession) {
+        return isCurrentLocked(expectedGeneration, expectedSession, false);
+    }
+
+    private static boolean isCurrentLocked(int expectedGeneration, Chunk chunk) {
+        return isCurrentLocked(expectedGeneration, chunk.sessionId(), chunk.duringExternal());
+    }
+
+    private static boolean isCurrentLocked(
+            int expectedGeneration, ClientSessionId expectedSession, boolean duringExternal) {
         return expectedGeneration == generation
                 && !closed
-                && !externalPlaybackActive
+                && (!externalPlaybackActive || duringExternal)
                 && java.util.Objects.equals(expectedSession, sessionId);
     }
 

@@ -473,7 +473,7 @@ const RU = {
   "Command outcome": "Результат команды",
   "A spoken command reports whether it reached the companion, and why not when it did not; an oversized one is refused, never shortened.": "Голосовая команда сообщает, дошла ли она до компаньона, и почему нет, если не дошла; слишком длинная отклоняется, а не обрезается.",
   "Live voice": "Голосовая связь",
-  "Double-tap push-to-talk for live voice through the local bridge. Max receives gameplay summaries and sends game orders and questions to the companion. The reply appears in game chat and is spoken by Live voice. Local listening resumes after release or a sustained bridge failure.": "Дважды нажмите push-to-talk для разговора через локальный мост. Макс получает сводки об игре и передаёт спутнику команды и вопросы об игре. Ответ появляется в игровом чате и озвучивается в живом разговоре. Локальное прослушивание возобновится после освобождения микрофона или продолжительного сбоя моста.",
+  "Double-tap push-to-talk for live voice through the local bridge. Max receives gameplay summaries and sends game orders and questions to the companion. The reply appears in game chat and is spoken by Live voice. Local listening resumes after release or a sustained bridge failure. The game reads the bridge's quiet reminders aloud, and its closing notices once the microphone is released.": "Дважды нажмите push-to-talk для разговора через локальный мост. Макс получает сводки об игре и передаёт спутнику команды и вопросы об игре. Ответ появляется в игровом чате и озвучивается в живом разговоре. Локальное прослушивание возобновится после освобождения микрофона или продолжительного сбоя моста. Игра зачитывает напоминания моста о тишине, а сообщения о закрытии — после освобождения микрофона.",
   "Command order": "Порядок команд",
   "Empty recognition": "Речь не распознана",
   "When cloud recognition returns no words, the voice HUD asks you to repeat.": "Если облачное распознавание не вернуло ни слова, голосовой интерфейс просит повторить фразу.",
@@ -1241,8 +1241,8 @@ Object.assign(RU, {
   "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
     "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
   "Client schema 14": "Схема клиента 14",
-  "Voice recognition and synthesis, provider maps, UI preferences.":
-    "Распознавание и синтез речи, карты провайдеров, настройки интерфейса.",
+  "Voice providers, directional speech and subtitle timing.":
+    "Провайдеры голоса, направленная речь и время показа субтитров.",
   "Adjacent migrations": "Соседние миграции",
   "`ConfigMigration` steps from every supported version; its tests are the source of truth.":
     "`ConfigMigration` ведёт шаги от каждой поддерживаемой версии; его тесты — источник истины.",

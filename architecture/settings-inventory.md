@@ -91,6 +91,9 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Places | places.promptLimit | int | 6 | 1..12 | places.prompt_limit | yes |
 | Places | places.promptBudget | int | 1_200 | 200..4000 | places.prompt_budget | yes |
 | Places | places.plannerLimit | int | 40 | 1..128 | places.planner_limit | yes |
+| Places | places.rememberHome | boolean | true |  | — | no |
+| Places | places.rememberVillages | boolean | true |  | — | no |
+| Places | places.villageRadius | int | 80 | 16..512 | — | no |
 | Structures | structures.maxNearbySpawned | int | 4 | 1..16 | structures.max_nearby | yes |
 | Agent | agent.toolRouting | boolean | true |  | agent.tool_routing | no |
 | Agent | agent.autonomy | String | "assistive" |  | autonomy | yes |
@@ -124,6 +127,10 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Skills | skills.ownerCount | int | 64 | 1..64 | skills.owner_count | yes |
 | Skills | skills.serverCount | int | 32 | 1..32 | skills.server_count | yes |
 | Skills | skills.totalChars | int | 96_000 | 4000..96000 | skills.total_chars | yes |
+| Coach | coach.enabled | boolean | true |  | — | no |
+| Coach | coach.intervalSec | int | 150 | 30..3600 | — | no |
+| Coach | coach.maxPerHour | int | 24 | 0..60 | — | no |
+| Coach | coach.profile | String | null | named profile | — | — |
 | Companion | companion.chunkLoading.enabled | boolean | true |  | companion.chunk_loading | no |
 | Companion | companion.chunkLoading.radius | int | 1 | 0..4 | companion.chunk_radius | yes |
 

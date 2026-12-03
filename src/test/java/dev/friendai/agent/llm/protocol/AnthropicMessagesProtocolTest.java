@@ -218,8 +218,12 @@ class AnthropicMessagesProtocolTest {
         JsonObject action = protocol.toWire(
                 new LlmRequest("claude-x", system, messages, List.of(tool), null, 512, false, telemetry, "high"));
         assertEquals("adaptive", action.getAsJsonObject("thinking").get("type").getAsString());
-        assertEquals("drop_block", action.getAsJsonObject("thinking").getAsJsonObject("block_binding")
-                .get("prefix_mismatch_behavior").getAsString());
+        assertEquals(
+                "drop_block",
+                action.getAsJsonObject("thinking")
+                        .getAsJsonObject("block_binding")
+                        .get("prefix_mismatch_behavior")
+                        .getAsString());
         assertEquals(
                 "high", action.getAsJsonObject("output_config").get("effort").getAsString());
         assertEquals(512, action.get("max_tokens").getAsInt(), "the wire uses the caller’s validated budget");

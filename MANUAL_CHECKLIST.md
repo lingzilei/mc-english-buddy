@@ -16,6 +16,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] With a controller, open Pause → Companion control → Summon. Address Max at over 256 blocks and from a different dimension by chat, push-to-talk and Live.
 - [ ] With stereo headphones, walk to both sides of Max while a synthesized reply plays, and travel beyond the set range or into another dimension. Check that the reply comes to the centre and remains audible. Adjust subtitle linger and fade in advanced Voice settings and check the displayed durations.
 - [ ] Force sustained packet loss in a disposable Live session and check that the settings page and game HUD show only the network condition while Live remains connected.
+- [ ] On open speakers, start Live and stay silent until the first quiet reminder. Check that the game reads it once in the companion's voice while the reminder subtitle stays, and that Live does not show the reminder as your words or answer it; on a headset check the same. Stay silent until Live closes and check that the closing sentence plays once after the Live indicator clears.
 
 ## Providers — "Test connection" for each preset
 

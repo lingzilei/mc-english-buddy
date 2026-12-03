@@ -92,7 +92,8 @@ class LiveBridgeClientTest {
     @Test
     void playerAndCompanionCaptionsUpdateIndependentlyAndEndWithLive() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {}, () -> 600);
+            var client = new LiveBridgeClient(
+                    server.baseUri(), "test-control-token", mic, ignored -> {}, () -> 600, (text, duringLive) -> {});
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false,
                     "caption":"Ready?","child_caption":"Let's build a house."}
@@ -341,6 +342,178 @@ class LiveBridgeClientTest {
             client.takeSupervisor(300, taken::add);
             assertEquals(List.of(), taken);
             assertEquals(3, server.requests().size());
+        }
+    }
+
+    private record Said(String text, boolean duringLive, boolean liveHeldAudio) {}
+
+    private LiveBridgeClient announcingClient(MockHttpServer server, AtomicBoolean muted, List<Said> said)
+            throws InterruptedException {
+        var client = new LiveBridgeClient(
+                server.baseUri(),
+                "test-control-token",
+                mic,
+                muted::set,
+                () -> 600,
+                (text, duringLive) -> said.add(new Said(text, duringLive, muted.get())));
+        server.enqueue(200, liveStatus("null"));
+        client.open(0);
+        await(() -> {
+            client.tick(0);
+            return client.isLive();
+        });
+        return client;
+    }
+
+    private static String liveStatus(String announcement) {
+        return """
+                {"phase":"live","requested":true,"generation":3,"mic_released":false,"announcement":%s}
+                """.formatted(announcement);
+    }
+
+    private static String closingStatus(boolean released, String announcement) {
+        return """
+                {"phase":"%s","requested":false,"generation":3,"mic_released":%s,"announcement":%s}
+                """.formatted(released ? "idle" : "stopping", released, announcement);
+    }
+
+    private static String announcement(long sequence, String kind, String text, boolean last, long remainingMillis) {
+        return """
+                {"sequence":%d,"kind":"%s","text":"%s","final":%s,"remaining_ms":%d}
+                """.formatted(sequence, kind, text, last, remainingMillis);
+    }
+
+    /**
+     * Queues the bridge's next replies and polls at {@code now} until the client has sent the requests they answer.
+     * A status that ends Live makes the client send its own stop request at once, so both replies are queued first.
+     */
+    private static void answerNextPoll(MockHttpServer server, LiveBridgeClient client, long now, String... bodies)
+            throws InterruptedException {
+        int sent = server.requests().size();
+        for (String body : bodies) server.enqueue(200, body);
+        await(() -> {
+            client.tick(now);
+            return server.requests().size() >= sent + bodies.length;
+        });
+    }
+
+    @Test
+    void speaksEachAnnouncementNumberOnceAndCountsAgainAfterABridgeRestart() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, new AtomicBoolean(), said);
+            answerNextPoll(
+                    server, client, 300, liveStatus(announcement(5, "quiet_reminder", "Still there?", false, 18_000)));
+            answerNextPoll(
+                    server, client, 600, liveStatus(announcement(5, "quiet_reminder", "Still there?", false, 17_700)));
+            answerNextPoll(
+                    server,
+                    client,
+                    900,
+                    liveStatus(announcement(6, "quiet_reminder", "Are you there?", false, 18_000)));
+            // A restarted bridge numbers from 1 again; a lower number cannot come from the bridge that sent 6.
+            answerNextPoll(
+                    server,
+                    client,
+                    1_200,
+                    liveStatus(announcement(1, "quiet_reminder", "Hello again?", false, 18_000)));
+            answerNextPoll(
+                    server,
+                    client,
+                    1_500,
+                    liveStatus(announcement(1, "quiet_reminder", "Hello again?", false, 17_700)));
+            // The client polls again only after it has applied the previous reply.
+            answerNextPoll(server, client, 1_800, liveStatus("null"));
+            assertEquals(
+                    List.of("Still there?", "Are you there?", "Hello again?"),
+                    said.stream().map(Said::text).toList());
+        }
+    }
+
+    @Test
+    void aQuietReminderSpeaksWhileLiveStillHoldsTheAudio() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            answerNextPoll(server, client, 300, liveStatus("{\"sequence\":\"soon\"}"));
+            answerNextPoll(
+                    server,
+                    client,
+                    600,
+                    liveStatus(announcement(2, "quiet_reminder", "Dots, are you there?", false, 18_000)));
+            await(() -> {
+                client.tick(600);
+                return !said.isEmpty();
+            });
+            assertEquals(List.of(new Said("Dots, are you there?", true, true)), said);
+            assertTrue(client.isLive(), "a malformed announcement must not end Live");
+            assertTrue(muted.get(), "the reminder plays while Live still holds the microphone and the audio");
+
+            server.enqueue(
+                    200, closingStatus(false, announcement(3, "quiet_reminder", "Late reminder", false, 18_000)));
+            client.close();
+            answerNextPoll(server, client, 900, closingStatus(true, "null"));
+            await(() -> {
+                client.tick(900);
+                return !client.audioMayStillBeActive();
+            });
+            assertEquals(1, said.size(), "after the game closed Live a reminder has nobody to ask");
+        }
+    }
+
+    @Test
+    void aClosingNoticeWaitsForTheReleasedMicrophone() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            String notice = announcement(7, "closed_quiet", "Live is off now.", true, 20_000);
+            // The bridge closes first; the game's own stop request is answered while the browser still holds the mic.
+            answerNextPoll(server, client, 300, closingStatus(false, notice), closingStatus(false, notice));
+            answerNextPoll(server, client, 600, closingStatus(false, notice));
+            assertEquals(List.of(), said, "nothing may play before the browser releases the microphone");
+            answerNextPoll(server, client, 900, closingStatus(true, notice));
+            await(() -> {
+                client.tick(900);
+                return !said.isEmpty();
+            });
+            assertEquals(List.of(new Said("Live is off now.", false, false)), said);
+        }
+    }
+
+    @Test
+    void aClosingNoticeIsDroppedWhenTheMicrophoneIsNotReleasedInTime() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            String notice = announcement(8, "closed_failed", "Live could not continue.", true, 1_000);
+            answerNextPoll(server, client, 300, closingStatus(false, notice), closingStatus(false, notice));
+            answerNextPoll(server, client, 1_400, closingStatus(false, notice));
+            answerNextPoll(server, client, 1_700, closingStatus(true, "null"));
+            await(() -> {
+                client.tick(1_700);
+                return !muted.get();
+            });
+            client.tick(2_000);
+            assertEquals(List.of(), said, "a notice the bridge no longer shows is not read late");
+        }
+    }
+
+    @Test
+    void anAnnouncementOfAnUnknownKindIsSpokenByItsFinalFlag() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            String notice = announcement(4, "closed_for_a_reason_added_later", "Live stopped.", true, 20_000);
+            answerNextPoll(server, client, 300, closingStatus(false, notice), closingStatus(true, notice));
+            await(() -> {
+                client.tick(600);
+                return !said.isEmpty();
+            });
+            assertEquals(List.of(new Said("Live stopped.", false, false)), said);
         }
     }
 
