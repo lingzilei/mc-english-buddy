@@ -17,7 +17,8 @@ record ReplyProsody(SpeechUtterance utterance, boolean awaitingTag) {
     private static final String CLOSERS = ">]＞］】";
     private static final String OPEN = "[" + Pattern.quote(OPENERS) + "]";
     private static final String CLOSE = "[" + Pattern.quote(CLOSERS) + "]";
-    private static final String PREFIX = OPEN + "\\h*+emotion\\h*+[:=：＝]";
+    // Some models wrap spans as <emotion:x>...</emotion:x>; the closing form ends the span.
+    private static final String PREFIX = OPEN + "\\h*+(?:/\\h*+)?emotion\\h*+[:=：＝]";
     private static final String VALUE_CHAR = "[^\\s" + Pattern.quote(OPENERS + CLOSERS + ".!?。！？") + "]";
     private static final String WORD = VALUE_CHAR + "++";
     private static final String CLOSED_VALUE = "\\h*+((?:" + WORD + "(?:\\h++" + WORD + ")*+)?+)\\h*+" + CLOSE;
@@ -37,7 +38,7 @@ record ReplyProsody(SpeechUtterance utterance, boolean awaitingTag) {
         while (matcher.find()) {
             append(plain, cues, raw.substring(next, matcher.start()), emotion);
             String value = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-            emotion = SpeechEmotion.byTag(value, fallback);
+            emotion = closes(matcher.group()) ? fallback : SpeechEmotion.byTag(value, fallback);
             next = matcher.end();
         }
         int pending = pendingTagStart(raw);
@@ -53,6 +54,15 @@ record ReplyProsody(SpeechUtterance utterance, boolean awaitingTag) {
 
     static SpeechUtterance stripResidualTags(SpeechUtterance line) {
         return line.replace(TAG, " ").replace(BARE_TAG, " ");
+    }
+
+    private static boolean closes(String tag) {
+        for (int i = 1; i < tag.length(); i++) {
+            char c = tag.charAt(i);
+            if (c == '/') return true;
+            if (!Character.isWhitespace(c)) return false;
+        }
+        return false;
     }
 
     private static int pendingTagStart(String raw) {

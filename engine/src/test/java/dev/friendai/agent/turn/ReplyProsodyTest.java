@@ -84,6 +84,27 @@ class ReplyProsodyTest {
     }
 
     @Test
+    void closingTagsEndTheirSpanAndNeverReachThePlayer() {
+        // Seen in game on 12-03 from the events model: wrapped spans leaked "</emotion:concerned>" into chat.
+        var reply = ReplyProsody.parse(
+                "<emotion:concerned>Uh-oh, you are hungry! 饿了。</emotion:concerned> Let's find food. </emotion:friendly>",
+                SpeechEmotion.FRIENDLY);
+        String text = "Uh-oh, you are hungry! 饿了。 Let's find food.";
+        assertEquals(text, reply.utterance().text().strip());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.CONCERNED), new Cue(text.indexOf("Let's"), SpeechEmotion.FRIENDLY)),
+                reply.utterance().emotions());
+    }
+
+    @Test
+    void finalScrubRemovesClosingTags() {
+        var line = new dev.friendai.foundation.speech.SpeechUtterance(
+                "Run! </emotion:urgent> Now [ / emotion = sad ]", List.of());
+        assertEquals(
+                "Run! Now", ReplyProsody.stripResidualTags(line).text().strip().replaceAll("\\s+", " "));
+    }
+
+    @Test
     void ordinaryBracketedHintsRemainPlainText() {
         String text = "Check the furnace [熔炉], crafting table ［工作台］ and cave 【矿洞】.";
         assertEquals(

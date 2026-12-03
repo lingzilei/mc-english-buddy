@@ -36,7 +36,8 @@ public final class ConfigStores {
                     ConfigStores::plannerModeAndTimeout, // 22 -> 23: planner mode and timeout
                     ADDITIVE, // 23 -> 24: optional Chinese hints
                     ADDITIVE, // 24 -> 25: proactive chat frequency, chatty by default
-                    ADDITIVE)); // 25 -> 26: queue decision reminder; automatic respawn delay, deadline and threat radius
+                    ADDITIVE)); // 25 -> 26: queue decision reminder; automatic respawn delay, deadline and threat
+    // radius
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(
