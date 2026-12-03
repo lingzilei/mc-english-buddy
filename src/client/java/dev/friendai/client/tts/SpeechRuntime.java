@@ -100,8 +100,30 @@ public final class SpeechRuntime {
     private static final List<SpeechStreamBuffer.Sentence> deferredSpeech = new ArrayList<>();
     private static final MoodModel SPEAKING_MOOD = new MoodModel();
     private static volatile UUID speakingEntity;
+    /** The utterance whose audio is reaching the device now, until its last clip ends or playback stops. */
+    private static Audible audible;
 
     private SpeechRuntime() {}
+
+    /**
+     * Hears when an utterance can actually be heard: {@code true} once its first clip reaches the audio device and
+     * {@code false} once its last clip ends or playback cuts it off. An utterance that never sounded reports nothing.
+     * It runs under the speech lock on the playback worker or the client thread, so it must return at once.
+     */
+    @FunctionalInterface
+    public interface PlaybackListener {
+        void playing(boolean playing);
+    }
+
+    /** One utterance's audible span, shared by its clips; {@code started} keeps a later clip from starting it again. */
+    static final class Audible {
+        private final PlaybackListener listener;
+        private boolean started;
+
+        private Audible(PlaybackListener listener) {
+            this.listener = listener;
+        }
+    }
 
     /**
      * One resolved reply's settings, including which playback backend the owner chose, which companion speaks and
@@ -123,11 +145,12 @@ public final class SpeechRuntime {
 
     /**
      * One clip; the plan travels with it so a newer reply cannot repoint older chunks. A clip {@code duringExternal}
-     * plays even though the Live bridge holds the audio output.
+     * plays even though the Live bridge holds the audio output. {@code audible} is null unless someone listens for
+     * when the utterance is heard.
      */
-    record Chunk(Segment segment, Plan plan, ClientSessionId sessionId, boolean duringExternal) {
+    record Chunk(Segment segment, Plan plan, ClientSessionId sessionId, boolean duringExternal, Audible audible) {
         Chunk(Segment segment, Plan plan, ClientSessionId sessionId) {
-            this(segment, plan, sessionId, false);
+            this(segment, plan, sessionId, false, null);
         }
     }
 
@@ -149,18 +172,24 @@ public final class SpeechRuntime {
 
     /** Queues a reply for speech. Called on the client thread. */
     public static void speak(String text) {
-        speakCentered(text, false);
+        speakCentered(text, false, null);
+    }
+
+    /** Queues a sentence for speech and tells {@code playback} when it is actually heard. Called on the client thread. */
+    public static void speak(String text, PlaybackListener playback) {
+        speakCentered(text, false, playback);
     }
 
     /**
      * Speaks a Live bridge announcement while the bridge holds the audio output, in the current voice. It opens no
      * microphone and shows no subtitle: the bridge captions it. Leaving Live cancels any unfinished reminder.
+     * {@code playback} hears when it is actually heard.
      */
-    public static void speakDuringExternalPlayback(String text) {
-        speakCentered(text, true);
+    public static void speakDuringExternalPlayback(String text, PlaybackListener playback) {
+        speakCentered(text, true, playback);
     }
 
-    private static void speakCentered(String text, boolean duringExternal) {
+    private static void speakCentered(String text, boolean duringExternal, PlaybackListener playback) {
         if (!duringExternal && !allowsLocalPlayback()) return;
         ClientConfig.TtsSection cfg = section();
         if (cfg == null || !cfg.enabled) return;
@@ -168,20 +197,27 @@ public final class SpeechRuntime {
                 text,
                 duringExternal,
                 cfg,
-                Minecraft.getInstance().getLanguageManager().getSelected());
+                Minecraft.getInstance().getLanguageManager().getSelected(),
+                playback);
     }
 
-    static void speakCentered(String text, boolean duringExternal, ClientConfig.TtsSection cfg, String gameLanguage) {
+    static void speakCentered(
+            String text,
+            boolean duringExternal,
+            ClientConfig.TtsSection cfg,
+            String gameLanguage,
+            PlaybackListener playback) {
         List<String> chunks = SpeechText.cleanAndSplit(text, cfg.maxChars);
         if (chunks.isEmpty()) {
             return;
         }
         Plan plan = resolve(cfg, gameLanguage, false, null, 0, false, SpatialAudio.CENTER);
         ClientSessionId session = currentSession();
+        Audible audible = playback == null ? null : new Audible(playback);
         enqueue(
                 chunks.stream()
-                        .map(textChunk ->
-                                List.of(new Chunk(new Segment(textChunk, null), plan, session, duringExternal)))
+                        .map(textChunk -> List.of(
+                                new Chunk(new Segment(textChunk, null), plan, session, duringExternal, audible)))
                         .toList(),
                 session,
                 duringExternal);
@@ -282,6 +318,7 @@ public final class SpeechRuntime {
 
     private static void stopPlaybackLocked() {
         generation++;
+        endAudibleLocked();
         QUEUE.clear();
         sourceMix = null;
         currentPlan = null;
@@ -354,6 +391,11 @@ public final class SpeechRuntime {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Tests stand in for the audio device here, without a sound card; null restores the real one. */
+    static void useDeviceForTests(SpeechBackend device) {
+        OUTPUT.useDeviceForTests(device);
     }
 
     /** A speech packet from the server, on the client thread, tied to its originating connection. */
@@ -525,6 +567,8 @@ public final class SpeechRuntime {
                 PlaybackGate.Permit permit;
                 synchronized (LOCK) {
                     work = QUEUE.poll();
+                    // Whatever plays next, or nothing at all, an utterance not continued by it has gone quiet.
+                    if (work == null || work.item().audible() != audible) endAudibleLocked();
                     if (work == null) return;
                     gen = generation;
                     // The permit is taken before synthesis; a stop invalidates it before the device opens.
@@ -635,6 +679,7 @@ public final class SpeechRuntime {
                                     synchronized (LOCK) {
                                         if (!isCurrentLocked(gen, chunk)) return;
                                         if (caption != null) caption.started();
+                                        startAudibleLocked(chunk.audible());
                                     }
                                     updateSpeakingMood(chunk, gen, true);
                                 }),
@@ -650,6 +695,20 @@ public final class SpeechRuntime {
                 sourceMix = null;
             }
         }
+    }
+
+    private static void startAudibleLocked(Audible next) {
+        if (next == null || next.started) return;
+        next.started = true;
+        audible = next;
+        next.listener.playing(true);
+    }
+
+    private static void endAudibleLocked() {
+        Audible ended = audible;
+        if (ended == null) return;
+        audible = null;
+        ended.listener.playing(false);
     }
 
     private static TtsClip awaitClip(SpeechPrefetch.Work<Chunk> work) {

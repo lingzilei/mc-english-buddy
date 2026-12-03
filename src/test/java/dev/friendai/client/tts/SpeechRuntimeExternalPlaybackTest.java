@@ -72,7 +72,7 @@ class SpeechRuntimeExternalPlaybackTest {
             SpeechRuntime.onConnect(session);
             try {
                 SpeechRuntime.setLivePlaybackState(true, true);
-                SpeechRuntime.speakCentered("Are you there?", true, cfg, "en_us");
+                SpeechRuntime.speakCentered("Are you there?", true, cfg, "en_us", null);
                 for (int attempt = 0; attempt < 200 && server.requests().isEmpty(); attempt++) {
                     Thread.sleep(10);
                 }

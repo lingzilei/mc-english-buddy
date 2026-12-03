@@ -52,6 +52,10 @@ final class LiveBridgeClient {
     private final BiConsumer<Boolean, Boolean> livePlaybackState;
     private final IntSupplier captionFadeMillis;
     private final LiveAnnouncements announcements;
+    private final Object playbackReportLock = new Object();
+    /** The last playback report sent; the next one leaves only after it has finished. */
+    private CompletableFuture<Void> playbackReports = CompletableFuture.completedFuture(null);
+
     private CompletableFuture<Void> localRelease;
     private CompletableFuture<HttpResponse<String>> pending;
     private CompletableFuture<HttpResponse<String>> supervisorTake;
@@ -75,7 +79,7 @@ final class LiveBridgeClient {
                 mic,
                 (audioHeld, live) -> suppressLocalPlayback.accept(audioHeld),
                 () -> TtsSection.DEFAULT_CAPTION_FADE_MILLIS,
-                (text, duringLive) -> {});
+                (text, duringLive, playback) -> {});
     }
 
     LiveBridgeClient(
@@ -90,7 +94,7 @@ final class LiveBridgeClient {
         this.mic = mic;
         this.livePlaybackState = livePlaybackState;
         this.captionFadeMillis = captionFadeMillis;
-        this.announcements = new LiveAnnouncements(voice);
+        this.announcements = new LiveAnnouncements(voice, this::reportPlayback);
     }
 
     static LiveBridgeClient fromEnvironment(MicCapture mic) {
@@ -119,9 +123,9 @@ final class LiveBridgeClient {
                 mic,
                 SpeechRuntime::setLivePlaybackState,
                 () -> FriendaiClient.clientConfig().voice.tts.captionFadeMillis,
-                (text, duringLive) -> {
-                    if (duringLive) SpeechRuntime.speakDuringExternalPlayback(text);
-                    else SpeechRuntime.speak(text);
+                (text, duringLive, playback) -> {
+                    if (duringLive) SpeechRuntime.speakDuringExternalPlayback(text, playback);
+                    else SpeechRuntime.speak(text, playback);
                 });
     }
 
@@ -241,6 +245,41 @@ final class LiveBridgeClient {
                 });
     }
 
+    /**
+     * Tells the bridge when an announcement actually starts and stops being heard, for its echo filter. It is called
+     * under the speech lock, so it only queues: reports leave one at a time in call order, which keeps an announcement's
+     * start ahead of its end. A report the bridge does not take is logged with a fixed reason and never retried, and
+     * it cannot hold up speech or the game.
+     */
+    private void reportPlayback(long sequence, boolean playing) {
+        JsonObject body = new JsonObject();
+        body.addProperty("sequence", sequence);
+        body.addProperty("playing", playing);
+        HttpRequest report = request("/announcement-playback")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build();
+        String moment = playing ? "start" : "end";
+        synchronized (playbackReportLock) {
+            playbackReports = playbackReports
+                    .thenCompose(previous -> http.sendAsync(report, HttpResponse.BodyHandlers.discarding()))
+                    .handle((response, failure) -> {
+                        if (failure != null) {
+                            LOGGER.warn(
+                                    "Live announcement {} playback {} was not reported: the bridge did not answer",
+                                    sequence,
+                                    moment);
+                        } else if (response.statusCode() != 200) {
+                            LOGGER.info(
+                                    "Live announcement {} playback {} was not reported: the bridge refused it ({})",
+                                    sequence,
+                                    moment,
+                                    response.statusCode());
+                        }
+                        return null;
+                    });
+        }
+    }
+
     void close() {
         if (!openRequested && phase != Phase.LIVE && phase != Phase.CONNECTING) return;
         openRequested = false;
@@ -295,8 +334,12 @@ final class LiveBridgeClient {
         if (openRequested && now - renewAt >= 0) {
             setOpen(now);
         } else {
-            pending = http.sendAsync(request("/status").GET().build(), STATUS_BODY);
+            pending = status();
         }
+    }
+
+    private CompletableFuture<HttpResponse<String>> status() {
+        return http.sendAsync(request("/status").GET().build(), STATUS_BODY);
     }
 
     private CompletableFuture<HttpResponse<String>> control(boolean open) {
@@ -343,9 +386,15 @@ final class LiveBridgeClient {
         boolean released = requiredBoolean(status, "mic_released");
         if (response.statusCode() == 409) {
             if (requiredString(status, "error").isBlank()) return false;
+            boolean renewing = openRequested && generation != 0;
             micReleased = released;
             fail();
-            if (released) announcements.microphoneReleased(now);
+            if (released) {
+                announcements.microphoneReleased(now);
+                // The bridge refused the renewal of a session it has already closed and released. A conflict carries
+                // no announcement, so read the status once to find that session's closing notice.
+                if (renewing) pending = status();
+            }
             return true;
         }
         Phase actual = Phase.valueOf(requiredString(status, "phase").toUpperCase(java.util.Locale.ROOT));

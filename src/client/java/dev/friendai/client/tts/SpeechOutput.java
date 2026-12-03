@@ -24,6 +24,8 @@ final class SpeechOutput {
             FabricLoader.getInstance().isModLoaded(VOICECHAT_MOD) ? VoiceChatPlayback.create(gate) : null;
     /** Set once the voice-chat path has thrown; the built-in path then speaks for the rest of the run. */
     private volatile boolean voiceChatFailed;
+    /** Set only by tests: stands in for the built-in device while the gate, routing and stop path stay real. */
+    private volatile SpeechBackend testDevice;
 
     /** An admission permit taken before synthesis; a later {@link #stop()} rejects the clip it was taken for. */
     PlaybackGate.Permit permit() {
@@ -38,8 +40,14 @@ final class SpeechOutput {
             SpeechBackend.Request request,
             PlaybackGate.Permit permit) {
         if (!viaVoiceChat(clip, configured, directOwner, request, permit)) {
-            builtin.play(clip, request, permit);
+            SpeechBackend device = testDevice;
+            if (device != null) device.play(clip, request, permit);
+            else builtin.play(clip, request, permit);
         }
+    }
+
+    void useDeviceForTests(SpeechBackend device) {
+        testDevice = device;
     }
 
     /** Cuts the current clip off, whichever backend plays it. Safe to call when nothing is playing. */

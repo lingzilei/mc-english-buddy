@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Show subtitles for synthesized companion speech. One setting controls synthesized and Live subtitles and is on by default.
 - In Live voice, see what you just said in a dimmer line above the companion’s reply.
 - In Live voice, the game reads the bridge's "are you still there?" reminder aloud and, once the microphone is released, the reason Live closed.
+- In Live voice, the game tells the bridge when a reminder or closing notice actually starts and stops playing, so the bridge can tell the companion's voice from the player's on open speakers.
 - Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
 - Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
 - Companion speech can switch between 19 speaking styles within a sentence in OpenAI Realtime. Each change starts a new clip, with very short fragments joined to a neighboring clip. The mood mark follows the clip currently playing. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
@@ -44,6 +45,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Recipe questions use the dialogue profile when configured. Otherwise they can look up the recipe without starting work.
 - Importing settings keeps the guide's switch and profile, renaming a model profile updates the guide's reference, and a missing guide profile name is kept for when it is set up.
 - When the Live bridge stops answering, the game frees its audio without reading the closing notice, and a Live reminder still waiting to play is dropped when Live ends.
+- The Live closing notice, including the one after the voice page is closed or lost, is read aloud even when the game's own keep-alive is the first to find that Live has closed.
 - A renamed companion called by name while it is coming back says so.
 - Respawn searches and automatic village discovery use already loaded chunks. When the place book is full, village registration can be retried after a place is freed.
 - The guide does not ask the model again while your progress is unchanged since it last chose to stay quiet, and keeps quiet once free time has started.

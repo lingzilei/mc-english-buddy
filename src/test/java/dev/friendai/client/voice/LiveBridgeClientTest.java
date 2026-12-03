@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class LiveBridgeClientTest {
     private final MicCapture mic = new MicCapture();
@@ -98,7 +100,7 @@ class LiveBridgeClientTest {
                     mic,
                     (held, live) -> {},
                     () -> 600,
-                    (text, duringLive) -> {});
+                    (text, duringLive, playback) -> {});
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false,
                     "caption":"Ready?","child_caption":"Let's build a house."}
@@ -363,7 +365,7 @@ class LiveBridgeClientTest {
                     mic,
                     (audioHeld, live) -> states.add(new PlaybackState(audioHeld, live)),
                     () -> 600,
-                    (text, duringLive) -> {});
+                    (text, duringLive, playback) -> {});
             server.enqueue(200, liveStatus("null"));
             client.open(0);
             await(() -> {
@@ -388,7 +390,7 @@ class LiveBridgeClientTest {
                 mic,
                 (audioHeld, live) -> muted.set(audioHeld),
                 () -> 600,
-                (text, duringLive) -> said.add(new Said(text, duringLive, muted.get())));
+                (text, duringLive, playback) -> said.add(new Said(text, duringLive, muted.get())));
         server.enqueue(200, liveStatus("null"));
         client.open(0);
         await(() -> {
@@ -576,6 +578,110 @@ class LiveBridgeClientTest {
                 return !said.isEmpty();
             });
             assertEquals(List.of(new Said("Live stopped.", false, false)), said);
+        }
+    }
+
+    private static final String LOST_PAGE_NOTICE = "The voice page closed, so Live is off now.";
+
+    /** What the bridge shows once the page lost its lease: no request, a free microphone and a closing notice. */
+    private static String lostPageStatus(String micRelease) {
+        return """
+                {"phase":"idle","requested":false,"generation":3,"mic_released":true,"mic_release":"%s",\
+                "close_reason":"browser_lost","announcement":%s}
+                """.formatted(micRelease, announcement(12, "closed_disconnected", LOST_PAGE_NOTICE, true, 20_000));
+    }
+
+    /**
+     * The page either reported its own release before it went ({@code confirmed}) or vanished and the bridge took its
+     * lease back eight seconds later ({@code lease_expired}). Either way the game reads the notice after release.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"confirmed", "lease_expired"})
+    void aLostPageNoticeIsReadOnceTheBridgeShowsTheMicrophoneFree(String micRelease) throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            answerNextPoll(server, client, 300, lostPageStatus(micRelease));
+            await(() -> {
+                client.tick(600);
+                return !said.isEmpty();
+            });
+            assertEquals(List.of(new Said(LOST_PAGE_NOTICE, false, false)), said);
+            assertFalse(client.audioMayStillBeActive());
+        }
+    }
+
+    /**
+     * The bridge takes a lost page's lease back on whichever request arrives first. When that is the game's own
+     * renewal, the answer is a conflict without the notice, so the game reads the status once to find it.
+     */
+    @Test
+    void aLostPageNoticeIsReadWhenTheGamesRenewalFindsTheLeaseTakenBack() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, new AtomicBoolean(), said);
+            int sent = server.requests().size();
+            server.enqueue(409, "{\"error\":\"expired_request\",\"mic_released\":true}");
+            server.enqueue(200, lostPageStatus("lease_expired"));
+            await(() -> {
+                client.tick(2_000);
+                return !said.isEmpty();
+            });
+            var requests = server.requests().subList(sent, server.requests().size());
+            assertEquals(
+                    List.of("/control", "/status"),
+                    requests.stream().map(MockHttpServer.RecordedRequest::path).toList());
+            assertEquals(
+                    3,
+                    JsonParser.parseString(requests.getFirst().body())
+                            .getAsJsonObject()
+                            .get("generation")
+                            .getAsInt());
+            assertEquals(List.of(new Said(LOST_PAGE_NOTICE, false, false)), said);
+            assertFalse(client.audioMayStillBeActive());
+        }
+    }
+
+    /** After a taken-back lease, Share pressed twice asks for a fresh generation and nothing of the old one interferes. */
+    @Test
+    void reopeningAfterATakenBackLeaseStartsAFreshGeneration() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            server.enqueue(409, "{\"error\":\"expired_request\",\"mic_released\":true}");
+            server.enqueue(200, lostPageStatus("lease_expired"));
+            await(() -> {
+                client.tick(2_000);
+                return !said.isEmpty();
+            });
+
+            int sent = server.requests().size();
+            server.enqueue(200, """
+                    {"phase":"connecting","requested":true,"generation":4,"mic_released":false,"announcement":null}
+                    """);
+            client.open(3_000);
+            await(() -> {
+                client.tick(3_000);
+                return server.requests().size() > sent;
+            });
+            var reopen =
+                    JsonParser.parseString(server.requests().get(sent).body()).getAsJsonObject();
+            assertEquals("/control", server.requests().get(sent).path());
+            assertFalse(reopen.has("generation"), "a new session is asked for, not the old one renewed");
+
+            answerNextPoll(server, client, 3_300, """
+                    {"phase":"live","requested":true,"generation":4,"mic_released":false,"announcement":%s}
+                    """.formatted(
+                            announcement(13, "quiet_reminder", "Are you still there?", false, 18_000)));
+            await(() -> {
+                client.tick(3_300);
+                return said.size() == 2;
+            });
+            assertTrue(client.isLive());
+            assertTrue(muted.get());
+            assertEquals(new Said("Are you still there?", true, true), said.get(1));
         }
     }
 
