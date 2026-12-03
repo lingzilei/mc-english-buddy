@@ -10,6 +10,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
 
+### Changed
+
+- Exact English and Chinese movement orders, routine progress, repeated goal checks and status-only blockers use local handling. Automatic recovery stops and reports the cause when it reaches its configured failure limit.
+
 ### Fixed
 
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.

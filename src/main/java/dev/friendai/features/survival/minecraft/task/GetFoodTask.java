@@ -1,6 +1,7 @@
 package dev.friendai.features.survival.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.features.cooking.minecraft.FuelPolicy;
 import dev.friendai.features.farming.minecraft.Crops;
 import dev.friendai.features.survival.minecraft.FoodSubtaskFactory;
@@ -102,6 +103,7 @@ public final class GetFoodTask implements Task {
     private Option currentOption;
     private Option lastFailedOption;
     private String summary = "";
+    private boolean exhaustedOptions;
     /** Set when the quest fed itself from stock a queued order had committed: nothing else was available. */
     private boolean usedCommittedStock;
 
@@ -141,6 +143,7 @@ public final class GetFoodTask implements Task {
         currentOption = null;
         lastFailedOption = null;
         summary = "";
+        exhaustedOptions = false;
         usedCommittedStock = false;
         committedNote = "";
         spendingCommitments = false;
@@ -196,6 +199,7 @@ public final class GetFoodTask implements Task {
                     dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
                     "food_nothing_available",
                     probedFacts(c));
+            exhaustedOptions = true;
             return fail(NOTHING_AVAILABLE);
         }
         Task task = subtask(c, option);
@@ -594,6 +598,17 @@ public final class GetFoodTask implements Task {
     private TaskStatus fail(String text) {
         summary = text;
         return TaskStatus.FAILED;
+    }
+
+    @Override
+    public Optional<TaskWorkResult> workResult() {
+        return exhaustedOptions
+                ? Optional.of(new TaskWorkResult(
+                        List.of(),
+                        TaskWorkResult.NO_LOCAL_REMEDY,
+                        NOTHING_AVAILABLE,
+                        "wait for the owner to provide food or choose a different place"))
+                : Optional.empty();
     }
 
     private static String entityId(EntityType<?> type) {

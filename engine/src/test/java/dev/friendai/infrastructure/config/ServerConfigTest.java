@@ -395,6 +395,8 @@ class ServerConfigTest {
     void agentValuesAreClamped() {
         ServerConfig c = ServerConfig.defaults();
         c.agent.maxReplans = 99;
+        c.agent.recoveryFailureLimit = 0;
+        c.agent.recoveryCooldownSec = 601;
         c.agent.goalTickSec = 1;
         c.agent.promptBudget = 500;
         c.agent.plannerTimeoutSec = 1;
@@ -402,6 +404,8 @@ class ServerConfigTest {
         c.agent.autonomy = "reckless";
         List<String> problems = c.validate();
         assertEquals(10, c.agent.maxReplans);
+        assertEquals(1, c.agent.recoveryFailureLimit);
+        assertEquals(600, c.agent.recoveryCooldownSec);
         assertEquals(10, c.agent.goalTickSec);
         assertEquals(2_000, c.agent.promptBudget);
         assertEquals(5, c.agent.plannerTimeoutSec);

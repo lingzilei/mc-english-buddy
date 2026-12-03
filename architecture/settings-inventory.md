@@ -87,6 +87,8 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Agent | agent.toolRouting | boolean | true |  | agent.tool_routing | no |
 | Agent | agent.autonomy | String | "assistive" |  | autonomy | yes |
 | Agent | agent.maxReplans | int | 3 | 0..10 | agent.max_replans | yes |
+| Agent | agent.recoveryFailureLimit | int | 3 | 1..10 | — | no |
+| Agent | agent.recoveryCooldownSec | int | 300 | 0..600 | — | no |
 | Agent | agent.goalTickSec | int | 30 | 10..600 | agent.goal_tick_sec | yes |
 | Agent | agent.promptBudget | int | 24_000 | 2000..60000 | agent.prompt_budget | yes |
 | Agent | agent.planner | String | null |  | agent.planner | yes |

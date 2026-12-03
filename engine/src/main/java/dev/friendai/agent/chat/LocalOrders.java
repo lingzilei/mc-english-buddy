@@ -2,10 +2,11 @@ package dev.friendai.agent.chat;
 
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.model.ToolCall;
-import java.util.List;
+import dev.friendai.foundation.movement.PaceMode;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * A deliberately small grammar for the orders that must work without a model. An exact phrase becomes the same tool
@@ -23,21 +24,44 @@ public final class LocalOrders {
             "пойдем",
             "пойдём",
             "пошли",
-            "иди со мной");
+            "иди со мной",
+            "跟着我",
+            "跟我",
+            "跟上我",
+            "跟随我",
+            "跟我来",
+            "跟我走");
     private static final Set<String> STAY = Set.of(
             "stay",
             "stay here",
             "wait",
             "wait here",
+            "wait a moment",
+            "wait a second",
+            "wait a bit",
             "оставайся",
             "оставайся здесь",
             "стой",
             "жди",
             "жди здесь",
             "подожди",
-            "подожди здесь");
-    private static final Set<String> COME =
-            Set.of("come", "come here", "come to me", "подойди", "подойди ко мне", "иди сюда", "ко мне");
+            "подожди здесь",
+            "等一下",
+            "等我一下",
+            "等一等",
+            "在这里等",
+            "原地等");
+    private static final Set<String> COME = Set.of(
+            "come",
+            "come here",
+            "come to me",
+            "подойди",
+            "подойди ко мне",
+            "иди сюда",
+            "ко мне",
+            "过来",
+            "到我这里来",
+            "到我这儿来");
     private static final Set<String> STOP = Set.of(
             "stop",
             "stop it",
@@ -48,20 +72,21 @@ public final class LocalOrders {
             "остановись",
             "хватит",
             "перестань",
-            "прекрати");
+            "прекрати",
+            "停下",
+            "停下来",
+            "停止");
+    private static final Set<String> RUN =
+            Set.of("hurry", "hurry up", "faster", "go faster", "speed up", "快点", "快一点", "走快点", "加快速度");
+    private static final Set<String> WALK = Set.of("slow down", "slower", "go slower", "慢点", "慢一点", "走慢点", "放慢速度");
     private static final Set<String> STATUS = Set.of("status", "статус");
     private static final Set<String> INVENTORY = Set.of("inventory", "show inventory", "инвентарь", "покажи инвентарь");
 
-    private static final List<String> POLITE_PREFIXES = List.of(
-            "please ",
-            "can you ",
-            "could you ",
-            "would you ",
-            "will you ",
-            "пожалуйста ",
-            "можешь ",
-            "ты можешь ",
-            "не мог бы ты ");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern TERMINAL_PUNCTUATION = Pattern.compile("[.!?,;:。！？、，；：]+$");
+    private static final Pattern POLITE_PREFIX = Pattern.compile(
+            "^(?:(?:please|can you|could you|would you|will you|пожалуйста|можешь|ты можешь|не мог бы ты)(?: ?[,，] ?| )|请 ?[,，]? ?)+");
+    private static final Pattern POLITE_SUFFIX = Pattern.compile("(?: ?[,，] ?| )(?:please|пожалуйста)$");
 
     private static final Set<String> QUESTION_WORDS = Set.of(
             "why", "how", "what", "when", "where", "who", "which", "did", "do ", "does ", "почему", "как", "что",
@@ -88,6 +113,12 @@ public final class LocalOrders {
         if (STOP.contains(normalized)) {
             return Optional.of(call("stop", new JsonObject()));
         }
+        if (RUN.contains(normalized)) {
+            return Optional.of(pace(PaceMode.RUN));
+        }
+        if (WALK.contains(normalized)) {
+            return Optional.of(pace(PaceMode.WALK));
+        }
         if (STATUS.contains(normalized)) {
             return Optional.of(call("queue_show", new JsonObject()));
         }
@@ -101,30 +132,20 @@ public final class LocalOrders {
         if (text == null) {
             return "";
         }
-        String value = text.toLowerCase(Locale.ROOT)
-                .replaceAll("[!?.,;:]+", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (String prefix : POLITE_PREFIXES) {
-                if (value.startsWith(prefix)) {
-                    value = value.substring(prefix.length()).trim();
-                    changed = true;
-                }
-            }
-            if (value.endsWith(" please")) {
-                value = value.substring(0, value.length() - " please".length()).trim();
-                changed = true;
-            }
-            if (value.endsWith(" пожалуйста")) {
-                value = value.substring(0, value.length() - " пожалуйста".length())
-                        .trim();
-                changed = true;
-            }
-        }
-        return value;
+        String value = WHITESPACE
+                .matcher(text.toLowerCase(Locale.ROOT))
+                .replaceAll(" ")
+                .strip();
+        value = TERMINAL_PUNCTUATION.matcher(value).replaceFirst("").stripTrailing();
+        value = POLITE_PREFIX.matcher(value).replaceFirst("");
+        // Keep punctuation within the order, where it may separate clauses.
+        return POLITE_SUFFIX.matcher(value).replaceFirst("");
+    }
+
+    private static ToolCall pace(PaceMode mode) {
+        JsonObject args = new JsonObject();
+        args.addProperty("mode", mode.label());
+        return call("set_pace", args);
     }
 
     private static ToolCall call(String name, JsonObject args) {

@@ -7,6 +7,9 @@ import java.util.regex.Pattern;
 
 /** A bounded, immutable account of requested work and the evidence the task actually verified. */
 public record TaskWorkResult(List<Line> lines, String reasonCode, String blocker, String nextAction) {
+    /** The task checked the available options and needs an external change before retrying. */
+    public static final String NO_LOCAL_REMEDY = "no_local_remedy";
+
     public static final int MAX_LINES = 16;
     public static final int MAX_ITEM_ID_CHARS = 128;
     public static final int MAX_BLOCKER_CHARS = 160;

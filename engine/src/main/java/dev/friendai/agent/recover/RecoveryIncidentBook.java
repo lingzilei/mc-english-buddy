@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntSupplier;
 
 /**
  * The one blocked job a recovery episode belongs to, and the remedies already spent on it.
@@ -16,16 +17,12 @@ import java.util.Set;
  * remedy of that incident, whatever tool started it and whatever the wording of the cause, so a chain of unrelated
  * jobs cannot reset the same blocker. The counter only takes account of facts that actually changed: the {@code
  * facts:} labels of an outcome are compared with digits erased, so a shifted coordinate or a different stack size
- * buys no new budget. After {@link #FAILURE_BUDGET} failures without progress the incident is paused and the turn
- * that carries it sends no tools, so the companion reports one blocker instead of trying again.
+ * buys no new budget. When the failure limit is reached without progress, the companion reports the blocker once and stops trying.
  *
- * <p>This is a runtime memory, not persisted state: a reload starts a fresh episode, and an owner line, a settled
- * plan, a cancellation or an applied repair ends the current one.
+ * <p>This is a runtime memory, not persisted state: a reload starts a fresh episode, and an owner line, a successful
+ * plan, a cancellation or a manually requested repair ends the current one.
  */
 public final class RecoveryIncidentBook {
-    /** Failed or no-progress remedies allowed for one incident before the turn offers no tools. */
-    public static final int FAILURE_BUDGET = 3;
-
     static final int MAX_INCIDENTS = 8;
     static final int MAX_REMEDIES = 6;
     private static final int MAX_DETAIL = 120;
@@ -45,16 +42,23 @@ public final class RecoveryIncidentBook {
             String detail,
             Set<String> evidence,
             int failures,
-            List<String> remedies) {}
+            List<String> remedies,
+            boolean pauseReported) {
+        Incident restarted() {
+            return new Incident(planId, jobId, kind, detail, Set.of(), 0, List.of(), false);
+        }
+    }
 
     private final RecoveryAdvisor advisor;
+    private final IntSupplier failureLimit;
     /** Insertion order is least recently touched first; re-touching an incident moves it to the end. */
     private final LinkedHashMap<String, Incident> incidents = new LinkedHashMap<>();
 
     private String activeKey;
 
-    public RecoveryIncidentBook(RecoveryAdvisor advisor) {
+    public RecoveryIncidentBook(RecoveryAdvisor advisor, IntSupplier failureLimit) {
         this.advisor = Objects.requireNonNull(advisor);
+        this.failureLimit = Objects.requireNonNull(failureLimit);
     }
 
     /**
@@ -74,15 +78,16 @@ public final class RecoveryIncidentBook {
         Diagnosis diagnosis = advisor.diagnose(tool, reason, Set.of());
         String key = "plan:" + planId + ":" + jobId;
         Incident incident = incidents.getOrDefault(
-                key, new Incident(planId, jobId, diagnosis.kind(), detail(diagnosis), Set.of(), 0, List.of()));
+                key,
+                new Incident(
+                        planId, jobId, diagnosis.kind(), detail(diagnosis, reason), Set.of(), 0, List.of(), false));
         put(key, charge(incident, tool, evidenceOf(extra)));
         activeKey = key;
     }
 
     /**
-     * A task failed. While an incident is open this failure is one of its remedies; otherwise a typed cause opens an
-     * incident of its own. An unclassifiable failure forms no incident, because grouping unrelated causes would gate
-     * work that has nothing to do with the blocker.
+     * A task failed. While a plan incident is open this failure is one of its remedies. Stand-alone failures use
+     * their diagnosed cause or, when unclassified, the exact reason scoped to their own tool.
      *
      * @param planId the queue plan that owned the task, or zero for a stand-alone job
      */
@@ -91,29 +96,24 @@ public final class RecoveryIncidentBook {
         Set<String> evidence = evidenceOf(extra);
         Incident active = activeIncident();
         // Everything that fails while a blocked plan is open is a remedy of that episode: the companion reaches for
-        // another tool, another plan or another site, and none of it resets the blocker. A direct incident takes
-        // only the same typed cause: another wording or shifted coordinates must not reset it, but a genuinely
-        // different cause is a different trouble.
+        // another tool, another plan or another site, and none of it resets the blocker.
         boolean remedyOfTheOpenPlan = active != null && active.planId() > 0;
-        boolean sameDirectCause = active != null
-                && active.planId() == 0
-                && planId == 0
-                && diagnosis.kind() == active.kind()
-                && normalize(diagnosis.detail()).equals(normalize(active.detail()));
-        if (remedyOfTheOpenPlan || sameDirectCause) {
-            String key = activeKey;
-            put(key, charge(active, tool, evidence));
-            activeKey = key;
+        if (remedyOfTheOpenPlan) {
+            put(activeKey, charge(active, tool, evidence));
             return;
         }
-        if (diagnosis.kind() == FailureKind.UNKNOWN) {
+        boolean unknown = diagnosis.kind() == FailureKind.UNKNOWN;
+        if (unknown && planId == 0 && (summary == null || summary.isBlank())) {
             return;
         }
+        String reason = detail(diagnosis, summary);
         String key = planId > 0
                 ? "plan:" + planId + ":0"
-                : "cause:" + diagnosis.kind().name() + ":" + normalize(diagnosis.detail());
+                : unknown
+                        ? "unknown:" + tool + ":" + summary.strip()
+                        : "cause:" + diagnosis.kind().name() + ":" + normalize(reason);
         Incident incident = incidents.getOrDefault(
-                key, new Incident(planId, 0, diagnosis.kind(), detail(diagnosis), Set.of(), 0, List.of()));
+                key, new Incident(planId, 0, diagnosis.kind(), reason, Set.of(), 0, List.of(), false));
         put(key, charge(incident, tool, evidence));
         activeKey = key;
     }
@@ -133,7 +133,8 @@ public final class RecoveryIncidentBook {
                         active.detail(),
                         active.evidence(),
                         active.failures(),
-                        withRemedy(active.remedies(), tool)));
+                        withRemedy(active.remedies(), tool),
+                        active.pauseReported()));
     }
 
     /** A planner consultation that produced nothing is as much a spent remedy as a task that failed. */
@@ -147,23 +148,11 @@ public final class RecoveryIncidentBook {
         activeKey = key;
     }
 
-    /** A repair was applied, so the incident starts its budget again even if the plan still has work left. */
+    /** An explicit repair request reopens the incident. Queuing a proposal alone does not prove progress. */
     public void repaired(long planId) {
         String key = incidentKeyFor(planId);
-        if (key == null) {
-            return;
-        }
-        Incident incident = incidents.get(key);
-        put(
-                key,
-                new Incident(
-                        incident.planId(),
-                        incident.jobId(),
-                        incident.kind(),
-                        incident.detail(),
-                        Set.of(),
-                        0,
-                        List.of()));
+        if (key == null) return;
+        put(key, incidents.get(key).restarted());
         activeKey = key;
     }
 
@@ -177,21 +166,10 @@ public final class RecoveryIncidentBook {
             remove(activeKey);
             return;
         }
-        String key = activeKey;
-        put(
-                key,
-                new Incident(
-                        active.planId(),
-                        active.jobId(),
-                        active.kind(),
-                        active.detail(),
-                        Set.of(),
-                        0,
-                        active.remedies()));
-        activeKey = key;
+        put(activeKey, active.restarted());
     }
 
-    /** The plan that owned the incident ended, however it ended. */
+    /** A plan that succeeded or was cancelled no longer needs recovery. */
     public void settled(long planId) {
         List<String> keys = new ArrayList<>();
         for (var entry : incidents.entrySet()) {
@@ -214,9 +192,7 @@ public final class RecoveryIncidentBook {
         if (active == null) {
             return;
         }
-        String key = activeKey;
-        put(key, new Incident(active.planId(), active.jobId(), active.kind(), active.detail(), Set.of(), 0, List.of()));
-        activeKey = key;
+        put(activeKey, active.restarted());
     }
 
     public Optional<View> active() {
@@ -233,38 +209,25 @@ public final class RecoveryIncidentBook {
     /** The open incident has spent its whole budget without a relevant fact changing. */
     public boolean paused() {
         Incident active = activeIncident();
-        return active != null && active.failures() >= FAILURE_BUDGET;
+        return active != null && active.failures() >= failureLimit.getAsInt();
     }
 
-    /** One model-facing line for a paused incident, or empty while the incident may still be worked on. */
-    public String modelLine() {
-        View view = active().filter(ignored -> paused()).orElse(null);
-        if (view == null) {
-            return "";
-        }
-        StringBuilder line = new StringBuilder("[recovery] paused");
-        if (view.planId() > 0) {
-            line.append(" at plan #").append(view.planId());
-        }
-        if (view.jobId() > 0) {
-            line.append(view.planId() > 0 ? " job #" : " at job #").append(view.jobId());
-        }
-        line.append(": ")
-                .append(view.detail())
-                .append("; ")
-                .append(view.failures())
-                .append(" attempts made no progress");
-        if (!view.remedies().isEmpty()) {
-            line.append(" (").append(String.join(", ", view.remedies())).append(')');
-        }
-        line.append(
-                ". Do not start, queue or edit more work for it; say in one short line what blocks you and which decision you need from the owner.");
-        return line.toString();
-    }
-
-    /** The typed cause, short enough to be an argument of the owner-facing fallback line. */
-    public String detail() {
-        return active().map(View::detail).orElse("");
+    /** A spent incident is reported once until its evidence changes or the owner reopens it. */
+    public Optional<View> takePauseReport() {
+        Incident active = activeIncident();
+        if (!paused() || active.pauseReported()) return Optional.empty();
+        put(
+                activeKey,
+                new Incident(
+                        active.planId(),
+                        active.jobId(),
+                        active.kind(),
+                        active.detail(),
+                        active.evidence(),
+                        active.failures(),
+                        active.remedies(),
+                        true));
+        return active();
     }
 
     /** How many incidents are remembered; the bound keeps a long session from growing this book. */
@@ -328,7 +291,8 @@ public final class RecoveryIncidentBook {
                 incident.detail(),
                 known,
                 failures,
-                withRemedy(incident.remedies(), tool));
+                withRemedy(incident.remedies(), tool),
+                !newEvidence && incident.pauseReported());
     }
 
     private static List<String> withRemedy(List<String> remedies, String tool) {
@@ -343,8 +307,9 @@ public final class RecoveryIncidentBook {
         return List.copyOf(next);
     }
 
-    private static String detail(Diagnosis diagnosis) {
-        String detail = diagnosis.detail() == null ? "" : diagnosis.detail().strip();
+    private static String detail(Diagnosis diagnosis, String summary) {
+        String source = diagnosis.kind() == FailureKind.UNKNOWN ? summary : diagnosis.detail();
+        String detail = source == null ? "" : source.strip();
         if (detail.length() > MAX_DETAIL) {
             detail = detail.substring(0, MAX_DETAIL);
         }

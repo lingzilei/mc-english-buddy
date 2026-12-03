@@ -6,6 +6,7 @@ import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,11 +27,12 @@ public final class LocalOrderExecutor {
             return false;
         }
         Caller caller = new Caller(line.playerUuid(), line.playerName(), access(runtime, owner, sender));
-        String tool = parsed.get().name();
-        ToolResult result = runtime.sessions().runTool(owner, parsed.get(), caller, line.source());
-        sender.sendSystemMessage(message(tool, result, caller));
-        String reply = acknowledgement(tool, caller.access(), result.error());
-        if (!reply.isEmpty()) {
+        ToolCall order = parsed.get();
+        ToolResult result = runtime.sessions().runTool(owner, order, caller, line.source());
+        Component confirmation = confirmation(order, caller.access(), result.error());
+        sender.sendSystemMessage(message(result, caller.access(), confirmation));
+        if (confirmation != null) {
+            String reply = confirmation.getString();
             runtime.sessions().recordLocalExchange(owner, line, caller.access(), reply);
             if (line.source() == BrainEvent.Source.VOICE) {
                 CompanionSpeaker.speakLocalOrder(
@@ -46,34 +48,35 @@ public final class LocalOrderExecutor {
         return true;
     }
 
-    private static String acknowledgement(String tool, AccessLevel access, boolean failed) {
-        String line = switch (tool) {
-            case "follow_player" -> access == AccessLevel.OWNER ? "Following you." : "Following my owner.";
-            case "stay" -> "Staying here.";
-            case "go_to" -> access == AccessLevel.OWNER ? "Coming to you." : "Coming to my owner.";
-            case "stop" -> "Stopped.";
-            default -> "";
+    private static Component confirmation(ToolCall order, AccessLevel access, boolean failed) {
+        String key = switch (order.name()) {
+            case "follow_player" ->
+                access == AccessLevel.OWNER ? "friendai.local_order.follow" : "friendai.local_order.follow_owner";
+            case "stay" -> "friendai.local_order.stay";
+            case "go_to" ->
+                access == AccessLevel.OWNER ? "friendai.local_order.come" : "friendai.local_order.come_owner";
+            case "stop" -> "friendai.local_order.stop";
+            case "set_pace" ->
+                switch (PaceMode.parseStrict(order.arguments().get("mode").getAsString())) {
+                    case RUN -> "friendai.local_order.pace_run";
+                    case WALK -> "friendai.local_order.pace_walk";
+                    case AUTO -> null;
+                };
+            default -> null;
         };
-        return failed && !line.isEmpty() ? "I couldn't do that." : line;
+        return key == null ? null : Component.translatable(failed ? "friendai.local_order.confirmation_failed" : key);
     }
 
-    private static Component message(String tool, ToolResult result, Caller caller) {
-        if (result.error() && caller.access() == AccessLevel.GUEST) {
+    private static Component message(ToolResult result, AccessLevel access, Component confirmation) {
+        if (result.error() && access == AccessLevel.GUEST) {
             return Component.translatable("friendai.error.access");
         }
         if (result.error()) {
             return Component.translatable("friendai.local_order.failed", result.content());
         }
-        if (caller.access() != AccessLevel.OWNER && (tool.equals("follow_player") || tool.equals("go_to"))) {
-            return Component.translatable("friendai.local_order.result", result.content());
-        }
-        return switch (tool) {
-            case "follow_player" -> Component.translatable("friendai.local_order.follow");
-            case "stay" -> Component.translatable("friendai.local_order.stay");
-            case "go_to" -> Component.translatable("friendai.local_order.come");
-            case "stop" -> Component.translatable("friendai.local_order.stop");
-            default -> Component.translatable("friendai.local_order.result", result.content());
-        };
+        return confirmation != null
+                ? confirmation
+                : Component.translatable("friendai.local_order.result", result.content());
     }
 
     private static AccessLevel access(ServerRuntime runtime, UUID owner, ServerPlayer sender) {

@@ -258,8 +258,22 @@ public sealed interface BrainEvent {
             int remaining,
             boolean remainingExact,
             String extra,
-            Optional<TaskWorkResult> workResult)
+            Optional<TaskWorkResult> workResult,
+            boolean reportOnly)
             implements BrainEvent {
+        public PlanBlocked(
+                long planId,
+                String goal,
+                long jobId,
+                String toolName,
+                String reason,
+                int remaining,
+                boolean remainingExact,
+                String extra,
+                Optional<TaskWorkResult> workResult) {
+            this(planId, goal, jobId, toolName, reason, remaining, remainingExact, extra, workResult, false);
+        }
+
         public PlanBlocked(long planId, String goal, long jobId, String toolName, String reason, int remaining) {
             this(planId, goal, jobId, toolName, reason, remaining, true, "");
         }
@@ -297,7 +311,8 @@ public sealed interface BrainEvent {
                     remaining,
                     remainingExact,
                     extra,
-                    result == null ? Optional.empty() : result);
+                    result == null ? Optional.empty() : result,
+                    reportOnly);
         }
 
         @Override
@@ -312,7 +327,11 @@ public sealed interface BrainEvent {
     }
 
     /** The queue is idle but the goal is not finished: a nudge to continue or to say what blocks it. */
-    record GoalTick(String goal, java.util.List<String> unmet) implements BrainEvent {
+    record GoalTick(long goalId, String goal, java.util.List<String> unmet) implements BrainEvent {
+        public GoalTick(String goal, java.util.List<String> unmet) {
+            this(0, goal, unmet);
+        }
+
         public GoalTick {
             unmet = java.util.List.copyOf(unmet);
         }
