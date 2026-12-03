@@ -3,7 +3,6 @@ package dev.friendai.features.places;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -24,9 +23,17 @@ public final class PlaceNamer {
     public static String autoName(PlaceRegistry registry, String dimension, PlaceKind kind, String label) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(kind, "kind");
-        String dim = requireDimension(dimension);
-        String base = base(kind, label);
+        return firstFree(registry, dimension, base(kind, label));
+    }
 
+    /**
+     * {@code base} when it is free in {@code dimension}, else the first free "{@code base} 2" … "{@code base} 999".
+     * Throws {@link IllegalArgumentException} when all of them are taken.
+     */
+    public static String firstFree(PlaceRegistry registry, String dimension, String base) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(base, "base");
+        String dim = requireDimension(dimension);
         String name = fit(base, PlaceLimits.NAME_MAX);
         if (isFree(registry, name, dim)) {
             return name;
@@ -38,8 +45,8 @@ public final class PlaceNamer {
                 return candidate;
             }
         }
-        throw new IllegalArgumentException("There is no free " + kind.name().toLowerCase(Locale.ROOT) + " name left in "
-                + dim + "; forget a place first.");
+        throw new IllegalArgumentException(
+                "There is no free " + base + " name left in " + dim + "; forget a place first.");
     }
 
     private static String base(PlaceKind kind, String label) {

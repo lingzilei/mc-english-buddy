@@ -24,7 +24,9 @@ public record OwnerFocus(
         int armor,
         String bodyState,
         /** What the speaker pointed at when they spoke, or null outside a turn that captured it. */
-        String utterance) {
+        String utterance,
+        /** The owner's backpack and beginner progress; null for a guest, an offline owner or a view without it. */
+        OwnerProgress progress) {
 
     public enum Visibility {
         VISIBLE,
@@ -62,12 +64,28 @@ public record OwnerFocus(
                 food,
                 armor,
                 bodyState,
+                null,
                 null);
     }
 
     public static OwnerFocus unavailable(String label, Visibility visibility, double distance) {
         return new OwnerFocus(
-                label, visibility, distance, null, null, null, OwnerGear.NOTHING, null, null, 0f, 0f, 0, 0, null, null);
+                label,
+                visibility,
+                distance,
+                null,
+                null,
+                null,
+                OwnerGear.NOTHING,
+                null,
+                null,
+                0f,
+                0f,
+                0,
+                0,
+                null,
+                null,
+                null);
     }
 
     /** The same focus with the aim the speaker had when they gave the order, rendered as its own line. */
@@ -87,7 +105,29 @@ public record OwnerFocus(
                 food,
                 armor,
                 bodyState,
-                sentence);
+                sentence,
+                progress);
+    }
+
+    /** The same focus with the owner's own progress, rendered after everything else. */
+    public OwnerFocus withProgress(OwnerProgress ownerProgress) {
+        return new OwnerFocus(
+                label,
+                visibility,
+                distance,
+                position,
+                standingOn,
+                lookingAt,
+                gear,
+                relative,
+                facing,
+                health,
+                maxHealth,
+                food,
+                armor,
+                bodyState,
+                utterance,
+                ownerProgress);
     }
 
     public String toPromptText() {
@@ -112,7 +152,8 @@ public record OwnerFocus(
                                         + ", food " + food + "/" + HungerModel.MAX_FOOD + ", armor " + armor
                                         + "\n  body: " + bodyState);
         };
-        return utterance == null ? base : base + "\n  when they spoke: " + utterance;
+        String spoken = utterance == null ? base : base + "\n  when they spoke: " + utterance;
+        return progress == null ? spoken : spoken + progress.toPromptText();
     }
 
     private String blocksAway() {

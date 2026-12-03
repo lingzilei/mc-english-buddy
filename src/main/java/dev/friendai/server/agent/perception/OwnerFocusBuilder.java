@@ -2,6 +2,7 @@ package dev.friendai.server.agent.perception;
 
 import dev.friendai.agent.perception.OwnerFocus;
 import dev.friendai.agent.perception.OwnerGear;
+import dev.friendai.agent.perception.OwnerProgress;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.agent.turn.UtteranceReferent;
 import dev.friendai.agent.turn.UtteranceReferent.Kind;
@@ -9,18 +10,26 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.foundation.spatial.RelativeDirection;
 import dev.friendai.world.block.MiningToolView;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -40,7 +49,8 @@ public final class OwnerFocusBuilder {
 
     /**
      * The view of {@code principal}, or of the companion's owner when no speaker was named. A named speaker who is
-     * gone is reported as offline and never replaced by the owner: their aim and gear must not answer for them.
+     * gone is reported as offline and never replaced by the owner: their aim and gear must not answer for them. The
+     * owner's own view also carries their backpack and beginner progress wherever they are; a guest's never does.
      */
     public static OwnerFocus of(CompanionEntity c, UUID principal) {
         if (!(c.level() instanceof ServerLevel level)) {
@@ -54,28 +64,72 @@ public final class OwnerFocusBuilder {
         boolean isOwner = player.getUUID().equals(c.ownerUuid());
         String name = player.getName().getString();
         String label = isOwner ? "Your owner " + name : "Speaker (" + name + ")";
+        OwnerProgress progress = isOwner ? progress(level, player) : null;
         if (player.level() != level) {
-            return OwnerFocus.unavailable(label, OwnerFocus.Visibility.OTHER_DIMENSION, 0);
+            return owned(OwnerFocus.unavailable(label, OwnerFocus.Visibility.OTHER_DIMENSION, 0), progress);
         }
         double distance = c.distanceTo(player);
         if (!inView(c, player, distance)) {
-            return OwnerFocus.unavailable(label, OwnerFocus.Visibility.OUT_OF_SIGHT, distance);
+            return owned(OwnerFocus.unavailable(label, OwnerFocus.Visibility.OUT_OF_SIGHT, distance), progress);
         }
-        return OwnerFocus.visible(
-                label,
-                distance,
-                coords(player.blockPosition()),
-                standingOn(level, player),
-                lookingAt(c, level, player),
-                gear(player),
-                RelativeDirection.relativeTo(c.getYRot(), player.getX() - c.getX(), player.getZ() - c.getZ()),
-                facing(RelativeDirection.relativeTo(
-                        player.getYRot(), c.getX() - player.getX(), c.getZ() - player.getZ())),
-                player.getHealth(),
-                player.getMaxHealth(),
-                player.getFoodData().getFoodLevel(),
-                player.getArmorValue(),
-                bodyState(player));
+        return owned(
+                OwnerFocus.visible(
+                        label,
+                        distance,
+                        coords(player.blockPosition()),
+                        standingOn(level, player),
+                        lookingAt(c, level, player),
+                        gear(player),
+                        RelativeDirection.relativeTo(c.getYRot(), player.getX() - c.getX(), player.getZ() - c.getZ()),
+                        facing(RelativeDirection.relativeTo(
+                                player.getYRot(), c.getX() - player.getX(), c.getZ() - player.getZ())),
+                        player.getHealth(),
+                        player.getMaxHealth(),
+                        player.getFoodData().getFoodLevel(),
+                        player.getArmorValue(),
+                        bodyState(player)),
+                progress);
+    }
+
+    private static OwnerFocus owned(OwnerFocus focus, OwnerProgress progress) {
+        return progress == null ? focus : focus.withProgress(progress);
+    }
+
+    /**
+     * The owner's backpack summed per item, and the beginner route steps they reached. Reads only the player's own
+     * inventory, advancements and statistics, so it costs a few lookups per prompt. Server thread only.
+     */
+    static OwnerProgress progress(ServerLevel level, ServerPlayer player) {
+        Map<String, Integer> totals = new HashMap<>();
+        for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+            if (!stack.isEmpty()) {
+                totals.merge(shortName(BuiltInRegistries.ITEM.getKey(stack.getItem())), stack.getCount(), Integer::sum);
+            }
+        }
+        return OwnerProgress.of(totals, step -> reached(level, player, step));
+    }
+
+    private static boolean reached(ServerLevel level, ServerPlayer player, OwnerProgress.Milestone step) {
+        Identifier id = Identifier.tryParse(step.id());
+        if (id == null) {
+            return false;
+        }
+        return switch (step.source()) {
+            case ADVANCEMENT -> {
+                AdvancementHolder holder = level.getServer().getAdvancements().get(id);
+                yield holder != null
+                        && player.getAdvancements().getOrStartProgress(holder).isDone();
+            }
+            case CRAFTED -> player.getStats().getValue(Stats.ITEM_CRAFTED, BuiltInRegistries.ITEM.getValue(id)) > 0;
+            case PICKED_UP_TAG -> {
+                for (Holder<Item> item : BuiltInRegistries.ITEM.getTagOrEmpty(TagKey.create(Registries.ITEM, id))) {
+                    if (player.getStats().getValue(Stats.ITEM_PICKED_UP, item.value()) > 0) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+        };
     }
 
     /**

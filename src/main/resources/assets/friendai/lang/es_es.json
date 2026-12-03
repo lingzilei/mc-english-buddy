@@ -33,7 +33,6 @@
   "friendai.companion.died.auto_respawn": "¡%s ha caído! ¡Volverá enseguida!",
   "friendai.companion.too_far": "Tu compañero está demasiado lejos para oírte.",
   "friendai.companion.respawning": "Tu compañero vuelve enseguida. ¡Inténtalo de nuevo en un momento!",
-  "friendai.companion.goal_blocked": "Me he atascado con «%s». ¿Qué hago?",
   "friendai.companion.recovery_blocked": "No puedo superar esto: %s. Dime qué debo cambiar.",
   "friendai.companion.plan_waiting": "El plan n.º %s está en espera en la tarea n.º %s: %s",
   "friendai.agent.plan_queued": "¡Vale! Me pongo a ello.",

@@ -356,7 +356,7 @@ const RU = {
   "Learns without narrating repeated status.": "Обучается без повторных сообщений о ходе работы.",
   "Speech gate": "Речевой фильтр",
   "Proactive chat": "Инициативные реплики",
-  "Private, tool-free comments about the current scene and the owner, paced by the server setting.": "Личные реплики о текущей ситуации и владельце без вызова инструментов. Частота задаётся на сервере.",
+  "Private, tool-free comments about the current scene and the owner, and a periodic guide line about the owner's next beginner step, paced by the server setting.": "Личные реплики о текущей ситуации и владельце без вызова инструментов и периодическая подсказка о следующем шаге новичка. Частота задаётся на сервере.",
   "Irrelevant status stays silent; a new blocker gets one line; a player question is always answered.": "Неважный статус молчит; новый блокер получает одну строку; вопрос игрока всегда получает ответ.",
 
   /* ---- Memory ---- */
@@ -410,7 +410,7 @@ const RU = {
   "Delete it.": "Удалить его.",
   "Look one up.": "Найти место.",
   "Auto registration": "Автозапись",
-  "Notes beds, bases and farms.": "Запоминает кровати, базы и фермы.",
+  "Notes your home bed, the villages you enter, bases and farms.": "Запоминает вашу кровать как дом, деревни, в которые вы заходите, базы и фермы.",
   "Place guard": "Защита мест",
   "Protects your places during free time; a farm it tends and its own dig sites are work areas.": "Бережёт ваши места в свободное время; ферма, за которой он ухаживает, и его собственные выкопанные места — рабочие.",
   "Mine box": "Границы шахты",
@@ -1235,9 +1235,9 @@ Object.assign(RU, {
   "A key may be written as `env:NAME` so it never sits in a file.":
     "Ключ можно записать как `env:NAME`, чтобы он не лежал в файле.",
   "Server schema 27": "Схема сервера 27",
-  "Tasks, autonomy, logs, remote owner conversations and companion hunger.": "Задачи, автономность, журнал, связь с владельцем на расстоянии и голод компаньона.",
+  "Tasks, agent, places, autonomy, chunk loading, build pace, logging, proactive chat, guide, respawn, remote owner conversations and companion hunger.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, журнал, инициативные реплики, подсказки, возрождение, связь с владельцем на расстоянии и голод компаньона.",
   "Server config v27": "Серверный конфиг v27",
-  "Tasks, autonomy, chunk loading, chat, respawn and companion hunger.": "Задачи, автономность, загрузка чанков, чат, возрождение и голод компаньона.",
+  "Tasks, agent, places, autonomy, chunk loading, build pace, proactive chat, guide, respawn and companion hunger.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, инициативные реплики, подсказки, возрождение и голод компаньона.",
   "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
     "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
   "Client schema 14": "Схема клиента 14",

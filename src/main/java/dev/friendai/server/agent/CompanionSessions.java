@@ -660,14 +660,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             java.util.function.BooleanSupplier mayDeliver,
             java.util.function.Consumer<String> delivered) {
         return entryFor(owner)
-                .map(session -> session.brain()
-                        .trySocialOpening(
-                                opening,
-                                session.gatewayOverride() == null
-                                        ? gateways.dialogue(session)
-                                        : session.gatewayOverride(),
-                                mayDeliver,
-                                delivered))
+                .map(session -> {
+                    LlmGateway gateway = opening.coach()
+                            ? gateways.coach(session)
+                            : session.gatewayOverride() == null
+                                    ? gateways.dialogue(session)
+                                    : session.gatewayOverride();
+                    // A look has no canned fallback line, so without a model it would only spend the cadence.
+                    if (opening.coach() && gateway == null) return false;
+                    return session.brain().trySocialOpening(opening, gateway, mayDeliver, delivered);
+                })
                 .orElse(false);
     }
 

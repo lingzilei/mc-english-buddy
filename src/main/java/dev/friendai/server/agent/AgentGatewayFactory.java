@@ -27,6 +27,7 @@ public final class AgentGatewayFactory {
     private LlmGateway planner;
     private LlmGateway dialogue;
     private LlmGateway events;
+    private LlmGateway coach;
     private boolean usable;
     private String activeModel = "";
     private String activeProvider = "";
@@ -79,6 +80,7 @@ public final class AgentGatewayFactory {
         events = eventProfile != null && cfg.profiles.containsKey(eventProfile)
                 ? speakingGateway(cfg, eventProfile, transport, streaming, timeout)
                 : null;
+        coach = coachGateway(cfg, transport, streaming, timeout);
         FriendaiMod.LOGGER.info(
                 "Planner profile: {} (model {})",
                 redactor.apply(String.valueOf(plannerProfileName)),
@@ -104,6 +106,31 @@ public final class AgentGatewayFactory {
         }
     }
 
+    /**
+     * The guide's gateway: the named coach profile, else the active (work) profile. A profile without the credentials
+     * its provider needs yields none, so a server with no usable model never spends the proactive cadence on looks
+     * that cannot be answered.
+     */
+    private LlmGateway coachGateway(
+            ServerConfig cfg, HttpTransport transport, StreamingHttpTransport streaming, Duration timeout) {
+        // Validation already dropped an unknown coach profile, so null here means the active profile.
+        String name = cfg.coach.profile != null && cfg.profiles.containsKey(cfg.coach.profile)
+                ? cfg.coach.profile
+                : cfg.activeProfile;
+        dev.friendai.agent.llm.provider.LlmProfile profile;
+        try {
+            profile = cfg.toLlmProfile(name, System::getenv);
+        } catch (ConfigException e) {
+            return null;
+        }
+        boolean keyless = ProviderRegistry.withBuiltins(transport)
+                .preset(profile.provider())
+                .map(preset -> preset.authStyle() == dev.friendai.agent.llm.provider.AuthStyle.NONE)
+                .orElse(false);
+        if (!keyless && (profile.apiKey() == null || profile.apiKey().isBlank())) return null;
+        return name.equals(cfg.activeProfile) ? current : speakingGateway(cfg, name, transport, streaming, timeout);
+    }
+
     LlmGateway main(CompanionSession session) {
         return Optional.ofNullable(session.gatewayOverride()).orElse(current);
     }
@@ -118,6 +145,14 @@ public final class AgentGatewayFactory {
 
     LlmGateway events(CompanionSession session) {
         return session.gatewayOverride() == null ? events : null;
+    }
+
+    /**
+     * The words-only gateway for the guide's look at the owner's progress, or null when no usable model answers it; a
+     * scripted session keeps its script.
+     */
+    LlmGateway coach(CompanionSession session) {
+        return Optional.ofNullable(session.gatewayOverride()).orElse(coach);
     }
 
     UnaryOperator<String> redactor() {

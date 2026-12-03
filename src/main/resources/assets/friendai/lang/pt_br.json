@@ -33,7 +33,6 @@
   "friendai.companion.died.auto_respawn": "%s foi derrubado! Já volta!",
   "friendai.companion.too_far": "Seu companheiro está longe demais para ouvir você.",
   "friendai.companion.respawning": "Seu companheiro já volta. Tente de novo daqui a pouco!",
-  "friendai.companion.goal_blocked": "Travei em \"%s\". O que eu faço?",
   "friendai.companion.recovery_blocked": "Não consigo superar isto: %s. Diga-me o que devo mudar.",
   "friendai.companion.plan_waiting": "O plano nº %s está aguardando na tarefa nº %s: %s",
   "friendai.agent.plan_queued": "Tá bom! Vou cuidar disso.",

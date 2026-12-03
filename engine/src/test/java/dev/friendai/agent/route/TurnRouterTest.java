@@ -386,6 +386,39 @@ class TurnRouterTest {
         }
     }
 
+    /**
+     * A child's own words: a recipe question starts with the recipe lookup, and a trip to a saved place starts with
+     * the place tools, without a {@code request_tools} round trip. A configured dialogue profile still answers a
+     * question without tools; this pins what the tool-capable route offers.
+     */
+    @Test
+    void aChildsRecipeQuestionOffersTheRecipeAndATripOffersSavedPlaces() {
+        ToolCatalog catalog = ToolCatalog.defaults();
+        for (String question : List.of("how make bed", "怎么做火把？", "how do I make a torch?")) {
+            RouteDecision d = player(question, false);
+            assertTrue(
+                    catalog.visible("get_recipe", d.groups(), d.mode() == TurnMode.CHAT),
+                    question + ": " + d.mode() + " " + d.groups());
+        }
+        for (String trip : List.of("take me home", "带我去矿洞", "我们回家")) {
+            RouteDecision d = player(trip, false);
+            assertTrue(router.explicitlyRequestsGameAction(trip), trip + " stays on the tool-capable route");
+            assertTrue(catalog.visible("go_to_place", d.groups()), trip + ": " + d.groups());
+            assertTrue(catalog.visible("find_place", d.groups()), trip + ": " + d.groups());
+        }
+    }
+
+    /** A child who says where home is gets a turn that can write it down, in either language. */
+    @Test
+    void aChildNamingHomeGetsATurnThatCanRememberIt() {
+        ToolCatalog catalog = ToolCatalog.defaults();
+        for (String line : List.of("记住这里是家", "remember this is home", "这是我家")) {
+            RouteDecision d = player(line, false);
+            assertTrue(router.explicitlyRequestsGameAction(line), line + " stays on the tool-capable route");
+            assertTrue(catalog.visible("remember_place", d.groups()), line + ": " + d.mode() + " " + d.groups());
+        }
+    }
+
     @Test
     void eventTurnsGetTheEventGroups() {
         assertEquals(

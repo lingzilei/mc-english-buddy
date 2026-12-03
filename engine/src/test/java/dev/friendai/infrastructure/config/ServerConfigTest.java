@@ -199,6 +199,46 @@ class ServerConfigTest {
     }
 
     @Test
+    void theGuideIsBoundedAndAnUnknownProfileFallsBackToTheActiveOne() {
+        var config = ServerConfig.defaults();
+        config.coach.intervalSec = 5;
+        config.coach.maxPerHour = 500;
+        config.coach.profile = " missing ";
+
+        List<String> problems = config.validate();
+
+        assertEquals(30, config.coach.intervalSec);
+        assertEquals(60, config.coach.maxPerHour);
+        assertNull(config.coach.profile);
+        assertTrue(
+                problems.contains("coach.profile missing is not a configured profile, using active profile"),
+                problems.toString());
+
+        config.coach = null;
+        config.validate();
+        assertTrue(config.coach.enabled, "a missing section is restored with the guide on");
+    }
+
+    @Test
+    void theSameVillageRadiusIsBounded() {
+        var config = ServerConfig.defaults();
+        assertTrue(config.places.rememberHome);
+        assertTrue(config.places.rememberVillages);
+        assertEquals(80, config.places.villageRadius);
+
+        config.places.villageRadius = 2;
+        config.validate();
+        assertEquals(16, config.places.villageRadius);
+        config.places.villageRadius = 5_000;
+        config.validate();
+        assertEquals(512, config.places.villageRadius);
+
+        config.places.enabled = false;
+        assertFalse(config.places.landmarks().home(), "no places means no automatic home");
+        assertFalse(config.places.landmarks().villages(), "no places means no automatic villages");
+    }
+
+    @Test
     void guestDefaults() {
         var c = ServerConfig.defaults();
         assertTrue(c.chat.guestsEnabled);

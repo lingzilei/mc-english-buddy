@@ -9,7 +9,9 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
@@ -272,6 +274,40 @@ public class OwnerViewTests {
         companion.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
         OwnerFocus withTool = OwnerFocusBuilder.of(companion, owner.getUUID());
         h.assertTrue(withTool.lookingAt().contains("you have iron_pickaxe"), withTool.lookingAt());
+        h.succeed();
+    }
+
+    /**
+     * The owner's own view carries their backpack, summed per item, and the beginner steps they reached, so a guide
+     * turn can tell where they are on the route. A guest's view never shows a backpack.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void theOwnersViewCarriesBackpackAndProgressButAGuestsDoesNot(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "progress", 2.5, 2, 2.5, true).player();
+        ServerPlayer guest = lookingEast(h, 8.5, 2, 8.5);
+        owner.getInventory().setItem(9, new ItemStack(Items.OAK_LOG, 4));
+        owner.getInventory().setItem(10, new ItemStack(Items.COBBLESTONE, 2));
+        owner.getInventory().setItem(11, new ItemStack(Items.OAK_LOG, 3));
+        guest.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+        owner.awardStat(Stats.ITEM_PICKED_UP.get(Items.OAK_LOG), 7);
+        var root = h.getLevel().getServer().getAdvancements().get(Identifier.withDefaultNamespace("story/root"));
+        h.assertTrue(root != null, "the vanilla root advancement must exist");
+        for (String criterion : root.value().criteria().keySet()) {
+            owner.getAdvancements().award(root, criterion);
+        }
+        CompanionEntity companion = companionFor(h, owner);
+
+        String ownerText = OwnerFocusBuilder.of(companion, owner.getUUID()).toPromptText();
+        h.assertTrue(ownerText.contains("\n  backpack: oak_log 7, cobblestone 2\n"), ownerText);
+        h.assertTrue(
+                ownerText.endsWith(
+                        "\n  progress: done wood, crafting table; not yet wooden pickaxe, stone, stone pickaxe"),
+                ownerText);
+        String guestText = OwnerFocusBuilder.of(companion, guest.getUUID()).toPromptText();
+        h.assertFalse(guestText.contains("backpack:"), "a guest's backpack stays private: " + guestText);
+        h.assertFalse(guestText.contains("progress:"), "a guest has no coaching progress: " + guestText);
         h.succeed();
     }
 

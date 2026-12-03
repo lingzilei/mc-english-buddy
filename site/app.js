@@ -113,7 +113,7 @@ const CATS = [
       "~LLM planner|Preliminary planning for complex orders; recovery for troubled plans, unmet goals and free time. It reads the recent conversation, the memory a reply would see and what you point at, so a follow-up like \"the second one\" is planned from evidence or answered with one question instead of guessed. A repair of a plan that already started is asked for flat steps, the shape its replacement accepts.", "~Plan first, then approve|Ask for a plan without starting it: the steps are shown, nothing is queued, and only an exact go-ahead starts the plan that was shown.", "~Conditional plans|If, repeat and guards over world facts.", "~Outcome checker|Compares before and after snapshots.", "~Order coverage|One admission rule for the planner and queue_add: both measure the goal's or the request's real order along the plan's executable branches, and a plan that omits a requested delivery or retained share is refused before a job starts; a build is admitted only with a build step and proved where that step places it.",
       "~Recovery advisor|Classifies a failure and suggests a new remedy.", "~Quiet outcomes|Learns without narrating repeated status.", "~Shift reports|One line per blocker (missing support, an own place, a tree it cannot climb); a repeat is silent.",
       "~Speech gate|Irrelevant status stays silent; a new blocker gets one line; a player question is always answered.",
-      "~Proactive chat|Private, tool-free comments about the current scene and the owner, paced by the server setting." ] },
+      "~Proactive chat|Private, tool-free comments about the current scene and the owner, and a periodic guide line about the owner's next beginner step, paced by the server setting." ] },
   { id: "memory", domain: "mind", name: "Memory & Trust", icon: "🧠", color: COLORS.amethyst,
     desc: "Per-owner memory with strict visibility: guests only see facts about themselves, and trust changes need the owner's confirmation.",
     items: [
@@ -126,7 +126,7 @@ const CATS = [
     desc: "A book of named places. Autonomous work never breaks inside your places and takes only from containers in one; dig sites it registered itself are work areas.",
     items: [
       "remember_place|Save the current spot.", "go_to_place|Walk to a named place.", "rename_place|Rename it.", "forget_place|Delete it.", "find_place|Look one up.",
-      "~Auto registration|Notes beds, bases and farms.", "~Place guard|Protects your places during free time; a farm it tends and its own dig sites are work areas.", "~Mine box|A remembered mine covers the blocks it dug, not the radius it searched.", "~Same dimension|go_to_place never crosses dimensions." ] },
+      "~Auto registration|Notes your home bed, the villages you enter, bases and farms.", "~Place guard|Protects your places during free time; a farm it tends and its own dig sites are work areas.", "~Mine box|A remembered mine covers the blocks it dug, not the radius it searched.", "~Same dimension|go_to_place never crosses dimensions." ] },
 
   { id: "perception", domain: "senses", name: "Perception", icon: "👁️", color: COLORS.quartz,
     desc: "Turns the world into prompt text: surroundings, threats, landmarks and what the owner is looking at.",
@@ -490,7 +490,7 @@ const MEM_CARDS = [
   { title: "Settings & caches", sub: "config/ and the game directory",
     hub: { label: "Settings", icon: "⚙️", color: COLORS.iron, desc: "API keys may be written as env:NAME so they never sit in a file." },
     color: COLORS.iron, items: [
-      "~Server config v27|Tasks, autonomy, chunk loading, chat, respawn and companion hunger.", "~Client config v14|Voice recognition, synthesis and subtitle timing.",
+      "~Server config v27|Tasks, agent, places, autonomy, chunk loading, build pace, proactive chat, guide, respawn and companion hunger.", "~Client config v14|Voice recognition, synthesis and subtitle timing.",
       "~Automatic config upgrades|Validated upgrades with unique backups; unknown and future formats stay read-only.", "~Speech models|Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.",
       "~Piper voices|Five catalogued voices.", "~Skins|Fetched and cached by hash.", "~Atomic save|Temp file then move." ] },
   { title: "The memory book", sub: "What it remembers and who may see it",
@@ -807,7 +807,7 @@ const DOC = {
       { title: "Configuration", sub: "`config/friendai-server.json` and `config/friendai-client.json`", color: COLORS.gold,
         hub: { label: "Config", icon: "⚙️", color: COLORS.gold, desc: "A key may be written as `env:NAME` so it never sits in a file." },
         items: [
-          "~Server schema 27|Tasks, autonomy, logs, remote owner conversations and companion hunger.",
+          "~Server schema 27|Tasks, agent, places, autonomy, chunk loading, build pace, logging, proactive chat, guide, respawn, remote owner conversations and companion hunger.",
           "~Client schema 14|Voice providers, directional speech and subtitle timing.",
           "~Adjacent migrations|`ConfigMigration` steps from every supported version; its tests are the source of truth.",
           "~Unknown and future|Left untouched; server startup uses in-memory defaults.",

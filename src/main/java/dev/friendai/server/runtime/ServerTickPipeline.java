@@ -1,6 +1,8 @@
 package dev.friendai.server.runtime;
 
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.features.places.minecraft.OwnerLandmarkWatch;
 import dev.friendai.server.net.SkillsViewStream;
 import dev.friendai.server.trading.TraderRefreshService;
 import net.minecraft.server.MinecraftServer;
@@ -12,6 +14,7 @@ public final class ServerTickPipeline {
     private final ServerServiceGraph services;
     private final TraderRefreshService traderRefresh;
     private final OwnerRecordFlush ownerRecordFlush;
+    private final OwnerLandmarkWatch landmarks;
 
     ServerTickPipeline(MinecraftServer server, ServerServiceGraph services, TraderRefreshService traderRefresh) {
         this.server = server;
@@ -25,6 +28,10 @@ public final class ServerTickPipeline {
                 services.terrainStore(),
                 services.routines(),
                 services::storeStatuses);
+        this.landmarks = new OwnerLandmarkWatch(
+                services.placeService(),
+                () -> services.config().places.landmarks(),
+                (owner, text) -> services.sessions().post(owner, new BrainEvent.WorldNotice(text)));
     }
 
     public void tick(ServerRuntime runtime) {
@@ -35,6 +42,7 @@ public final class ServerTickPipeline {
         services.observations().tick(server, gameTime);
         services.sessions().tick();
         runtime.socialDirector().tick(runtime);
+        landmarks.tick(server, gameTime);
         services.terrainSampler().tick(runtime);
         services.chunkLoader().tick();
         CompanionManager.get(server).tick();

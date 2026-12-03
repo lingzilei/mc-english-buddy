@@ -33,7 +33,6 @@
   "friendai.companion.died.auto_respawn": "%s 被击倒了！马上回来！",
   "friendai.companion.too_far": "你的伙伴离得太远，听不到你说话。",
   "friendai.companion.respawning": "伙伴马上就回来，等一下再说吧！",
-  "friendai.companion.goal_blocked": "“%s”这件事我卡住了。接下来怎么办？",
   "friendai.companion.recovery_blocked": "我无法解决这个问题：%s。请告诉我该改变什么。",
   "friendai.companion.plan_waiting": "计划 #%s 正在等待任务 #%s：%s",
   "friendai.agent.plan_queued": "好！我这就去做。",

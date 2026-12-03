@@ -33,7 +33,6 @@
   "friendai.companion.died.auto_respawn": "%s ist zu Boden gegangen! Gleich wieder da!",
   "friendai.companion.too_far": "Dein Gefährte ist zu weit weg, um dich zu hören.",
   "friendai.companion.respawning": "Dein Gefährte ist gleich zurück. Versuch es gleich noch mal!",
-  "friendai.companion.goal_blocked": "Bei „%s“ komme ich nicht weiter. Was soll ich tun?",
   "friendai.companion.recovery_blocked": "Ich komme hier nicht weiter: %s. Sag mir, was ich ändern soll.",
   "friendai.companion.plan_waiting": "Plan Nr. %s wartet bei Aufgabe Nr. %s: %s",
   "friendai.agent.plan_queued": "Alles klar! Ich mach mich dran.",

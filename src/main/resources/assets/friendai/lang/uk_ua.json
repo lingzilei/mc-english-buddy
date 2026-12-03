@@ -33,7 +33,6 @@
   "friendai.companion.died.auto_respawn": "%s вибув із ладу! Скоро повернеться!",
   "friendai.companion.too_far": "Ваш компаньйон надто далеко, щоб вас почути.",
   "friendai.companion.respawning": "Твій супутник незабаром повернеться. Спробуй трохи згодом!",
-  "friendai.companion.goal_blocked": "Я застряг на «%s». Що мені робити?",
   "friendai.companion.recovery_blocked": "Я не можу це подолати: %s. Скажи, що мені змінити.",
   "friendai.companion.plan_waiting": "План №%s очікує на завдання №%s: %s",
   "friendai.agent.plan_queued": "Добре! Вже беруся.",
