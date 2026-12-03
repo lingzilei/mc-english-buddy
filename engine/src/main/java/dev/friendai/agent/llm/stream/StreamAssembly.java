@@ -26,9 +26,7 @@ public final class StreamAssembly {
     private final Consumer<StreamDelta> sink;
     private final StringBuilder text = new StringBuilder();
     private final Map<Integer, Call> calls = new TreeMap<>();
-    private int inputTokens;
-    private int outputTokens;
-    private int cacheReadTokens;
+    private volatile Usage usage;
     private StopReason stop;
     private boolean started;
     private boolean terminal;
@@ -67,14 +65,28 @@ public final class StreamAssembly {
     }
 
     public void usage(Integer input, Integer output) {
-        usage(input, output, null);
+        usage(new Usage(input, output));
     }
 
-    /** @param cacheRead prompt tokens the provider served from its prefix cache, or null when it does not say */
-    public void usage(Integer input, Integer output, Integer cacheRead) {
-        if (input != null) inputTokens = input;
-        if (output != null) outputTokens = output;
-        if (cacheRead != null) cacheReadTokens = cacheRead;
+    public void usage(Usage reported) {
+        if (reported == null) return;
+        Usage previous = usage;
+        usage = previous == null
+                ? reported
+                : new Usage(
+                        latest(reported.inputTokens(), previous.inputTokens()),
+                        latest(reported.outputTokens(), previous.outputTokens()),
+                        latest(reported.cacheReadTokens(), previous.cacheReadTokens()),
+                        latest(reported.cacheWriteTokens(), previous.cacheWriteTokens()),
+                        latest(reported.reasoningTokens(), previous.reasoningTokens()));
+    }
+
+    public Usage usage() {
+        return usage;
+    }
+
+    private static Integer latest(Integer reported, Integer previous) {
+        return reported == null ? previous : reported;
     }
 
     public void stop(StopReason reason) {
@@ -115,8 +127,7 @@ public final class StreamAssembly {
                     null));
         }
         StopReason reason = stop != null ? stop : tools.isEmpty() ? StopReason.END : StopReason.TOOL_USE;
-        return new LlmResponse(
-                text.toString(), tools, reason, new Usage(inputTokens, outputTokens, cacheReadTokens, 0));
+        return new LlmResponse(text.toString(), tools, reason, usage);
     }
 
     private void emit(StreamDelta delta) {

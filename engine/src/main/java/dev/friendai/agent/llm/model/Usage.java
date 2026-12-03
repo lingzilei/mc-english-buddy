@@ -1,16 +1,30 @@
 package dev.friendai.agent.llm.model;
 
 /**
- * Tokens one response was billed for.
- *
- * @param inputTokens every prompt token, cached ones included, as the provider counts them
- * @param outputTokens the tokens generated
- * @param cacheReadTokens prompt tokens the provider served from its prefix cache, billed at a fraction of the price
- * @param cacheWriteTokens prompt tokens written to the prefix cache this request, billed above the base price
+ * Provider-reported tokens. Null means the provider did not report a counter. Input includes cached tokens;
+ * output includes any billed reasoning tokens. Cache reads, cache writes and reasoning are subsets.
  */
-public record Usage(int inputTokens, int outputTokens, int cacheReadTokens, int cacheWriteTokens) {
-    /** A provider that reports no cache figures, or a scripted response. */
-    public Usage(int inputTokens, int outputTokens) {
-        this(inputTokens, outputTokens, 0, 0);
+public record Usage(
+        Integer inputTokens,
+        Integer outputTokens,
+        Integer cacheReadTokens,
+        Integer cacheWriteTokens,
+        Integer reasoningTokens) {
+    public Usage(Integer inputTokens, Integer outputTokens, Integer cacheReadTokens, Integer cacheWriteTokens) {
+        this(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, null);
+    }
+
+    public Usage(Integer inputTokens, Integer outputTokens) {
+        this(inputTokens, outputTokens, null, null, null);
+    }
+
+    /** Adds optional components that the provider exposes outside its base count. */
+    public static Integer including(Integer base, Integer... components) {
+        if (base == null) return null;
+        long total = base;
+        for (Integer component : components) {
+            if (component != null) total += component;
+        }
+        return total <= Integer.MAX_VALUE ? (int) total : null;
     }
 }

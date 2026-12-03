@@ -43,7 +43,8 @@ public final class VoiceRuntime {
             HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
 
     /** Recognition uploads up to 30 s of audio, so it gets a longer budget than synthesis. */
-    private static final SttClient STT = SttClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(60)));
+    private static final SttClient STT =
+            SttClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(60)), FriendaiClient::logSpeechUsage);
 
     /** One catalog, one downloader: legacy Whisper and the sherpa bundles share it. */
     private static final LocalSttBundleManager MANAGER =

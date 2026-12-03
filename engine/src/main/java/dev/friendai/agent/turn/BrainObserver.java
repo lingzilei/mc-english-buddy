@@ -64,7 +64,14 @@ public interface BrainObserver {
     default void onError(Throwable error) {}
 
     /** One measured HTTP attempt of a logical request; safe metadata only, never a body or a header. */
+    default void onRequestUsage(
+            long requestId, long requestTurn, String route, dev.friendai.agent.llm.RequestUsage usage) {}
+
     default void onRequestAttempt(long requestId, dev.friendai.agent.llm.RequestAttempt attempt) {}
+
+    default void onRequestAttempt(long requestId, long requestTurn, dev.friendai.agent.llm.RequestAttempt attempt) {
+        onRequestAttempt(requestId, attempt);
+    }
 
     /** A late reply or attempt of a request whose turn already moved on; it had no speech or tool effect. */
     default void onRequestDiscarded(long requestId, String reason) {}

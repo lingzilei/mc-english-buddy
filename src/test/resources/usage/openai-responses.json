@@ -1,0 +1,1 @@
+{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fixture reply"}]}],"usage":{"input_tokens":2000,"output_tokens":30,"input_tokens_details":{"cached_tokens":1024},"output_tokens_details":{"reasoning_tokens":12}}}

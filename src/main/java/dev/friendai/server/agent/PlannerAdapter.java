@@ -1,5 +1,6 @@
 package dev.friendai.server.agent;
 
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.Planner;
@@ -21,6 +22,8 @@ public final class PlannerAdapter {
     private final AgentGatewayFactory gateways;
     private final Supplier<ServerConfig> config;
     private final Supplier<ServerSettings> settings;
+    private final java.util.concurrent.atomic.AtomicLong detachedRequests =
+            new java.util.concurrent.atomic.AtomicLong();
 
     public PlannerAdapter(
             ServerBrainScheduler scheduler,
@@ -42,14 +45,22 @@ public final class PlannerAdapter {
     /** The same consultation, abandoned when the turn that asked for it is stopped. */
     public CompletableFuture<PlanProposal> propose(
             CompanionSession session, PlannerInput input, BooleanSupplier cancelled) {
-        return plannerFor(session).propose(input, cancelled);
+        return propose(session, input, cancelled, null);
+    }
+
+    CompletableFuture<PlanProposal> propose(
+            CompanionSession session,
+            PlannerInput input,
+            BooleanSupplier cancelled,
+            Supplier<RequestTelemetry> telemetry) {
+        return plannerFor(session, telemetry).propose(input, cancelled);
     }
 
     public String model() {
         return gateways.plannerModel();
     }
 
-    private Planner plannerFor(CompanionSession session) {
+    private Planner plannerFor(CompanionSession session, Supplier<RequestTelemetry> telemetry) {
         Planner override = session.plannerOverride();
         if (override != null) return override;
 
@@ -57,7 +68,20 @@ public final class PlannerAdapter {
         String selectedModel = String.valueOf(gateways.plannerModel());
         LlmGateway selectedGateway = gateways.planner(session);
         ServerConfig cfg = config.get();
-        String logSession = session.logSession();
+        Supplier<RequestTelemetry> observation = telemetry;
+        if (observation == null) {
+            String logSession = session.logSession();
+            var observer = new DebugLogObserver(session.owner(), null, logSession, debug.pipeline(), logSession);
+            observation = () -> {
+                long request = detachedRequests.incrementAndGet();
+                return new RequestTelemetry(
+                        request,
+                        0L,
+                        0,
+                        attempt -> observer.onRequestAttempt(request, attempt),
+                        usage -> observer.onRequestUsage(request, 0L, "PLANNER", usage));
+            };
+        }
         int attempts = Math.max(1, Math.min(4, cfg.agent.plannerRetries));
         return new LlmPlanner(
                 () -> selectedGateway,
@@ -68,10 +92,6 @@ public final class PlannerAdapter {
                 49152,
                 attempts,
                 event -> scheduler.execute(() -> {
-                    if (event.usage() != null) {
-                        new DebugLogObserver(session.owner(), null, logSession, debug.pipeline(), logSession)
-                                .onUsage(event.usage());
-                    }
                     String failure = event.failure() == null
                             ? ""
                             : " failure=" + event.failure().code() + ": "
@@ -87,6 +107,7 @@ public final class PlannerAdapter {
                                             + gateways.redactor().apply(selectedModel)
                                             + " attempt=" + event.attempt() + " disposition=" + event.disposition()
                                             + failure + " reply=" + reply);
-                }));
+                }),
+                observation);
     }
 }

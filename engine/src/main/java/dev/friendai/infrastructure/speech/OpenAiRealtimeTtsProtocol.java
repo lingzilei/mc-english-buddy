@@ -8,6 +8,7 @@ import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.VoiceAuth;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.diagnostics.LogSink;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.io.ByteArrayOutputStream;
@@ -55,9 +56,15 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
     private final StringBuilder event = new StringBuilder();
     private final String sessionUpdate;
     private final String responseCreate;
+    private final LogSink usageLog;
+    private final String provider;
+    private final String model;
     private boolean responseRequested;
 
-    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text) {
+    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text, LogSink usageLog) {
+        this.usageLog = usageLog;
+        provider = settings.providerId();
+        model = settings.model();
         var format = Map.of("type", "audio/pcm", "rate", SAMPLE_RATE);
         var output = Map.of("format", format, "voice", settings.voice(), "speed", settings.speed());
         sessionUpdate = GSON.toJson(Map.of(
@@ -87,9 +94,9 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                         List.of(message))));
     }
 
-    static CompletableFuture<PcmAudio> synthesize(VoiceHttp http, ResolvedTts settings, String text) {
+    static CompletableFuture<PcmAudio> synthesize(VoiceHttp http, ResolvedTts settings, String text, LogSink usageLog) {
         try {
-            var listener = new OpenAiRealtimeTtsProtocol(settings, text);
+            var listener = new OpenAiRealtimeTtsProtocol(settings, text, usageLog);
             var builder = http.webSocketBuilder();
             VoiceAuth.BEARER.headers(settings.apiKey()).forEach(builder::header);
             var connection = builder.buildAsync(endpoint(settings), listener);
@@ -174,6 +181,14 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
             case "response.done" -> {
                 JsonObject response = message.getAsJsonObject("response");
                 String status = response.get("status").getAsString();
+                if (usageLog != null) {
+                    OpenAiSpeechUsage.realtime(
+                            usageLog,
+                            provider,
+                            model,
+                            responseCreate.getBytes(StandardCharsets.UTF_8).length,
+                            response);
+                }
                 if ("completed".equals(status) && audio.size() > 0 && audio.size() % 2 == 0) {
                     finished.complete(new PcmAudio(audio.toByteArray(), SAMPLE_RATE));
                 } else if (response.has("status_details")

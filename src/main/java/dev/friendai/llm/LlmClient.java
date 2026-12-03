@@ -10,6 +10,7 @@ import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.ToolSpec;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.llm.protocol.ProtocolSupport;
 import dev.friendai.agent.llm.protocol.StreamingProtocol;
 import dev.friendai.agent.llm.provider.ContextWindows;
@@ -165,18 +166,26 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             StreamAssembly assembly = new StreamAssembly(delta -> {
                 if (!result.isDone() && !streamFinished.get() && onDelta != null) onDelta.accept(delta);
             });
-            RequestTelemetry observation = request.telemetry();
+            var accounting = new RequestAccounting(
+                    request.telemetry(),
+                    profile.provider(),
+                    profile.model(),
+                    "stream",
+                    request.tools().size());
+            RequestTelemetry observation = accounting.attempts();
+            long started = System.nanoTime();
+            var attemptStarted = new java.util.concurrent.atomic.AtomicLong(started);
             // A deadline can end the transport on a different thread while a provider frame is being decoded.
             RequestTelemetry streamTelemetry = new RequestTelemetry(
                     observation.requestId(), observation.turn(), observation.generation(), attempt -> {
                         synchronized (streamFinished) {
+                            if (RequestAttempt.START.equals(attempt.stage())) attemptStarted.set(System.nanoTime());
                             if (RequestAttempt.FINISH.equals(attempt.stage())) streamFinished.set(true);
                             if (!RequestAttempt.FIRST_DELTA.equals(attempt.stage()) || !streamFinished.get()) {
                                 observation.accept(attempt);
                             }
                         }
                     });
-            long started = System.nanoTime();
             // The ordinary request a refused stream falls back to, so cancelling the caller cancels it too.
             java.util.concurrent.atomic.AtomicReference<CompletableFuture<LlmResponse>> fallback =
                     new java.util.concurrent.atomic.AtomicReference<>();
@@ -190,7 +199,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                             boolean hadContent = assembly.started();
                             protocol.onFrame(frame, assembly);
                             if (!hadContent && assembly.started()) {
-                                long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                                long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - attemptStarted.get());
                                 streamTelemetry.accept(
                                         new RequestAttempt(1, RequestAttempt.FIRST_DELTA, 0, "", elapsed, 0L, 0L));
                             }
@@ -209,6 +218,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     for (SseFrames.Frame frame : frames.finish()) {
                         protocol.onFrame(frame, assembly);
                     }
+                    accounting.settle(assembly.usage());
                     if (assembly.started() && assembly.terminal()) {
                         // The assembled response is authoritative; deltas only told the turn what to say early.
                         if (onDelta != null) onDelta.accept(new StreamDelta.Done());
@@ -231,6 +241,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 } catch (RuntimeException broken) {
                     // A faulty terminal frame or a throwing delta consumer must still settle the caller's future.
                     result.completeExceptionally(broken);
+                } finally {
+                    accounting.settle(assembly.usage());
                 }
             });
             result.whenComplete((response, error) -> {
@@ -296,6 +308,12 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             boolean jsonObject,
             int maxTokens,
             RequestTelemetry telemetry) {
+        var accounting = new RequestAccounting(
+                telemetry == null ? RequestTelemetry.NONE : telemetry,
+                profile.provider(),
+                profile.model(),
+                "json",
+                tools == null ? 0 : tools.size());
         try {
             Route route = registry.resolve(profile);
             LlmRequest request = new LlmRequest(
@@ -306,12 +324,21 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     profile.temperature(),
                     maxTokens,
                     jsonObject,
-                    telemetry == null ? RequestTelemetry.NONE : telemetry,
+                    accounting.attempts(),
                     profile.reasoningEffort());
-            return route.protocol().complete(route.endpoint(), request);
+            var exchange = route.protocol().complete(route.endpoint(), request);
+            exchange.whenComplete(
+                    (response, error) -> accounting.settle(response == null ? failureUsage(error) : response.usage()));
+            return exchange;
         } catch (RuntimeException e) {
+            accounting.settle(failureUsage(e));
             return CompletableFuture.failedFuture(e);
         }
+    }
+
+    private static Usage failureUsage(Throwable error) {
+        Throwable cause = error instanceof CompletionException wrapped ? wrapped.getCause() : error;
+        return cause instanceof LlmException llm ? llm.usage() : null;
     }
 
     private static int multipliedMaxTokens(int maxTokens, int multiplier) {

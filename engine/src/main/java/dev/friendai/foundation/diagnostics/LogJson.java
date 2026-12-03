@@ -23,7 +23,8 @@ public final class LogJson {
     public static final int SCHEMA = 1;
     private static final String ELLIPSIS = "…";
     private static final int MIN_TEXT_CHARS = 16;
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final Gson GSON =
+            new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
 
     private LogJson() {}
 
@@ -158,7 +159,7 @@ public final class LogJson {
                 }
                 data.addProperty(
                         cap(entry.getKey(), LogLimits.MAX_KEY_CHARS, truncated),
-                        cap(entry.getValue(), LogLimits.MAX_VALUE_CHARS, truncated));
+                        entry.getValue() == null ? null : cap(entry.getValue(), LogLimits.MAX_VALUE_CHARS, truncated));
             }
             object.add("data", data);
         }
@@ -274,7 +275,7 @@ public final class LogJson {
                 object.getAsJsonObject("data").entrySet()) {
             data.put(
                     entry.getKey(),
-                    entry.getValue().isJsonNull() ? "" : entry.getValue().getAsString());
+                    entry.getValue().isJsonNull() ? null : entry.getValue().getAsString());
         }
         return Collections.unmodifiableMap(data);
     }

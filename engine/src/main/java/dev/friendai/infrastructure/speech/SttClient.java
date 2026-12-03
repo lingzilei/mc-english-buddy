@@ -10,6 +10,7 @@ import dev.friendai.features.speech.stt.SttPresets;
 import dev.friendai.features.speech.stt.SttProtocol;
 import dev.friendai.features.speech.stt.YandexSttProtocol;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.diagnostics.LogSink;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.Map;
@@ -19,21 +20,28 @@ import java.util.concurrent.CompletableFuture;
 public final class SttClient {
     private final VoiceHttp http;
     private final Map<String, SttProtocol> protocols;
+    private final LogSink usageLog;
 
-    private SttClient(VoiceHttp http, Map<String, SttProtocol> protocols) {
+    private SttClient(VoiceHttp http, Map<String, SttProtocol> protocols, LogSink usageLog) {
         this.http = http;
         this.protocols = protocols;
+        this.usageLog = usageLog;
     }
 
     /** The protocol ids must match {@link SttPresets} exactly, or every cloud call would fail. */
     public static SttClient withBuiltins(VoiceHttp http) {
+        return withBuiltins(http, null);
+    }
+
+    public static SttClient withBuiltins(VoiceHttp http, LogSink usageLog) {
         return new SttClient(
                 http,
                 Map.of(
                         OpenAiSttProtocol.ID, new OpenAiSttProtocol(),
                         GoogleSttProtocol.ID, new GoogleSttProtocol(),
                         DeepgramSttProtocol.ID, new DeepgramSttProtocol(),
-                        YandexSttProtocol.ID, new YandexSttProtocol()));
+                        YandexSttProtocol.ID, new YandexSttProtocol()),
+                usageLog);
     }
 
     public CompletableFuture<String> transcribe(ResolvedStt settings, byte[] wav16k, byte[] pcm16k) {
@@ -53,7 +61,13 @@ public final class SttClient {
                             : new UserFacingException(UserMessage.of("friendai.voice.error.failed")));
         }
         var response = http.postJson(request);
-        var transcript = response.thenApply(protocol::parse);
+        var transcript = response.thenApply(json -> {
+            if (protocol instanceof OpenAiSttProtocol) {
+                OpenAiSpeechUsage.transcription(
+                        usageLog, settings.providerId(), settings.model(), request.body().length, json);
+            }
+            return protocol.parse(json);
+        });
         CancelLink.link(transcript, response);
         if (!OpenAiSttProtocol.usesTranscriptionHints(settings)) return transcript;
         var withRetryHint = transcript.exceptionallyCompose(error -> CompletableFuture.failedFuture(

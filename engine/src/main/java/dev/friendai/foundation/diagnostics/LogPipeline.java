@@ -94,7 +94,8 @@ public final class LogPipeline {
     private LogRecord redact(LogRecord record) {
         Map<String, String> data = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : record.data().entrySet()) {
-            data.put(redactor.apply(entry.getKey()), redactor.apply(entry.getValue()));
+            data.put(
+                    redactor.apply(entry.getKey()), entry.getValue() == null ? null : redactor.apply(entry.getValue()));
         }
         LogError error = record.error();
         if (error != null) {

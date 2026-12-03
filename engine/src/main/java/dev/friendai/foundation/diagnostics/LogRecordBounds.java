@@ -82,8 +82,8 @@ public final class LogRecordBounds {
                 continue;
             }
             String cappedKey = cap(key, LogLimits.MAX_KEY_CHARS);
-            String value = entry.getValue() == null ? "" : entry.getValue();
-            String cappedValue = cap(value, LogLimits.MAX_VALUE_CHARS);
+            String value = entry.getValue();
+            String cappedValue = value == null ? null : cap(value, LogLimits.MAX_VALUE_CHARS);
             if (cappedKey != key || cappedValue != value || bounded.containsKey(cappedKey)) {
                 affected++;
             }
@@ -104,7 +104,7 @@ public final class LogRecordBounds {
             String key = entry.getKey();
             String value = entry.getValue();
             if (key == null || key.length() > LogLimits.MAX_KEY_CHARS) return false;
-            if (value == null || value.length() > LogLimits.MAX_VALUE_CHARS) return false;
+            if (value != null && value.length() > LogLimits.MAX_VALUE_CHARS) return false;
         }
         return true;
     }

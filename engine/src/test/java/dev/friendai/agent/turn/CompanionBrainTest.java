@@ -266,6 +266,49 @@ class CompanionBrainTest {
     }
 
     @Test
+    void theDialogueGatewayAccountsOnTheChatRouteOfTheOriginalTurn() {
+        routedToolbox(true);
+        var reported = new ArrayList<String>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onRouteDecision(dev.friendai.agent.route.RouteDecision decision) {
+                reported.add(decision.mode().name());
+            }
+
+            @Override
+            public void onRequestUsage(
+                    long request, long turn, String route, dev.friendai.agent.llm.RequestUsage usage) {
+                reported.add(route);
+                reported.add(usage.model());
+                assertTrue(request > 0);
+                assertTrue(turn > 0);
+            }
+        });
+        brain.setDialogueGateway(() -> new LlmGateway() {
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system, List<Message> messages, List<ToolSpec> tools) {
+                return CompletableFuture.completedFuture(text("Hello."));
+            }
+
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system,
+                    List<Message> messages,
+                    List<ToolSpec> tools,
+                    dev.friendai.agent.llm.RequestTelemetry telemetry) {
+                telemetry.reportUsage(new dev.friendai.agent.llm.RequestUsage(
+                        "openai", "dialogue-fixture", "json", 1, 200, tools.size(), null));
+                return complete(system, messages, tools);
+            }
+        });
+
+        brain.post(said("It is getting dark. We might need some stone."));
+        assertEquals(List.of("CHAT", "CHAT", "dialogue-fixture"), reported);
+        assertTrue(gateway.requests.isEmpty());
+    }
+
+    @Test
     void aTaskEventKeepsItsRoutedToolsWhenDialogueIsConfigured() {
         routedToolbox(true);
         tools.available.add(spec("trade_item"));

@@ -194,11 +194,16 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                 text.toString(),
                 calls,
                 stop,
-                new Usage(
-                        ProtocolSupport.intOr(usage, "input_tokens", 0),
-                        ProtocolSupport.intOr(usage, "output_tokens", 0),
-                        ProtocolSupport.intOr(ProtocolSupport.obj(usage, "input_tokens_details"), "cached_tokens", 0),
-                        0),
+                usage == null
+                        ? null
+                        : new Usage(
+                                ProtocolSupport.tokenCount(usage, "input_tokens"),
+                                ProtocolSupport.tokenCount(usage, "output_tokens"),
+                                ProtocolSupport.tokenCount(
+                                        ProtocolSupport.obj(usage, "input_tokens_details"), "cached_tokens"),
+                                null,
+                                ProtocolSupport.tokenCount(
+                                        ProtocolSupport.obj(usage, "output_tokens_details"), "reasoning_tokens")),
                 calls.isEmpty() ? List.of() : thinking);
     }
 }

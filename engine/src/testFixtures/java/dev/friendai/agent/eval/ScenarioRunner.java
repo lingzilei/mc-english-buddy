@@ -166,7 +166,10 @@ public final class ScenarioRunner {
                 : (system, messages, specs) -> {
                     liveRequests.incrementAndGet();
                     return live.complete(system, messages, specs).thenApply(response -> {
-                        if (response != null && response.usage() != null) {
+                        if (response != null
+                                && response.usage() != null
+                                && response.usage().inputTokens() != null
+                                && response.usage().outputTokens() != null) {
                             liveUsageSources.incrementAndGet();
                             liveInputTokens.addAndGet(response.usage().inputTokens());
                             liveOutputTokens.addAndGet(response.usage().outputTokens());

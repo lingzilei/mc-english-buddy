@@ -31,9 +31,9 @@ public final class DebugLogObserver implements BrainObserver {
     private final String trace;
     private final java.util.function.LongSupplier nanoClock;
     private volatile ToolCallSnapshot lastToolCall;
-    private long turn;
+    private volatile long turn;
     private long turnStartSeq;
-    private long lastRequestSeq;
+    private volatile long lastRequestSeq;
     private long lastToolCallSeq;
     private long turnStartNanos = Long.MIN_VALUE;
     private long requestStartNanos = Long.MIN_VALUE;
@@ -414,21 +414,53 @@ public final class DebugLogObserver implements BrainObserver {
 
     @Override
     public void onUsage(dev.friendai.agent.llm.model.Usage usage) {
-        String message = "provider usage: " + usage;
-        if (legacy != null) {
-            legacy.add(LogKind.TOOL_RESULT, message);
-            return;
-        }
-        emit(
-                LogLevel.DEBUG,
+        if (legacy != null) legacy.add(LogKind.TOOL_RESULT, "provider usage: " + usage);
+    }
+
+    @Override
+    public void onRequestUsage(
+            long requestId, long requestTurn, String route, dev.friendai.agent.llm.RequestUsage usage) {
+        if (pipeline == null) return;
+        var facts = new java.util.LinkedHashMap<String, String>();
+        facts.put("trace", trace);
+        facts.put("request", Long.toString(requestId));
+        facts.put("attempt", Integer.toString(usage.attempt()));
+        facts.put("transport", usage.transport());
+        facts.put("provider", usage.provider());
+        facts.put("model", usage.model());
+        facts.put("route", route);
+        facts.put("requestBytes", Long.toString(usage.requestBytes()));
+        facts.put("toolCount", Integer.toString(usage.toolCount()));
+        var counts = usage.usage();
+        facts.put("inputTokens", count(counts == null ? null : counts.inputTokens()));
+        facts.put("outputTokens", count(counts == null ? null : counts.outputTokens()));
+        facts.put("cacheReadTokens", count(counts == null ? null : counts.cacheReadTokens()));
+        facts.put("cacheWriteTokens", count(counts == null ? null : counts.cacheWriteTokens()));
+        facts.put("reasoningTokens", count(counts == null ? null : counts.reasoningTokens()));
+        pipeline.emit(new LogRecord(
+                0L,
+                0L,
+                LogLevel.INFO,
                 LogCategory.BRAIN,
-                LogKind.TOOL_RESULT,
+                LogKind.REQUEST,
                 LogEvents.LLM_USAGE,
-                lastRequestSeq,
+                owner,
+                companion,
+                session,
+                requestTurn,
+                0L,
+                0L,
+                0L,
                 "",
-                message,
-                Map.of(),
-                null);
+                0L,
+                -1L,
+                "provider usage",
+                facts,
+                null));
+    }
+
+    private static String count(Integer value) {
+        return value == null ? null : value.toString();
     }
 
     @Override
@@ -514,7 +546,12 @@ public final class DebugLogObserver implements BrainObserver {
 
     @Override
     public void onRequestAttempt(long requestId, RequestAttempt attempt) {
-        if (legacy != null || attempt == null) return;
+        onRequestAttempt(requestId, turn, attempt);
+    }
+
+    @Override
+    public void onRequestAttempt(long requestId, long requestTurn, RequestAttempt attempt) {
+        if (pipeline == null || attempt == null) return;
         Map<String, String> facts = new java.util.LinkedHashMap<>();
         facts.put("request", Long.toString(requestId));
         facts.put("attempt", Integer.toString(attempt.attempt()));
@@ -524,16 +561,27 @@ public final class DebugLogObserver implements BrainObserver {
         if (attempt.durationMs() >= 0L) facts.put("durationMs", Long.toString(attempt.durationMs()));
         if (attempt.backoffMs() > 0L) facts.put("backoffMs", Long.toString(attempt.backoffMs()));
         if (attempt.payloadBytes() > 0L) facts.put("bytes", Long.toString(attempt.payloadBytes()));
-        emit(
+        long cause = requestTurn == turn ? lastRequestSeq : 0L;
+        pipeline.emit(new LogRecord(
+                0L,
+                0L,
                 attempt.retry() ? LogLevel.WARN : LogLevel.INFO,
                 LogCategory.BRAIN,
                 LogKind.REQUEST,
                 attempt.retry() ? LogEvents.LLM_RETRY : LogEvents.LLM_ATTEMPT,
-                lastRequestSeq,
+                owner,
+                companion,
+                session,
+                requestTurn,
+                0L,
+                0L,
+                0L,
                 "",
+                cause,
+                -1L,
                 "request " + requestId + " attempt " + attempt.attempt() + " " + attempt.stage(),
-                facts,
-                null);
+                LogEventData.build(new LogContext(trace, requestTurn, 0L, 0L, 0L, 0L, 0L, 0L, "", cause), facts),
+                null));
     }
 
     @Override

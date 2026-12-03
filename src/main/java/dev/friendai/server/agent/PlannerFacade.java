@@ -2,6 +2,7 @@ package dev.friendai.server.agent;
 
 import com.google.gson.JsonObject;
 import dev.friendai.agent.goal.GoalService;
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.PlannerInput;
@@ -127,6 +128,16 @@ final class PlannerFacade {
      */
     CompletableFuture<PlanProposal> propose(
             UUID owner, PlannerInput input, boolean autonomous, BooleanSupplier cancelled, Caller consultAs) {
+        return propose(owner, input, autonomous, cancelled, consultAs, null);
+    }
+
+    private CompletableFuture<PlanProposal> propose(
+            UUID owner,
+            PlannerInput input,
+            boolean autonomous,
+            BooleanSupplier cancelled,
+            Caller consultAs,
+            Supplier<RequestTelemetry> telemetry) {
         var companion = CompanionManager.get(server).find(owner);
         String task =
                 companion.map(c -> c.executionCoordinator().currentToolName()).orElse("");
@@ -147,7 +158,8 @@ final class PlannerFacade {
         return planners.propose(
                 sessionFor.apply(owner),
                 input.withInstructions(skillSession.sections(), config.get().agent.promptBudget),
-                cancelled);
+                cancelled,
+                telemetry);
     }
 
     /** Test hook: use this planner instead of the model-backed one for one owner. */
@@ -332,10 +344,16 @@ final class PlannerFacade {
 
         @Override
         public CompletableFuture<PlanProposal> propose(PlannerInput input, BooleanSupplier cancelled) {
+            return propose(input, cancelled, null);
+        }
+
+        @Override
+        public CompletableFuture<PlanProposal> propose(
+                PlannerInput input, BooleanSupplier cancelled, Supplier<RequestTelemetry> telemetry) {
             var goalSnapshot = goals.board(owner).find(input.goal().id()).orElse(null);
             // Instructions, profile and description are assembled as the requester this input was built for; the
             // provider settings still come from the companion owner through the planner adapter.
-            var proposalRequest = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs);
+            var proposalRequest = PlannerFacade.this.propose(owner, input, false, cancelled, consultedAs, telemetry);
             var tagged = proposalRequest.thenApply(proposal -> new PlanProposal(
                     proposal.plan(),
                     proposal.stepsJson(),

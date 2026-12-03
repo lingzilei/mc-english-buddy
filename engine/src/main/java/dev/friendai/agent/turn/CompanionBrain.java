@@ -176,7 +176,7 @@ public final class CompanionBrain {
      */
     private CompletableFuture<LlmResponse> requestFuture;
 
-    private long requestCounter;
+    private final java.util.concurrent.atomic.AtomicLong requestCounter = new java.util.concurrent.atomic.AtomicLong();
     private long requestIdForGeneration;
     private int requestIdGeneration = -1;
     private int step;
@@ -1368,7 +1368,9 @@ public final class CompanionBrain {
         long started = System.nanoTime();
         CompletableFuture<PlanProposal> future;
         try {
-            future = plannerPort.propose(input.get(), () -> gen != generation);
+            long requestTurn = turnSeq;
+            future = plannerPort.propose(
+                    input.get(), () -> gen != generation, () -> telemetryFor(gen, requestTurn, "PLANNER"));
         } catch (RuntimeException e) {
             future = CompletableFuture.failedFuture(e);
         }
@@ -1474,10 +1476,14 @@ public final class CompanionBrain {
     }
 
     /** One telemetry scope per logical gateway invocation, carrying the turn and generation that started it. */
-    private RequestTelemetry telemetryFor(int gen) {
-        long requestId = ++requestCounter;
+    private RequestTelemetry telemetryFor(int gen, long requestTurn, String route) {
+        long requestId = requestCounter.incrementAndGet();
         return new RequestTelemetry(
-                requestId, turnSeq, gen, attempt -> observe(o -> o.onRequestAttempt(requestId, attempt)));
+                requestId,
+                requestTurn,
+                gen,
+                attempt -> observe(o -> o.onRequestAttempt(requestId, requestTurn, attempt)),
+                usage -> observe(o -> o.onRequestUsage(requestId, requestTurn, route, usage)));
     }
 
     private void requestStep(int gen) {
@@ -1547,7 +1553,8 @@ public final class CompanionBrain {
             // schema the budget had to drop is as unavailable as one routing never sent.
             offeredTools = fittedTools.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             observe(o -> o.onRequest(prompt, fittedHistory, fittedTools));
-            RequestTelemetry telemetry = telemetryFor(gen);
+            RequestTelemetry telemetry =
+                    telemetryFor(gen, turnSeq, decision.mode().name());
             requestIdForGeneration = telemetry.requestId();
             requestIdGeneration = gen;
             streamedTurn = false;

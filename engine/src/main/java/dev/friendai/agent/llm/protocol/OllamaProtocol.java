@@ -146,6 +146,8 @@ public final class OllamaProtocol implements LlmProtocol {
                 text,
                 calls,
                 stop,
-                new Usage(ProtocolSupport.intOr(o, "prompt_eval_count", 0), ProtocolSupport.intOr(o, "eval_count", 0)));
+                new Usage(
+                        ProtocolSupport.tokenCount(o, "prompt_eval_count"),
+                        ProtocolSupport.tokenCount(o, "eval_count")));
     }
 }

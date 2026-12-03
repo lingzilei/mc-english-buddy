@@ -47,7 +47,7 @@ public record LogFilter(
             if (!record.message().toLowerCase(Locale.ROOT).contains(needle)) {
                 boolean found = false;
                 for (String value : record.data().values()) {
-                    if (value.toLowerCase(Locale.ROOT).contains(needle)) {
+                    if (value != null && value.toLowerCase(Locale.ROOT).contains(needle)) {
                         found = true;
                         break;
                     }

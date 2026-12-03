@@ -105,6 +105,20 @@ public final class ProtocolSupport {
         return e == null || e.isJsonNull() ? fallback : e.getAsInt();
     }
 
+    /** A malformed usage field cannot invalidate an otherwise usable model reply. */
+    public static Integer tokenCount(JsonObject object, String key) {
+        JsonElement value = object == null ? null : object.get(key);
+        if (value == null
+                || !value.isJsonPrimitive()
+                || !value.getAsJsonPrimitive().isNumber()) return null;
+        try {
+            int count = value.getAsBigDecimal().intValueExact();
+            return count < 0 ? null : count;
+        } catch (ArithmeticException | NumberFormatException invalid) {
+            return null;
+        }
+    }
+
     /**
      * Decodes a reply on the exchange's own future, so cancelling the decoder cancels the HTTP exchange under it.
      * {@code thenApply} would return a dependent stage instead: cancelling that detaches the answer and leaves the

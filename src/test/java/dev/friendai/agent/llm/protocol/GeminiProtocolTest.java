@@ -140,7 +140,7 @@ class GeminiProtocolTest {
         LlmResponse r = protocol.fromWire(json("""
                 {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],
                  "usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":6,"cachedContentTokenCount":900}}"""));
-        assertEquals(new dev.friendai.agent.llm.model.Usage(40, 6, 900, 0), r.usage());
+        assertEquals(new dev.friendai.agent.llm.model.Usage(40, 6, 900, null), r.usage());
     }
 
     @Test
