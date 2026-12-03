@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 public final class ProtocolCapabilities {
     public static final String SPEECH_OPTIONS = "friendai:speech.options";
+    public static final String SPEECH_EMOTIONS = "friendai:speech.emotions";
     public static final int MAX_COUNT = 32;
     public static final int MAX_ID_BYTES = 64;
     private static final Pattern NAMESPACED_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -23,6 +24,7 @@ public final class ProtocolCapabilities {
             "friendai:debug",
             "friendai:speech",
             SPEECH_OPTIONS,
+            SPEECH_EMOTIONS,
             "friendai:appearance");
 
     private final List<String> ids;
@@ -58,6 +60,7 @@ public final class ProtocolCapabilities {
                 "friendai:debug",
                 "friendai:speech",
                 SPEECH_OPTIONS,
+                SPEECH_EMOTIONS,
                 "friendai:appearance");
     }
 

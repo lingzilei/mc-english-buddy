@@ -17,6 +17,8 @@ import dev.friendai.agent.llm.stream.StreamDelta;
 import dev.friendai.agent.llm.stream.StreamingLlmGateway;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
@@ -183,6 +185,77 @@ class CompanionBrainStreamTest {
 
     private static LlmResponse reply(String text) {
         return new LlmResponse(text, List.of(), StopReason.END, null);
+    }
+
+    @Test
+    void splitEmotionTagsReachSpeechWithoutLeakingToChatOrChineseHints() {
+        ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
+        var answer = new CompletableFuture<LlmResponse>();
+        gateway.answers.add(answer);
+        var speaker = new RecordingSpeaker();
+        var scheduler = new QueueingScheduler();
+        brain(gateway, new FakeToolExecutor(), speaker, scheduler).post(said("Did you see that?"));
+        scheduler.drain();
+
+        var delta = gateway.deltas.getFirst();
+        delta.accept(new StreamDelta.Text("<emo"));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text("tion:excited"));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text("> We made it!"));
+        scheduler.drain();
+        assertEquals("We made it!", speaker.streamed.getFirst().text());
+        assertEquals(List.of(new Cue(0, SpeechEmotion.EXCITED)), speaker.streamEmotions.getFirst());
+        delta.accept(new StreamDelta.Text(" <emotion:unknown> Let's rest. [休息]"));
+        answer.complete(reply("<emotion:excited> We made it! <emotion:unknown> Let's rest. [休息]"));
+        scheduler.drain();
+
+        assertEquals(List.of("We made it! Let's rest. [休息]"), speaker.said);
+        assertEquals(" Let's rest. [休息]", speaker.streamed.get(1).text());
+        assertEquals(
+                "FRIENDLY", speaker.streamEmotions.get(1).getFirst().emotion().name());
+        assertEquals(0, speaker.streamEmotions.get(1).getFirst().offset());
+    }
+
+    @Test
+    void anUntaggedOrdinaryReplyUsesFriendlyDelivery() {
+        var gateway = new FakeGateway();
+        gateway.enqueue(reply("Hi there."));
+        var speaker = new RecordingSpeaker();
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("Hello!"));
+
+        assertEquals(List.of("Hi there."), speaker.said);
+        assertEquals(
+                "FRIENDLY",
+                speaker.replyEmotions.getFirst().getFirst().emotion().name());
+    }
+
+    @Test
+    void aNonStreamingGuardedReplyKeepsItsDeliveryAndTheToolCall() {
+        var gateway = new FakeGateway();
+        gateway.enqueue(FakeGateway.calls(
+                "<emotion:cheerful> I can check minecraft:stone.", FakeGateway.call("q1", "queue_add")));
+        gateway.enqueue(reply("[silent]"));
+        var tools = new FakeToolExecutor().offers("queue_add");
+        var speaker = new RecordingSpeaker();
+        brain(gateway, tools, speaker).post(said("mine 3 stone"));
+
+        assertEquals(List.of("queue_add"), tools.executed);
+        assertEquals(List.of("I can check stone."), speaker.said);
+        assertEquals(List.of(List.of(new Cue(0, SpeechEmotion.CHEERFUL))), speaker.replyEmotions);
+    }
+
+    @Test
+    void aTaggedSilentTurnStillSaysNothing() {
+        var gateway = new StreamingGateway();
+        String text = "<emotion:cheerful> [silent]";
+        gateway.steps.add(new Step(List.of(new StreamDelta.Text(text)), reply(text)));
+        var speaker = new RecordingSpeaker();
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("No news?"));
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(speaker.streamed.isEmpty());
     }
 
     @Test

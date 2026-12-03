@@ -196,6 +196,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Every catalog voice (Irina, Dmitri, Lessac, LibriTTS-R, Alba) downloads and speaks.
 - [ ] **Test voice** plays the sample through the selected output device; the volume slider changes how loud it is.
 - [ ] With "Speak while the reply is arriving" on, a long reply starts its first sentence before the rest arrives; turn it off and the whole reply is spoken after it completes.
+- [ ] With speech emotions enabled in Voice settings, compare an ordinary greeting with an urgent warning in OpenAI Realtime. Listen for the friendly and urgent delivery and check that the mood mark changes as speech starts. Turn the option off, save and repeat with the original delivery and mood behavior. Check that a peer without speech emotion support still receives the reply.
 - [ ] In a world, a chat reply is spoken once (not once per chat line); the output device and speed settings take effect.
 - [ ] With "Speak replies addressed to other players" off, a reply to another player stays silent; on, it is spoken too.
 - [ ] OpenAI with a valid key speaks a reply. A wrong key shows one error toast and no storm; speech stays idle until the settings change.

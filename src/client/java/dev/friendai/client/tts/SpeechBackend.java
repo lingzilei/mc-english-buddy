@@ -16,8 +16,15 @@ public interface SpeechBackend {
      * @param spatial the listener-relative mix of a reply that comes from the companion, or null for a centred one
      * @param companionId the speaking companion, or null when nobody in the world speaks (the settings preview)
      * @param range how far the voice carries, in blocks
+     * @param onStarted called once when the backend starts sending audio
      */
-    record Request(double volume, String device, Supplier<SpatialAudio.Mix> spatial, UUID companionId, int range) {}
+    record Request(
+            double volume,
+            String device,
+            Supplier<SpatialAudio.Mix> spatial,
+            UUID companionId,
+            int range,
+            Runnable onStarted) {}
 
     /** True while this backend can take a clip at all. */
     boolean ready();

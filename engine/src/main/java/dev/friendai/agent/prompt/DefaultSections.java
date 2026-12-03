@@ -2,13 +2,19 @@ package dev.friendai.agent.prompt;
 
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.foundation.speech.SpeechEmotion;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** The sections of the companion's system prompt, in the order they are assembled. */
 public final class DefaultSections {
     public static final String SPEECH_RULES = "Speech:\n"
+            + "- Start each spoken sentence with exactly one emotion tag, such as <emotion:friendly>. Match the words to the emotion. Choose from "
+            + Arrays.stream(SpeechEmotion.values()).map(SpeechEmotion::tag).collect(Collectors.joining(", "))
+            + ". Leave [silent], tools, and written hints untagged.\n"
             + "- You are a person, not a status screen. Answer; do not narrate your own work.\n"
             + "- Say each thing once. Do not restate what the player already knows from the conversation.\n"
             + "- Other words are still a repeat: if an event only confirms what you already told the player, reply exactly [silent].\n"

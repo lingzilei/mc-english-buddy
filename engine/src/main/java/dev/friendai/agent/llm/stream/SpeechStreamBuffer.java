@@ -1,5 +1,6 @@
 package dev.friendai.agent.llm.stream;
 
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,10 +26,16 @@ public final class SpeechStreamBuffer {
         UNKNOWN_STREAM
     }
 
-    public record Sentence(long streamId, long sessionId, long sequence, String text, boolean last) {
+    public record Sentence(
+            long streamId, long sessionId, long sequence, String text, boolean last, List<Cue> emotions) {
+        public Sentence(long streamId, long sessionId, long sequence, String text, boolean last) {
+            this(streamId, sessionId, sequence, text, last, List.of());
+        }
+
         public Sentence {
             if (streamId < 1 || sessionId < 1 || sequence < 0) throw new IllegalArgumentException("identity");
             text = text == null ? "" : text;
+            emotions = List.copyOf(emotions);
             if (text.length() > MAX_TEXT) throw new IllegalArgumentException("text");
         }
     }

@@ -9,6 +9,7 @@ import dev.friendai.features.speech.VoiceAuth;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.diagnostics.LogSink;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.io.ByteArrayOutputStream;
@@ -62,7 +63,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
     private final String model;
     private boolean responseRequested;
 
-    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text, LogSink usageLog) {
+    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text, SpeechEmotion emotion, LogSink usageLog) {
         this.usageLog = usageLog;
         provider = settings.providerId();
         model = settings.model();
@@ -90,14 +91,15 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                         "output_modalities",
                         List.of("audio"),
                         "instructions",
-                        INSTRUCTIONS,
+                        emotion == null ? INSTRUCTIONS : INSTRUCTIONS + " " + emotion.instructions(),
                         "input",
                         List.of(message))));
     }
 
-    static CompletableFuture<PcmAudio> synthesize(VoiceHttp http, ResolvedTts settings, String text, LogSink usageLog) {
+    static CompletableFuture<PcmAudio> synthesize(
+            VoiceHttp http, ResolvedTts settings, String text, SpeechEmotion emotion, LogSink usageLog) {
         try {
-            var listener = new OpenAiRealtimeTtsProtocol(settings, text, usageLog);
+            var listener = new OpenAiRealtimeTtsProtocol(settings, text, emotion, usageLog);
             var builder = http.webSocketBuilder();
             VoiceAuth.BEARER.headers(settings.apiKey()).forEach(builder::header);
             var connection = builder.buildAsync(endpoint(settings), listener);

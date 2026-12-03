@@ -6,6 +6,7 @@ import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolFamily;
@@ -73,7 +74,7 @@ public final class CompanionSpeaker implements Speaker {
      * public typed chat is read by everyone but only spoken around the companion, while a private turn keeps both
      * to its speaker.
      */
-    private void emit(String text, Audience audience, UUID addressee) {
+    private void emit(String text, Audience audience, UUID addressee, List<Cue> emotions) {
         emitChat(text, AudienceOrigin.chatFor(audience), addressee);
         if (text.isBlank()) {
             return;
@@ -88,7 +89,8 @@ public final class CompanionSpeaker implements Speaker {
                     addressee,
                     companionId.get(),
                     audibleRange.getAsInt(),
-                    audience == Audience.PRIVATE && owner.equals(addressee));
+                    audience == Audience.PRIVATE && owner.equals(addressee),
+                    emotions);
         }
     }
 
@@ -105,7 +107,12 @@ public final class CompanionSpeaker implements Speaker {
 
     @Override
     public void say(String text, Audience audience, UUID addressee) {
-        emit(text, audience, addressee);
+        say(text, audience, addressee, List.of());
+    }
+
+    @Override
+    public void say(String text, Audience audience, UUID addressee, List<Cue> emotions) {
+        emit(text, audience, addressee, emotions);
     }
 
     @Override
@@ -146,7 +153,7 @@ public final class CompanionSpeaker implements Speaker {
             UUID companionId,
             int audibleRange,
             boolean privateOwner) {
-        sendSpeech(runtime, player, name, text, player.getUUID(), companionId, audibleRange, privateOwner);
+        sendSpeech(runtime, player, name, text, player.getUUID(), companionId, audibleRange, privateOwner, List.of());
     }
 
     private static void sendSpeech(
@@ -157,17 +164,20 @@ public final class CompanionSpeaker implements Speaker {
             UUID addressee,
             UUID companionId,
             int audibleRange,
-            boolean privateOwner) {
+            boolean privateOwner,
+            List<Cue> emotions) {
         var connections = runtime.protocolConnections();
         boolean options = connections.allowsCapability(player, ProtocolCapabilities.SPEECH_OPTIONS);
+        String boundedText = clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES);
         var view = new CompanionSpeechView(
                 clampUtf8(name, CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
-                clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
+                boundedText,
                 addressee,
                 companionId,
                 audibleRange,
                 options && privateOwner,
-                options && "zh".equals(runtime.config().companion.hintLanguage));
+                options && "zh".equals(runtime.config().companion.hintLanguage),
+                emotionsFor(runtime, player, boundedText, emotions));
         connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encode(view));
     }
 
@@ -186,6 +196,19 @@ public final class CompanionSpeaker implements Speaker {
             boolean last,
             Audience audience,
             UUID addressee) {
+        streamSentence(streamId, sessionId, sequence, text, last, audience, addressee, List.of());
+    }
+
+    @Override
+    public void streamSentence(
+            long streamId,
+            long sessionId,
+            long sequence,
+            String text,
+            boolean last,
+            Audience audience,
+            UUID addressee,
+            List<Cue> emotions) {
         if (text.isBlank() && !last) {
             return;
         }
@@ -195,11 +218,12 @@ public final class CompanionSpeaker implements Speaker {
         }
         var runtime = ServerRuntimeRegistry.getOrCreate(server);
         var connections = runtime.protocolConnections();
+        String boundedText = clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES);
         for (ServerPlayer player : recipients) {
             boolean options = connections.allowsCapability(player, ProtocolCapabilities.SPEECH_OPTIONS);
             CompanionSpeechStreamView view = new CompanionSpeechStreamView(
                     clampUtf8(name.get(), CompanionSpeechProtocolViewCodec.MAX_COMPANION_BYTES),
-                    clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES),
+                    boundedText,
                     addressee,
                     companionId.get(),
                     audibleRange.getAsInt(),
@@ -208,9 +232,18 @@ public final class CompanionSpeaker implements Speaker {
                     sequence,
                     last,
                     options && audience == Audience.PRIVATE && owner.equals(addressee),
-                    options && "zh".equals(runtime.config().companion.hintLanguage));
+                    options && "zh".equals(runtime.config().companion.hintLanguage),
+                    emotionsFor(runtime, player, boundedText, emotions));
             connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encodeStream(view));
         }
+    }
+
+    private static List<Cue> emotionsFor(ServerRuntime runtime, ServerPlayer player, String text, List<Cue> emotions) {
+        return runtime.protocolConnections().allowsCapability(player, ProtocolCapabilities.SPEECH_EMOTIONS)
+                ? emotions.stream()
+                        .takeWhile(cue -> cue.offset() < text.length())
+                        .toList()
+                : List.of();
     }
 
     /**

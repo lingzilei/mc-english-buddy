@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 
 /** friendai-client.json. */
 public class ClientConfig {
-    public static final int CURRENT_VERSION = 12;
+    public static final int CURRENT_VERSION = 13;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/config");
     public int version = CURRENT_VERSION;
@@ -91,6 +91,7 @@ public class ClientConfig {
         public double volume = 1.0;
         public int maxChars = 300;
         public boolean speakGuests = false;
+        public boolean speechEmotions = true;
         /** Replies come from the companion's position; off plays them centred at full volume. */
         public boolean spatial = true;
         /**

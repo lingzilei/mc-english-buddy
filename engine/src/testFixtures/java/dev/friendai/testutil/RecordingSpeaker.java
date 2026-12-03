@@ -2,6 +2,7 @@ package dev.friendai.testutil;
 
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +15,8 @@ public final class RecordingSpeaker implements Speaker {
     public final List<UserMessage> messages = new ArrayList<>();
     public final List<Audience> messageAudiences = new ArrayList<>();
     public final List<Boolean> thinkingLog = new ArrayList<>();
+    public final List<List<Cue>> replyEmotions = new ArrayList<>();
+    public final List<List<Cue>> streamEmotions = new ArrayList<>();
     public final List<Streamed> streamed = new ArrayList<>();
     public final List<Audience> audiences = new ArrayList<>();
 
@@ -46,6 +49,12 @@ public final class RecordingSpeaker implements Speaker {
     }
 
     @Override
+    public void say(String text, Audience audience, UUID addressee, List<Cue> emotions) {
+        say(text, audience, addressee);
+        replyEmotions.add(emotions);
+    }
+
+    @Override
     public void sayChat(String text, Audience audience, UUID addressee) {
         said.add(text);
         audiences.add(audience);
@@ -55,12 +64,7 @@ public final class RecordingSpeaker implements Speaker {
     @Override
     public void streamSentence(
             long streamId, long sessionId, long sequence, String text, boolean last, UUID addressee) {
-        // The speech view and the client's stream buffer both reject this identity; a fake that accepted it would
-        // hide a bug the real speaker throws on.
-        if (streamId < 1 || sessionId < 1 || sequence < 0) {
-            throw new IllegalArgumentException("stream identity");
-        }
-        streamed.add(new Streamed(streamId, sessionId, sequence, text, last, Audience.NEARBY, addressee));
+        streamSentence(streamId, sessionId, sequence, text, last, Audience.NEARBY, addressee);
     }
 
     @Override
@@ -72,10 +76,22 @@ public final class RecordingSpeaker implements Speaker {
             boolean last,
             Audience audience,
             UUID addressee) {
-        if (streamId < 1 || sessionId < 1 || sequence < 0) {
-            throw new IllegalArgumentException("stream identity");
-        }
+        streamSentence(streamId, sessionId, sequence, text, last, audience, addressee, List.of());
+    }
+
+    @Override
+    public void streamSentence(
+            long streamId,
+            long sessionId,
+            long sequence,
+            String text,
+            boolean last,
+            Audience audience,
+            UUID addressee,
+            List<Cue> emotions) {
+        if (streamId < 1 || sessionId < 1 || sequence < 0) throw new IllegalArgumentException("stream identity");
         streamed.add(new Streamed(streamId, sessionId, sequence, text, last, audience, addressee));
+        streamEmotions.add(emotions);
     }
 
     @Override

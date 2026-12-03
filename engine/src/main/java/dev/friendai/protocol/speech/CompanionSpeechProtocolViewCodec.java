@@ -1,5 +1,7 @@
 package dev.friendai.protocol.speech;
 
+import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.protocol.DecodeResult;
 import dev.friendai.protocol.ProtocolBodyReader;
 import dev.friendai.protocol.ProtocolBodyWriter;
@@ -7,6 +9,8 @@ import dev.friendai.protocol.ProtocolDataException;
 import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.ProtocolViewBodies;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Bounded companion-speech event codec using the common speech family frame. */
 public final class CompanionSpeechProtocolViewCodec {
@@ -19,6 +23,7 @@ public final class CompanionSpeechProtocolViewCodec {
 
     private static final int PRIVATE_OWNER = 1;
     private static final int CHINESE_HINTS = 2;
+    private static final int EMOTIONS = 16;
 
     private CompanionSpeechProtocolViewCodec() {}
 
@@ -34,7 +39,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeUuid(view.addressee());
         body.writeUuid(view.companionId());
         body.writeInt(view.audibleRange());
-        writeOptions(body, view.privateOwner(), view.chineseHints());
+        writeOptions(body, view.privateOwner(), view.chineseHints(), view.emotions());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, 128, requestId, body.toByteArray());
     }
 
@@ -54,7 +59,7 @@ public final class CompanionSpeechProtocolViewCodec {
         body.writeLong(view.sessionId());
         body.writeLong(view.sequence());
         body.writeBoolean(view.last());
-        writeOptions(body, view.privateOwner(), view.chineseHints());
+        writeOptions(body, view.privateOwner(), view.chineseHints(), view.emotions());
         return ProtocolViewBodies.encode(ProtocolFamily.SPEECH, STREAM_OPERATION, requestId, body.toByteArray());
     }
 
@@ -91,7 +96,8 @@ public final class CompanionSpeechProtocolViewCodec {
                 sequence,
                 last,
                 (options & PRIVATE_OWNER) != 0,
-                (options & CHINESE_HINTS) != 0);
+                (options & CHINESE_HINTS) != 0,
+                readEmotions(body, options));
     }
 
     private static CompanionSpeechView decodeBody(ProtocolBodyReader body) {
@@ -109,18 +115,43 @@ public final class CompanionSpeechProtocolViewCodec {
                 companionId,
                 range,
                 (options & PRIVATE_OWNER) != 0,
-                (options & CHINESE_HINTS) != 0);
+                (options & CHINESE_HINTS) != 0,
+                readEmotions(body, options));
     }
 
-    private static void writeOptions(ProtocolBodyWriter body, boolean privateOwner, boolean chineseHints) {
+    private static void writeOptions(
+            ProtocolBodyWriter body, boolean privateOwner, boolean chineseHints, List<Cue> emotions) {
         int options = (privateOwner ? PRIVATE_OWNER : 0) | (chineseHints ? CHINESE_HINTS : 0);
+        if (!emotions.isEmpty()) options |= EMOTIONS;
         if (options != 0) body.writeUnsignedByte(options);
+        if (!emotions.isEmpty()) {
+            body.writeUnsignedByte(emotions.size());
+            for (Cue cue : emotions) {
+                body.writeUnsignedShort(cue.offset());
+                body.writeUnsignedByte(cue.emotion().wireId());
+            }
+        }
     }
 
     private static int readOptions(ProtocolBodyReader body) {
         int options = body.hasRemaining() ? body.readUnsignedByte() : 0;
-        if ((options & ~(PRIVATE_OWNER | CHINESE_HINTS)) != 0)
+        if ((options & ~(PRIVATE_OWNER | CHINESE_HINTS | EMOTIONS)) != 0)
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         return options;
+    }
+
+    private static List<Cue> readEmotions(ProtocolBodyReader body, int options) {
+        if ((options & EMOTIONS) == 0) return List.of();
+        int count = body.readUnsignedByte();
+        if (count < 1 || count > SpeechEmotion.MAX_CUES)
+            throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        List<Cue> cues = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int offset = body.readUnsignedShort();
+            SpeechEmotion emotion = SpeechEmotion.byWireId(body.readUnsignedByte())
+                    .orElseThrow(() -> new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD));
+            cues.add(new Cue(offset, emotion));
+        }
+        return cues;
     }
 }

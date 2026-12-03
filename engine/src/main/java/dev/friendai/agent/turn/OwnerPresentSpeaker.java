@@ -1,7 +1,9 @@
 package dev.friendai.agent.turn;
 
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -65,6 +67,26 @@ public final class OwnerPresentSpeaker implements Speaker {
             UUID addressee) {
         if (ownerOnline.getAsBoolean()) {
             inner.streamSentence(streamId, sessionId, sequence, text, last, audience, addressee);
+        }
+    }
+
+    @Override
+    public void say(String text, Audience audience, UUID addressee, List<Cue> emotions) {
+        if (ownerOnline.getAsBoolean()) inner.say(text, audience, addressee, emotions);
+    }
+
+    @Override
+    public void streamSentence(
+            long streamId,
+            long sessionId,
+            long sequence,
+            String text,
+            boolean last,
+            Audience audience,
+            UUID addressee,
+            List<Cue> emotions) {
+        if (ownerOnline.getAsBoolean()) {
+            inner.streamSentence(streamId, sessionId, sequence, text, last, audience, addressee, emotions);
         }
     }
 

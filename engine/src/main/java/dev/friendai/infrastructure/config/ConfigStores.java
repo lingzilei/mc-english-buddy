@@ -48,7 +48,8 @@ public final class ConfigStores {
                     ADDITIVE, // 8 -> 9: hands-free wake word, disabled by default
                     ConfigStores::removeSocialOutline, // 9 -> 10: the outline is stored with the companion
                     ADDITIVE, // 10 -> 11: speech playback backend, automatic by default
-                    ADDITIVE)); // 11 -> 12: transcription hints and a Realtime synthesis preset
+                    ADDITIVE, // 11 -> 12: transcription hints and a Realtime synthesis preset
+                    ADDITIVE)); // 12 -> 13: speech emotions, enabled by default
 
     private ConfigStores() {}
 

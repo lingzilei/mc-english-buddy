@@ -41,6 +41,7 @@ final class ProtocolHandshakeTest {
                         "friendai:debug",
                         "friendai:speech",
                         "friendai:speech.options",
+                        "friendai:speech.emotions",
                         "friendai:appearance"),
                 ProtocolCapabilities.friendai().ids());
     }

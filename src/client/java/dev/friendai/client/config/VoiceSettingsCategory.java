@@ -178,6 +178,12 @@ final class VoiceSettingsCategory {
                 VoiceSettingsCategory::ttsProviderLabel);
         synthesis.add(ttsEnabled);
         synthesis.add(booleanOption(
+                "friendai.config.voice.tts.speech_emotions",
+                "friendai.config.voice.tts.speech_emotions.tooltip",
+                true,
+                () -> tts.speechEmotions,
+                value -> tts.speechEmotions = value));
+        synthesis.add(booleanOption(
                 "friendai.config.voice.tts.stream",
                 "friendai.config.voice.tts.stream.tooltip",
                 true,

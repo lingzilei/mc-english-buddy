@@ -1,11 +1,55 @@
 package dev.friendai.features.social;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dev.friendai.foundation.speech.SpeechEmotion;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class MoodModelTest {
+    @Test
+    void hasExactlyNineteenSpeakingStyles() {
+        assertEquals(19, SpeechEmotion.values().length);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', textBlock = """
+            calm | CALM | Speak with a cool, collected, and composed attitude; keep tone, pitch, and prosody uniform.
+            friendly | CALM | Speak in a pleasant, inviting, and warm tone that sounds sincere and caring.
+            cheerful | PLEASED | Speak in a positive and happy tone.
+            excited | PLEASED | Speak in an upbeat and hopeful tone, as if something great is happening and you are happy about it.
+            amused | PLEASED | Speak lightly and playfully, with a hint of a smile.
+            proud | PLEASED | Speak with warm pride and quiet satisfaction.
+            relieved | CALM | Speak with an easing, grateful relief, as if a worry just passed.
+            reassuring | CALM | Speak with a sense of caring and understanding, gentle and steady to comfort the listener.
+            curious | FOCUSED | Speak with open, interested curiosity, with a slightly rising, inquisitive tone.
+            serious | FOCUSED | Speak in a strict and firm tone, stiffer and less relaxed, with a firm cadence.
+            surprised | FOCUSED | Speak as if caught off guard, with a quick, wide-eyed reaction.
+            determined | COMBAT | Speak with steady resolve and firm confidence, ready to act.
+            angry | COMBAT | Speak in an angry and annoyed tone.
+            urgent | COMBAT | Speak quickly and tensely, with a clear sense that something needs to be done right now.
+            concerned | WORRIED | Speak with worried care, with a slightly lower, hesitant tone.
+            fearful | WORRIED | Speak in a scared and nervous tone, with higher pitch, higher vocal energy, and a faster rate.
+            sad | DISPLEASED | Speak in a sorrowful tone.
+            disappointed | DISPLEASED | Speak in a low, deflated tone, with quiet letdown.
+            frustrated | DISPLEASED | Speak in a tense, irritated tone, as if something keeps going wrong.
+            """)
+    void eachSpeakingStyleHasTheSpecifiedInstructionAndMood(String tag, Mood expected, String instruction) {
+        SpeechEmotion emotion = SpeechEmotion.byTag(tag, null);
+        assertNotNull(emotion);
+        var model = new MoodModel();
+        model.pulseSpeech(emotion, 100);
+        assertEquals(expected, model.speakingMood(Mood.CALM, 179));
+        assertEquals(Mood.WORRIED, model.speakingMood(Mood.WORRIED, 179));
+        assertEquals(Mood.COMBAT, model.speakingMood(Mood.COMBAT, 179));
+        assertNull(model.speakingMood(Mood.FOCUSED, 180));
+        assertEquals(instruction, emotion.instructions());
+    }
+
     @Test
     void dangerTurnsWorriedAfterItsWindowAndCombatOverridesAtOnce() {
         MoodModel model = new MoodModel();

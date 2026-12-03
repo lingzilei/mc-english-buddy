@@ -346,6 +346,8 @@
   "friendai.config.voice.tts.output_device": "Output device",
   "friendai.config.voice.tts.output_device.default": "System default",
   "friendai.config.voice.tts.speak_guests": "Speak replies addressed to other players",
+  "friendai.config.voice.tts.speech_emotions": "Speech emotions",
+  "friendai.config.voice.tts.speech_emotions.tooltip": "Show expressions while the companion speaks and add emotional tone with OpenAI Realtime. On by default. Takes effect on save.",
   "friendai.config.voice.tts.spatial": "Voice comes from the companion",
   "friendai.config.voice.tts.spatial.tooltip": "Play replies from the companion's position, with left and right panning and volume falling off with distance. Off plays every reply centred at full volume.",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

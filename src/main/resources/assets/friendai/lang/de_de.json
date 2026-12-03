@@ -346,6 +346,8 @@
   "friendai.config.voice.tts.output_device": "Ausgabegerät",
   "friendai.config.voice.tts.output_device.default": "Systemstandard",
   "friendai.config.voice.tts.speak_guests": "Auch Antworten an andere Spieler vorlesen",
+  "friendai.config.voice.tts.speech_emotions": "Emotionen beim Sprechen",
+  "friendai.config.voice.tts.speech_emotions.tooltip": "Zeigt beim Sprechen passende Ausdrücke und nutzt mit OpenAI Realtime eine emotionalere Stimme. Standardmäßig aktiviert. Wird beim Speichern wirksam.",
   "friendai.config.voice.tts.spatial": "Stimme kommt vom Gefährten",
   "friendai.config.voice.tts.spatial.tooltip": "Spielt Antworten von der Position des Gefährten ab, mit Links-rechts-Panorama und einer mit der Entfernung abnehmenden Lautstärke. Aus spielt jede Antwort mittig und in voller Lautstärke.",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

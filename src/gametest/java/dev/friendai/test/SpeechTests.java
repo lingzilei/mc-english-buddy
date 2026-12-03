@@ -2,12 +2,18 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.conversation.NameColor;
+import dev.friendai.foundation.social.Happening;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.protocol.DecodeResult;
 import dev.friendai.protocol.ProtocolView;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.protocol.speech.CompanionSpeechView;
+import dev.friendai.server.agent.CompanionPerception;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
+import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,6 +21,28 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 public class SpeechTests {
+    @GameTest(maxTicks = 100)
+    public void speechUsesRealMoodAndRecentOwnerEvents(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        var runtime = ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer());
+        var journal = runtime.memory().book(owner).journal(owner);
+        var perception = new CompanionPerception(companion, () -> {
+            throw new AssertionError("Speech fallback uses the sampled mood, not a fresh perception scan");
+        });
+        var caller = new Caller(owner, "Tester", AccessLevel.OWNER);
+        h.assertValueEqual("FRIENDLY", perception.speechFallback(caller).name(), "no event");
+        int tick = (int) h.getLevel().getGameTime();
+        journal.add(new Happening(Happening.Kind.ADVANCEMENT, Happening.Importance.HIGH, tick, "award", "won"));
+        h.assertValueEqual(SpeechEmotion.PROUD, perception.speechFallback(caller), "recent advancement");
+        journal.add(new Happening(Happening.Kind.DEATH, Happening.Importance.HIGH, tick, "death", "died"));
+        h.assertValueEqual(SpeechEmotion.SAD, perception.speechFallback(caller), "recent owner death");
+        companion.setHealth(companion.getMaxHealth() / 4);
+        h.succeedWhen(
+                () -> h.assertValueEqual(SpeechEmotion.URGENT, perception.speechFallback(caller), "immediate danger"));
+    }
+
     @GameTest(maxTicks = 100)
     public void speechWithoutAChannelStillWritesChat(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);

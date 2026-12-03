@@ -346,6 +346,8 @@
   "friendai.config.voice.tts.output_device": "Пристрій виводу",
   "friendai.config.voice.tts.output_device.default": "Системний за замовчуванням",
   "friendai.config.voice.tts.speak_guests": "Озвучувати відповіді, адресовані іншим гравцям",
+  "friendai.config.voice.tts.speech_emotions": "Емоції в мовленні",
+  "friendai.config.voice.tts.speech_emotions.tooltip": "Показує емоції, поки компаньйон говорить, і додає виразної інтонації з OpenAI Realtime. Увімкнено за замовчуванням. Застосовується після збереження.",
   "friendai.config.voice.tts.spatial": "Голос лине від компаньйона",
   "friendai.config.voice.tts.spatial.tooltip": "Відтворювати відповіді з позиції компаньйона, з панорамуванням ліворуч і праворуч та зменшенням гучності з відстанню. Якщо вимкнено, усі відповіді звучать по центру на повній гучності.",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

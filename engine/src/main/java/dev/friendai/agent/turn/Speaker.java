@@ -1,7 +1,9 @@
 package dev.friendai.agent.turn;
 
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
+import java.util.List;
 import java.util.UUID;
 
 /** How the companion talks to the player. */
@@ -23,6 +25,10 @@ public interface Speaker {
      */
     default void say(String text, Audience audience, UUID addressee) {
         say(text, addressee);
+    }
+
+    default void say(String text, Audience audience, UUID addressee, List<Cue> emotions) {
+        say(text, audience, addressee);
     }
 
     /** The chat line alone: a streamed turn has already spoken its sentences through {@link #streamSentence}. */
@@ -47,6 +53,18 @@ public interface Speaker {
             Audience audience,
             UUID addressee) {
         streamSentence(streamId, sessionId, sequence, text, last, addressee);
+    }
+
+    default void streamSentence(
+            long streamId,
+            long sessionId,
+            long sequence,
+            String text,
+            boolean last,
+            Audience audience,
+            UUID addressee,
+            List<Cue> emotions) {
+        streamSentence(streamId, sessionId, sequence, text, last, audience, addressee);
     }
 
     /**

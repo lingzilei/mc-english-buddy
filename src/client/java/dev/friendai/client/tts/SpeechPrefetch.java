@@ -30,7 +30,7 @@ final class SpeechPrefetch<T> {
     }
 
     Work<T> begin(T item) {
-        if (pending != null && pending.item() == item) return pending;
+        if (pending != null && pending.item().equals(item)) return pending;
         cancelSynthesis();
         pending = new Work<>(item, synthesize.apply(item));
         return pending;

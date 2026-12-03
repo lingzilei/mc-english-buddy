@@ -30,6 +30,15 @@ class SettingsModelTest {
     }
 
     @Test
+    void speechEmotionsAreSearchableInBasicVoiceSettings() {
+        String key = "friendai.config.voice.tts.speech_emotions";
+        SettingsModel.Entry entry = SettingsModel.entry(key).orElseThrow();
+        assertEquals("voice", entry.category());
+        assertTrue(SettingsModel.show(key, false));
+        assertTrue(SettingsModel.search("expressive tone").contains(key));
+    }
+
+    @Test
     void labelWordsMatch() {
         assertTrue(SettingsModel.matches("hearing", HEARING));
         assertTrue(SettingsModel.matches("radius", HEARING));
