@@ -5,8 +5,10 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.TaskState;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.Approach;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
  * can finish the job.
  */
 public final class RecoverDropsTask implements Task {
+    public static final String TYPE = "recover_drops";
     /** How far around the death spot a drop may lie; the death itself can throw a stack a few blocks. */
     private static final int COLLECT_RADIUS = 16;
     /**
@@ -52,26 +55,55 @@ public final class RecoverDropsTask implements Task {
 
     private static final int MIN_FOOD = 6;
 
-    /** Read-only check for an attributed stack that could supply a delivery before replacement gathering. */
-    public static boolean hasDeliveryDrop(TaskContext c, dev.friendai.task.inventory.ItemMatcher matcher) {
+    /** Finds the attributed death record that could supply a delivery before replacement gathering. */
+    public static Optional<RecoverDropsTask> forDelivery(TaskContext c, ItemMatcher matcher, long attemptedDeathTick) {
         UUID owner = c.companion().ownerUuid();
-        if (owner == null) return false;
+        if (owner == null) return Optional.empty();
         var store = CompanionCarryData.get(c.level().getServer());
-        if (store.refusedRecovery(owner)) return false;
-        return store
-                .openDrops(owner)
-                .filter(death -> !death.drops().unrecoverable() && !tooLate(c, death))
+        if (store.refusedRecovery(owner)) return Optional.empty();
+        return store.openDrops(owner)
+                .filter(death ->
+                        death.tick() != attemptedDeathTick && !death.drops().unrecoverable() && !tooLate(c, death))
                 .filter(death -> death.dimension()
                         .equals(c.level().dimension().identifier().getPath()))
                 .filter(death ->
                         c.companion().distanceToSqr(Vec3.atCenterOf(new BlockPos(death.x(), death.y(), death.z())))
                                 <= MAX_REACH * MAX_REACH)
-                .stream()
-                .flatMap(death -> death.drops().entities().stream())
-                .anyMatch(id -> c.level().getEntity(id) instanceof net.minecraft.world.entity.item.ItemEntity drop
-                        && matcher.test(drop.getItem()));
+                .filter(death -> death.drops().entities().stream()
+                        .anyMatch(
+                                id -> c.level().getEntity(id) instanceof net.minecraft.world.entity.item.ItemEntity drop
+                                        && matcher.test(drop.getItem())))
+                .map(death -> new RecoverDropsTask(death.tick()));
     }
 
+    /** Restarts a delivery trip from the live body and the same death record; collected stacks stay collected. */
+    public static Optional<Task> restoreDelivery(TaskState state, TaskContext context) {
+        try {
+            long tick = Long.parseLong(state.data());
+            return tick < 0 ? Optional.empty() : Optional.of(new RecoverDropsTask(tick));
+        } catch (NumberFormatException invalidTick) {
+            return Optional.empty();
+        }
+    }
+
+    public RecoverDropsTask() {
+        this(-1);
+    }
+
+    private RecoverDropsTask(long deliveryDeathTick) {
+        this.deliveryDeathTick = deliveryDeathTick;
+    }
+
+    public long deliveryDeathTick() {
+        return deliveryDeathTick;
+    }
+
+    @Override
+    public @Nullable String saveData() {
+        return deliveryDeathTick < 0 ? null : Long.toString(deliveryDeathTick);
+    }
+
+    private final long deliveryDeathTick;
     private @Nullable BlockPos target;
     private @Nullable UUID owner;
     private Set<UUID> recorded = Set.of();
@@ -87,7 +119,7 @@ public final class RecoverDropsTask implements Task {
 
     @Override
     public String type() {
-        return "recover_drops";
+        return TYPE;
     }
 
     @Override
@@ -103,7 +135,8 @@ public final class RecoverDropsTask implements Task {
             abandon(c, "you told me not to go back for my things");
             return;
         }
-        Optional<DeathRecord> open = store.openDrops(owner);
+        Optional<DeathRecord> open =
+                store.openDrops(owner).filter(death -> deliveryDeathTick < 0 || deliveryDeathTick == death.tick());
         if (open.isEmpty()) {
             fail("I left nothing behind");
             return;
@@ -246,7 +279,13 @@ public final class RecoverDropsTask implements Task {
     /** Ends the attempt for good: the record is cleared so a finished trip is not retried. */
     private void finish(TaskContext c) {
         if (owner != null) {
-            CompanionCarryData.get(c.level().getServer()).clearDrops(owner);
+            var store = CompanionCarryData.get(c.level().getServer());
+            if (deliveryDeathTick < 0
+                    || store.openDrops(owner)
+                            .filter(death -> deliveryDeathTick == death.tick())
+                            .isPresent()) {
+                store.clearDrops(owner);
+            }
         }
     }
 

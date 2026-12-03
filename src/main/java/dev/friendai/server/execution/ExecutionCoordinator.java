@@ -37,6 +37,7 @@ import dev.friendai.features.creative.CreativeAction;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.places.PlaceCandidate;
+import dev.friendai.features.survival.minecraft.task.RecoverDropsTask;
 import dev.friendai.foundation.diagnostics.ClockGapPolicy;
 import dev.friendai.foundation.diagnostics.DiagnosticClock;
 import dev.friendai.foundation.diagnostics.IntegratedPauseWatch;
@@ -51,6 +52,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.task.TaskState;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.task.plan.PlanEntry;
 import dev.friendai.task.plan.PlanStepFactory;
 import dev.friendai.task.plan.SequenceTask;
@@ -1321,6 +1323,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         if ((activeTask().defaultActivity() || movementOrder(activeTask())) && pollQueue()) return;
         ActiveTask active = activeTask();
+        // Polling can clear the follow before discovering every candidate is waiting for stock.
+        if (active == null) {
+            startDefault();
+            return;
+        }
         if (active.planId() > 0)
             queueDriver
                     .queue()
@@ -1389,6 +1396,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (status == TaskStatus.SUCCESS && events.hasSink()) {
             PlaceCandidate candidate = active.task().placeCandidate();
             if (candidate != null) emit(sink -> sink.onPlace(candidate, active.toolName()));
+        }
+        if (isDeliveryRecovery(active.task())) {
+            // The trip settled, so the same delivery must recheck its stock before an outcome can be reported.
+            queueDriver.requeue(active.jobId());
+            startNextOrDefault();
+            return;
         }
         if (active.interrupt()) {
             if (active.jobId() > 0 && active.planId() == 0) noteDirectCancelled(active.jobId());
@@ -1714,32 +1727,16 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                         return startNextQueued(settled + 1, waiting);
                     }
                     case WAITING -> {
-                        Set<Long> skipped = new java.util.HashSet<>(waiting);
+                        var skipped = waiting.isEmpty() ? new java.util.HashSet<Long>() : waiting;
                         skipped.add(job.id());
-                        return startNextQueued(settled + 1, skipped);
+                        return startNextQueued(settled, skipped);
                     }
                     case READY -> {}
                 }
             }
             queueDriver.markRunning(job.id());
             queueDriver.removeAwaitingDecision(job.planId());
-            activeTasks.start(
-                    task,
-                    new TaskStartContext(
-                            job.tool(),
-                            callerFor(job.principal()),
-                            actionContext,
-                            true,
-                            false,
-                            false,
-                            (int) job.id(),
-                            job.id(),
-                            job.planId(),
-                            job.creativeSensitive(),
-                            settings,
-                            activationContext,
-                            job.diagnostic(),
-                            resumed == null ? "activation" : "resume"));
+            startQueuedTask(job, task, activationContext, resumed == null ? "activation" : "resume", 0, 0);
             queueDriver.resetBlockedClock();
             return true;
         } catch (RuntimeException e) {
@@ -1761,6 +1758,39 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             }
             return startNextQueued(settled + 1, waiting);
         }
+    }
+
+    private static boolean isDeliveryRecovery(Task task) {
+        return task instanceof RecoverDropsTask recovery && recovery.deliveryDeathTick() >= 0;
+    }
+
+    private boolean claimDeliveryRecovery(Task task) {
+        if (!(task instanceof RecoverDropsTask recovery) || recovery.deliveryDeathTick() < 0) return false;
+        attemptedDeliveryDropRecovery = Math.max(attemptedDeliveryDropRecovery, recovery.deliveryDeathTick());
+        return true;
+    }
+
+    private void startQueuedTask(Job job, Task task, TaskContext context, String origin, int elapsed, int timeout) {
+        boolean recovery = claimDeliveryRecovery(task);
+        activeTasks.start(
+                task,
+                new TaskStartContext(
+                        recovery ? RecoverDropsTask.TYPE : job.tool(),
+                        callerFor(job.principal()),
+                        context.creativeActionContext(),
+                        !recovery,
+                        false,
+                        false,
+                        (int) job.id(),
+                        job.id(),
+                        job.planId(),
+                        job.creativeSensitive(),
+                        context.serverSettings(),
+                        context,
+                        origin.equals(ORIGIN_RESTORE) ? LogContext.NONE : job.diagnostic(),
+                        origin),
+                elapsed,
+                timeout);
     }
 
     /**
@@ -1846,7 +1876,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             ActiveTask frozen = frozenTask();
             StopRequest deadline = new StopRequest("ran out of time");
             if (frozen != null && frozen.planId() == id) {
-                publishPlanTimeout(activeTasks.timeoutFrozen(id, deadline, context(frozen)));
+                publishPlanTimeout(activeTasks.timeoutFrozen(frozen.jobId(), deadline, context(frozen)));
             }
             if (a != null && a.planId() == id) {
                 Task cleanup = a.task().cleanupAfterCancel(context());
@@ -2048,7 +2078,13 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** In-memory evidence only. A loaded queue alone cannot authorize a death-stock acquisition. */
     public record DeliveryDeathCarry(Set<Long> plans, Set<String> lostItems, Set<Long> attempts) {}
 
-    private boolean attemptedDeliveryDropRecovery;
+    private long attemptedDeliveryDropRecovery = -1;
+
+    @Override
+    public boolean mayRecoverDropsAutonomously(long deathTick) {
+        // Once a delivery has taken this trip, the idle reflex must not walk it behind a pause or cancellation.
+        return attemptedDeliveryDropRecovery != deathTick;
+    }
 
     private enum StockActivation {
         READY,
@@ -2063,14 +2099,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         var stock = task.missingQueuedStock(context).orElse(null);
         if (stock == null || !deliveryItemsLostAtLastDeath.contains(stock.item().item())) return StockActivation.READY;
         var missing = stock.item();
-        var matcher =
-                dev.friendai.task.inventory.ItemMatcher.parse(missing.item()).orElseThrow();
-        if (!attemptedDeliveryDropRecovery
-                && dev.friendai.features.survival.minecraft.task.RecoverDropsTask.hasDeliveryDrop(context, matcher)) {
-            attemptedDeliveryDropRecovery = true;
-            // Recovery is a separate physical task. The delivery stays pending and is rechecked after it settles.
-            begin(new dev.friendai.features.survival.minecraft.task.RecoverDropsTask(), "recover_drops", false, false);
-            return StockActivation.RECOVERING;
+        var matcher = ItemMatcher.parse(missing.item()).orElseThrow();
+        var recovery = RecoverDropsTask.forDelivery(context, matcher, attemptedDeliveryDropRecovery);
+        if (recovery.isPresent()) {
+            queueDriver.markRunning(job.id());
+            queueDriver.removeAwaitingDecision(job.planId());
+            // Use the delivery's existing slot and authority so holds, deadlines and cancellations cover the trip.
+            try {
+                startQueuedTask(job, recovery.get(), context, "activation", 0, 0);
+                queueDriver.resetBlockedClock();
+                return StockActivation.RECOVERING;
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Death drop recovery could not start for delivery job {}", job.id(), failure);
+                queueDriver.requeue(job.id());
+                return StockActivation.QUEUE_CHANGED;
+            }
         }
         if (queue.plan(job.planId()).filter(PlanRecord::autoRepair).isEmpty()) return StockActivation.READY;
 
@@ -2186,7 +2229,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     public void restoreDeliveryDeathCarry(DeliveryDeathCarry evidence) {
         plansAtLastDeath = evidence.plans();
         deliveryItemsLostAtLastDeath = evidence.lostItems();
-        attemptedDeliveryDropRecovery = false;
+        attemptedDeliveryDropRecovery = -1;
         evidence.attempts().forEach(id -> repairRequests.add(new RepairRequest(id, "", true)));
     }
 
@@ -2523,6 +2566,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         Job activeJob =
                 activeJobId == 0 ? null : queueDriver.queue().job(activeJobId).orElse(null);
         if (activeJob != null && activeJob.state() == JobState.RUNNING) {
+            claimDeliveryRecovery(restoredTask);
             if (suspended) {
                 pendingRestored.add(
                         new RestoredActivation(restoredTask, activeJob.id(), elapsedActiveTicks, timeoutSec));
@@ -2548,6 +2592,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             for (RestoredActivation activation : activations) {
                 Job job = queueDriver.queue().job(activation.jobId()).orElse(null);
                 if (job == null || job.state() != JobState.RUNNING) continue;
+                claimDeliveryRecovery(activation.task());
                 StepFactory factory = restoredFactories.get(job.id());
                 if (factory != null) queueDriver.addFactory(job.id(), factory);
                 if (suspended || activeTask() != null) {
@@ -2587,28 +2632,14 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         }
         CreativeActionContext actionContext = actionContext(activeJob.principal(), activeJob.creativeSensitive());
         try {
-            ServerSettings settings = settingsSupplier.get();
-            activeTasks.start(
-                    restoredTask,
-                    new TaskStartContext(
-                            activeJob.tool(),
-                            callerFor(activeJob.principal()),
-                            actionContext,
-                            true,
-                            false,
-                            false,
-                            (int) activeJob.id(),
-                            activeJob.id(),
-                            activeJob.planId(),
-                            activeJob.creativeSensitive(),
-                            settings,
-                            new TaskContext(companion, (ServerLevel) companion.level(), this, actionContext, settings),
-                            LogContext.NONE,
-                            "restore"),
-                    elapsedActiveTicks,
-                    timeoutSec);
+            TaskContext context = new TaskContext(
+                    companion, (ServerLevel) companion.level(), this, actionContext, settingsSupplier.get());
+            startQueuedTask(activeJob, restoredTask, context, ORIGIN_RESTORE, elapsedActiveTicks, timeoutSec);
         } catch (RuntimeException e) {
-            queueDriver.fail(activeJob.id(), activeTasks.crashSummary(e));
+            if (isDeliveryRecovery(restoredTask)) {
+                LOGGER.warn("Death drop recovery could not resume for delivery job {}", activeJob.id(), e);
+                queueDriver.requeue(activeJob.id());
+            } else queueDriver.fail(activeJob.id(), activeTasks.crashSummary(e));
         }
     }
 

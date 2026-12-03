@@ -78,12 +78,13 @@ public final class SurvivalTools implements FeatureToolContributor {
                 metadata("sleep")));
 
         registry.registerTask(new TaskToolDefinition(
-                "recover_drops",
-                "Go back to where I died and pick up what I dropped there. Refused when the owner said to leave it, when the place is dangerous, or when the drops are gone.",
-                SchemaBuilder.object().build(),
-                (c, a) -> new RecoverDropsTask(),
-                true,
-                metadata("recover_drops")));
+                        "recover_drops",
+                        "Go back to where I died and pick up what I dropped there. Refused when the owner said to leave it, when the place is dangerous, or when the drops are gone.",
+                        SchemaBuilder.object().build(),
+                        (c, a) -> new RecoverDropsTask(),
+                        true,
+                        metadata("recover_drops"))
+                .withCheckpoint(RecoverDropsTask.TYPE, RecoverDropsTask::restoreDelivery));
         registerInstant(
                 registry,
                 "dropped_items",

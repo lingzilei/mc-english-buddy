@@ -13,8 +13,9 @@ import java.util.regex.Pattern;
 public final class SpeechText {
     private static final Pattern FENCED_CODE = Pattern.compile("(?s)```.*?```");
     private static final Pattern LINK = Pattern.compile("\\[([^]]*)]\\([^)]*\\)");
-    private static final Pattern CHINESE_HINT = Pattern.compile(
-            "\\[[^\\[\\]]*\\p{IsHan}[^\\[\\]]*(?:\\]|$)|（[^（）]*\\p{IsHan}[^（）]*）|【[^【】]*\\p{IsHan}[^【】]*】");
+    private static final Pattern CHINESE_HINT = Pattern.compile("\\[[^\\[\\]]*\\p{IsHan}[^\\[\\]]*(?:\\]|$)"
+            + "|（[^（）]*\\p{IsHan}[^（）]*(?:）|$)"
+            + "|【[^【】]*\\p{IsHan}[^【】]*(?:】|$)");
     private static final Pattern URL = Pattern.compile("(?i)\\b(?:https?|ftp)://\\S+");
     private static final Pattern HEADING = Pattern.compile("(?m)^[ \\t]{0,3}#{1,6}[ \\t]*");
     private static final Pattern MARKDOWN = Pattern.compile("[*_`~]");

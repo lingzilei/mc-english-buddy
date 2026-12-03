@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "Для розпізнавання мовлення не задано ідентифікатор теки Yandex.",
   "friendai.voice.error.unsupported_language": "Ця мова не підтримується вибраним провайдером мовлення.",
   "friendai.voice.error.no_mic": "Мікрофон недоступний",
+  "friendai.voice.error.mic_busy": "Мікрофон уже використовується. Спробуйте ще раз після завершення запису.",
   "friendai.voice.error.empty": "Нічого не почуто",
   "friendai.voice.error.too_long": "Команда занадто довга для надсилання. Скажіть її меншою кількістю слів.",
   "friendai.voice.error.not_sent": "Не надіслано: немає з'єднання із сервером. Голосові команди доходять до компаньйона на сервері.",

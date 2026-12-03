@@ -75,4 +75,22 @@ class AutomaticRepairsTest {
                 AutomaticRepairs.of(queue),
                 "a cancelled step is exactly when its remedy must be settled too");
     }
+
+    @Test
+    void replacingAStepDropsItsFailedRemedyAndKeepsItsOrdinaryDependency() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        var delivery =
+                new QueuedStep("give_items", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of(1));
+        var plan = queue.addPlan("p", List.of(step("wait"), delivery), PlanOptions.DEFAULT);
+        long earlier = plan.jobIds().getFirst();
+        long blocked = plan.jobIds().getLast();
+        assertTrue(queue.insertPrerequisite(blocked, step("obtain_item")).ok());
+        long remedy = remedyOf(queue);
+        queue.fail(remedy, "unavailable");
+
+        assertTrue(queue.replace(blocked, List.of(step("stay"))).ok());
+
+        assertEquals(List.of(earlier), queue.jobsOfPlan(plan.planId()).getLast().after());
+        assertTrue(queue.job(remedy).isEmpty(), "the replacement has no failure from the retired delivery");
+    }
 }

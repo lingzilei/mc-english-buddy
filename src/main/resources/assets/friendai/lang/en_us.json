@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "No Yandex folder ID is set for speech recognition.",
   "friendai.voice.error.unsupported_language": "This language is not supported by the selected speech provider.",
   "friendai.voice.error.no_mic": "Microphone unavailable",
+  "friendai.voice.error.mic_busy": "The microphone is already in use. Try again when recording stops.",
   "friendai.voice.error.empty": "Nothing was heard",
   "friendai.voice.error.too_long": "The command is too long to send. Say it in fewer words.",
   "friendai.voice.error.not_sent": "Not sent: no connection to the server. Voice commands reach the companion on the server.",

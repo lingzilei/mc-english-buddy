@@ -16,9 +16,13 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 class LiveBridgeClientTest {
+    private final MicCapture mic = new MicCapture();
+
     @org.junit.jupiter.api.AfterEach
     void clearHud() {
+        mic.close();
         VoiceState.releaseLiveMicrophone();
+        VoiceState.clearLiveDisconnect();
         VoiceState.set(VoiceState.Kind.IDLE, null);
     }
 
@@ -26,7 +30,7 @@ class LiveBridgeClientTest {
     void waitsForConfirmedReleaseAfterTheBrowserLeaseExpires() throws InterruptedException {
         try (var server = new MockHttpServer()) {
             var muted = new AtomicBoolean();
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", muted::set);
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, muted::set);
             server.enqueue(409, "{\"error\":\"arm_browser_first\",\"mic_released\":false}");
             for (int attempt = 0; attempt < 40; attempt++) {
                 server.enqueue(200, "{\"phase\":\"error\",\"requested\":false,\"mic_released\":false}");
@@ -53,7 +57,7 @@ class LiveBridgeClientTest {
     @Test
     void cloudCaptionIsShownOnlyDuringTheLiveSession() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             server.enqueue(200, """
                     {"phase":"connecting","requested":true,"generation":3,"mic_released":false}
                     """);
@@ -84,9 +88,43 @@ class LiveBridgeClientTest {
     }
 
     @Test
+    void aLateIdleStatusDoesNotReplaceTheLocalRecordingHud() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false}
+                    """);
+            client.open(0);
+            await(() -> {
+                client.tick(0);
+                return client.isLive();
+            });
+            server.enqueue(200, """
+                    {"phase":"stopping","requested":false,"generation":3,"mic_released":true}
+                    """);
+            server.enqueue(200, """
+                    {"phase":"idle","requested":false,"generation":3,"mic_released":true}
+                    """);
+            client.close();
+            await(() -> {
+                client.tick(0);
+                return !client.audioMayStillBeActive();
+            });
+            VoiceState.set(VoiceState.Kind.RECORDING, null);
+            VoiceState.setPartial("let's find a village");
+            await(() -> {
+                client.tick(300);
+                return !client.engaged();
+            });
+            assertEquals(VoiceState.Kind.RECORDING, VoiceState.current().kind());
+            assertEquals("let's find a village", VoiceState.current().partial());
+        }
+    }
+
+    @Test
     void publishesGameplayContextOnlyDuringTheConfirmedLiveGeneration() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             client.publishGameContext("idle");
             server.enqueue(200, """
                     {"phase":"connecting","requested":true,"generation":7,"mic_released":false}
@@ -139,7 +177,7 @@ class LiveBridgeClientTest {
     @Test
     void supervisorOnlyTakesAndReturnsForTheConfirmedLease() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             var taken = new ArrayList<LiveSupervisorRequest>();
             client.takeSupervisor(0, taken::add);
             server.enqueue(200, """
@@ -205,7 +243,7 @@ class LiveBridgeClientTest {
     @Test
     void closingLiveDiscardsARequestAlreadyInFlight() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             var taken = new ArrayList<LiveSupervisorRequest>();
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":9,"mic_released":false}
@@ -247,7 +285,7 @@ class LiveBridgeClientTest {
     void malformedStatusThenRepeatedStatusFailuresReleaseAudioAndPermitReopen() throws InterruptedException {
         try (var server = new MockHttpServer()) {
             var muted = new AtomicBoolean();
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", muted::set);
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, muted::set);
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false}
                     """);
@@ -277,7 +315,7 @@ class LiveBridgeClientTest {
     @Test
     void explicitConflictKeepsTheMicReservedAndTheWaitVisible() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             for (int i = 0; i < 120; i++) {
                 server.enqueue(409, "{\"error\":\"arm_browser_first\",\"mic_released\":false}");
             }
@@ -293,9 +331,30 @@ class LiveBridgeClientTest {
     }
 
     @Test
+    void aConflictWithoutAnErrorCodeCannotConfirmMicrophoneRelease() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
+            server.enqueue(409, "{\"mic_released\":true}");
+            server.enqueueDelayed(200, """
+                    {"phase":"idle","requested":false,"mic_released":true}
+                    """.getBytes(StandardCharsets.UTF_8), 250);
+            client.open(0);
+            await(() -> {
+                client.tick(0);
+                return server.requests().size() == 2 || !client.audioMayStillBeActive();
+            });
+            assertTrue(client.audioMayStillBeActive(), "an unrelated 409 cannot confirm release");
+            await(() -> {
+                client.tick(0);
+                return !client.audioMayStillBeActive();
+            });
+        }
+    }
+
+    @Test
     void rejectsAMultibyteStatusOverTheReceiveLimit() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false,"caption":"%s"}
                     """.formatted("界".repeat(1400)));

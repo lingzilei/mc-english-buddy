@@ -105,6 +105,24 @@ public class ServerConfig {
         public Double temperature = 0.7;
         public String reasoningEffort = null;
         public int maxTokens = 8192;
+
+        /** Normalizes a disposable settings draft using the same rules as a saved profile. */
+        public LlmProfile validateDraft(ProviderRegistry providers, Function<String, String> env) {
+            validateProfile("draft", this, providers, new ArrayList<>(), warning -> {});
+            return toLlmProfile(env);
+        }
+
+        private LlmProfile toLlmProfile(Function<String, String> env) {
+            return new LlmProfile(
+                    provider,
+                    model,
+                    SecretResolver.resolve(apiKey, env),
+                    baseUrl,
+                    routing,
+                    temperature,
+                    maxTokens,
+                    reasoningEffort);
+        }
     }
 
     public static class CompanionSection {
@@ -791,14 +809,6 @@ public class ServerConfig {
         if (p == null) {
             throw new ConfigException(UserMessage.of("friendai.error.config.profile_missing", profileName));
         }
-        return new LlmProfile(
-                p.provider,
-                p.model,
-                SecretResolver.resolve(p.apiKey, env),
-                p.baseUrl,
-                p.routing,
-                p.temperature,
-                p.maxTokens,
-                p.reasoningEffort);
+        return p.toLlmProfile(env);
     }
 }

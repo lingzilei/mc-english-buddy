@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "尚未为语音识别设置 Yandex 文件夹 ID。",
   "friendai.voice.error.unsupported_language": "所选语音提供方不支持此语言。",
   "friendai.voice.error.no_mic": "麦克风不可用",
+  "friendai.voice.error.mic_busy": "麦克风正在使用，请等录音结束后再试。",
   "friendai.voice.error.empty": "没有听到内容",
   "friendai.voice.error.too_long": "指令太长，无法发送。请用更少的词说一遍。",
   "friendai.voice.error.not_sent": "未发送：没有连接到服务器。语音指令由服务器上的伙伴接收。",

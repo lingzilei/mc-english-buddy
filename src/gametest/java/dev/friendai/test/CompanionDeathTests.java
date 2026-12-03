@@ -1204,6 +1204,106 @@ public class CompanionDeathTests {
             maxTicks = 800,
             environment = "friendai-gametest:delivery_death_recovery")
     public void aQueuedDeliveryRecoversOnlyItsOwnDeathDropAfterThePickupDelay(GameTestHelper h) {
+        var fixture = deliveryDeath(h);
+        var own = fixture.drop();
+        var foreignPos = h.absoluteVec(new Vec3(28.5, 2.0, 6.5));
+        var foreign = new ItemEntity(
+                h.getLevel(), foreignPos.x, foreignPos.y, foreignPos.z, new ItemStack(Items.AMETHYST_SHARD, 4));
+        foreign.setNeverPickUp();
+        h.getLevel().addFreshEntity(foreign);
+
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    var back = fixture.replacement().orElse(null);
+                    h.assertTrue(back != null, "replacement spawned");
+                    h.assertTrue(back.distanceToSqr(own) > 24 * 24, "the idle recovery reflex is out of range");
+                    h.assertTrue(own.hasPickUpDelay(), "the death drop is still delayed");
+                    h.assertFalse(own.isRemoved(), "the delayed item cannot be moved during activation");
+                    h.assertValueEqual(
+                            back.inventory().countItem(Items.AMETHYST_SHARD),
+                            0,
+                            "activation did not take the delayed item");
+                })
+                .thenWaitUntil(() -> {
+                    var back = fixture.replacement().orElseThrow();
+                    h.assertTrue(own.isRemoved(), "the companion walked to and collected its death drop");
+                    h.assertValueEqual(foreign.getItem().getCount(), 4, "the unrelated item was left alone");
+                    h.assertTrue(!back.delivered().entries().isEmpty(), "the carried share was handed over");
+                    h.assertValueEqual(back.inventory().countItem(Items.AMETHYST_SHARD), 1, "one remains in reserve");
+                    h.assertValueEqual(
+                            back.executionCoordinator().idleRepairInserted(), 0, "there was no replacement mining");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_32,
+            maxTicks = 800,
+            environment = "friendai-gametest:delivery_death_recovery")
+    public void aDeliveryPlanCanPauseAndCancelItsDeathDropTrip(GameTestHelper h) {
+        var fixture = deliveryDeath(h);
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    assertRecoveryRunning(h, fixture);
+                    var back = fixture.replacement().orElseThrow();
+                    h.assertTrue(
+                            back.distanceToSqr(fixture.drop()) <= 20 * 20,
+                            "the delivery walked into range of the idle recovery reflex");
+                })
+                .thenExecute(() -> fixture.editPlan(h, "pause"))
+                .thenExecuteAfter(4, () -> {
+                    var back = fixture.replacement().orElseThrow();
+                    h.assertFalse(
+                            back.executionCoordinator().currentToolName().equals("recover_drops"),
+                            "the paused delivery releases the body from its recovery trip");
+                    h.assertFalse(fixture.drop().isRemoved(), "the paused delivery has not picked up the drop");
+                    var persistence = fixture.runtime().taskPersistence();
+                    var saved = persistence.capture(back.executionCoordinator()).orElseThrow();
+                    persistence.restore(
+                            back, persistence.decode(persistence.encode(saved)).orElseThrow());
+                })
+                .thenExecuteAfter(4, () -> {
+                    var back = fixture.replacement().orElseThrow();
+                    h.assertFalse(
+                            back.executionCoordinator().currentToolName().equals("recover_drops"),
+                            "a reloaded delivery still obeys the plan's pause");
+                    fixture.editPlan(h, "resume");
+                })
+                .thenWaitUntil(() -> assertRecoveryRunning(h, fixture))
+                .thenExecute(() -> fixture.editPlan(h, "cancel"))
+                .thenExecuteAfter(180, () -> {
+                    var back = fixture.replacement().orElseThrow();
+                    h.assertFalse(
+                            back.executionCoordinator().currentToolName().equals("recover_drops"),
+                            "the cancelled delivery has no recovery trip");
+                    h.assertFalse(fixture.drop().hasPickUpDelay(), "the drop became eligible during the wait");
+                    h.assertFalse(fixture.drop().isRemoved(), "the cancelled trip leaves the drop on the ground");
+                    h.assertValueEqual(back.inventory().countItem(Items.AMETHYST_SHARD), 0, "nothing was recovered");
+                })
+                .thenSucceed();
+    }
+
+    private static void assertRecoveryRunning(GameTestHelper h, DeliveryDeath fixture) {
+        var back = fixture.replacement().orElse(null);
+        h.assertTrue(back != null, "replacement spawned");
+        h.assertValueEqual(back.executionCoordinator().currentToolName(), "recover_drops", "the delivery trip started");
+    }
+
+    private record DeliveryDeath(ServerRuntime runtime, Caller caller, UUID dead, long plan, ItemEntity drop) {
+        Optional<CompanionEntity> replacement() {
+            return CompanionDeathTests.replacement(runtime.companions(), caller.uuid(), dead);
+        }
+
+        void editPlan(GameTestHelper h, String action) {
+            var args = new JsonObject();
+            args.addProperty("action", action);
+            args.addProperty("plan", plan);
+            var response = runtime.sessions().runTool(caller.uuid(), toolCall("queue_edit", args.toString()), caller);
+            h.assertFalse(response.error(), response.content());
+        }
+    }
+
+    private static DeliveryDeath deliveryDeath(GameTestHelper h) {
         GameTestSupport.platform(h, 32);
         h.setBlock(2, 2, 6, Blocks.BED.red().defaultBlockState());
         h.setBlock(2, 2, 5, Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
@@ -1242,6 +1342,8 @@ public class CompanionDeathTests {
         plan.addProperty("auto_repair", true);
         var queued = runtime.sessions().runTool(ownerId, toolCall("queue_add", plan.toString()), caller);
         h.assertFalse(queued.error(), queued.content());
+        long planId =
+                companion.executionCoordinator().queue().plans().getFirst().id();
 
         kill(companion, h);
         var dropId = CompanionCarryData.get(h.getLevel().getServer())
@@ -1252,34 +1354,6 @@ public class CompanionDeathTests {
                 .getFirst();
         var own = (ItemEntity) h.getLevel().getEntity(dropId);
         own.setPickUpDelay(config.companion.respawnDelaySec * SharedConstants.TICKS_PER_SECOND + 150);
-        var foreignPos = h.absoluteVec(new Vec3(28.5, 2.0, 6.5));
-        var foreign = new ItemEntity(
-                h.getLevel(), foreignPos.x, foreignPos.y, foreignPos.z, new ItemStack(Items.AMETHYST_SHARD, 4));
-        foreign.setNeverPickUp();
-        h.getLevel().addFreshEntity(foreign);
-
-        h.startSequence()
-                .thenWaitUntil(
-                        () -> h.assertTrue(replacement(manager, ownerId, dead).isPresent(), "replacement spawned"))
-                .thenExecute(() -> {
-                    var back = replacement(manager, ownerId, dead).orElseThrow();
-                    h.assertTrue(back.distanceToSqr(own) > 24 * 24, "the idle recovery reflex is out of range");
-                    h.assertTrue(own.hasPickUpDelay(), "the death drop is still delayed");
-                    h.assertFalse(own.isRemoved(), "the delayed item cannot be moved during activation");
-                    h.assertValueEqual(
-                            back.inventory().countItem(Items.AMETHYST_SHARD),
-                            0,
-                            "activation did not take the delayed item");
-                })
-                .thenWaitUntil(() -> {
-                    var back = replacement(manager, ownerId, dead).orElseThrow();
-                    h.assertTrue(own.isRemoved(), "the companion walked to and collected its death drop");
-                    h.assertValueEqual(foreign.getItem().getCount(), 4, "the unrelated item was left alone");
-                    h.assertTrue(!back.delivered().entries().isEmpty(), "the carried share was handed over");
-                    h.assertValueEqual(back.inventory().countItem(Items.AMETHYST_SHARD), 1, "one remains in reserve");
-                    h.assertValueEqual(
-                            back.executionCoordinator().idleRepairInserted(), 0, "there was no replacement mining");
-                })
-                .thenSucceed();
+        return new DeliveryDeath(runtime, caller, dead, planId, own);
     }
 }

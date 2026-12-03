@@ -12,6 +12,9 @@ public interface TaskExecutionPort {
 
     Optional<Task> current();
 
+    /** Whether the autonomous reflex may take over the drops left by this death. */
+    boolean mayRecoverDropsAutonomously(long deathTick);
+
     void interrupt(Task task, String toolName);
 
     void notice(String text);

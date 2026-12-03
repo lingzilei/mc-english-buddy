@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.agent.llm.stream.SpeechStreamBuffer;
 import dev.friendai.features.speech.tts.SpeechQueue;
 import dev.friendai.features.speech.tts.SpeechText.Segment;
 import dev.friendai.features.speech.tts.TtsClip;
@@ -17,6 +18,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SpeechPrefetchTest {
     private final List<String> requests = new ArrayList<>();
@@ -127,5 +130,33 @@ class SpeechPrefetchTest {
         assertTrue(replies.get("old0").isCancelled());
         speech.finished();
         assertSame(replies.get("old3"), speech.poll().clip());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void oneStreamDeliveryNeverSynthesizesASentenceEvictedByThatDelivery(boolean streaming) {
+        speech.addAll(List.of(List.of("playing")));
+        var current = speech.poll();
+        current.clip().complete(new TtsClip(new byte[] {1, 2}, 24_000));
+        speech.playing(current, true);
+
+        var buffer = new SpeechStreamBuffer();
+        buffer.beginSession(1);
+        int last = SpeechQueue.CAPACITY + 2;
+        for (int sequence = 1; sequence <= last; sequence++) {
+            buffer.offer(new SpeechStreamBuffer.Sentence(1, 1, sequence, "sentence " + sequence, sequence == last));
+        }
+        var arrival = buffer.offer(new SpeechStreamBuffer.Sentence(1, 1, 0, "sentence 0", false));
+        SpeechRuntime.deliverStreamSpeech(
+                arrival.ready(),
+                streaming,
+                new ArrayList<>(),
+                sentences -> speech.addAll(sentences.stream()
+                        .map(sentence -> List.of(sentence.text()))
+                        .toList()));
+
+        assertEquals(List.of("playing", "sentence 3"), requests);
+        speech.finished();
+        assertSame(replies.get("sentence 3"), speech.poll().clip());
     }
 }

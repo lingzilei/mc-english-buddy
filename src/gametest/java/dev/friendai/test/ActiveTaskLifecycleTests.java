@@ -1254,6 +1254,11 @@ public class ActiveTaskLifecycleTests {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         Events events = new Events();
         ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        // Complete one stand-alone job so the frozen job's id cannot coincide with its plan id.
+        runner.enqueue(
+                new QueuedStep("wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                context -> new WaitTask(1));
+        runner.tick();
         runner.setEventSink(events);
         runner.enqueuePlan(
                 "short deadline",

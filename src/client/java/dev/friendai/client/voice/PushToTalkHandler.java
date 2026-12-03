@@ -14,7 +14,6 @@ import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.server.net.VoiceTranscriptHandler;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -36,14 +35,12 @@ public final class PushToTalkHandler {
     private KeyMapping key;
     private boolean held;
     private boolean pressIgnored;
-    private final LiveBridgeClient live = LiveBridgeClient.fromEnvironment();
+    private final LiveBridgeClient live = LiveBridgeClient.fromEnvironment(mic);
     private final VoiceShortcut shortcut = new VoiceShortcut();
     private final LiveGameAlerts liveGameAlerts = new LiveGameAlerts();
     private final LiveGameContext liveGameContext = new LiveGameContext();
     private final LiveGameObservations liveGameObservations = new LiveGameObservations();
-    private CompletableFuture<byte[]> micStopping = CompletableFuture.completedFuture(new byte[0]);
     private boolean waitingForLocal;
-    private long liveSchedule;
     /** The capture generation this handler last started; a completion from an older one is dropped. */
     private int recording;
 
@@ -118,13 +115,11 @@ public final class PushToTalkHandler {
         boolean playable = canUseLive(mc);
         if (!playable) {
             VoiceState.clearLiveDisconnect();
-            liveSchedule++;
             waitingForLocal = false;
             captureHook.accept(false);
         }
         switch (shortcut.tick(down, playable, live.engaged(), now)) {
             case START_LOCAL -> {
-                liveSchedule++;
                 if (live.audioMayStillBeActive()) waitingForLocal = true;
                 else onPressed(mc);
             }
@@ -139,26 +134,11 @@ public final class PushToTalkHandler {
             }
             case DISCARD_LOCAL_AND_OPEN_LIVE -> {
                 waitingForLocal = false;
-                long expectedSchedule = ++liveSchedule;
-                discardLocal()
-                        .whenComplete((audio, error) -> mc.execute(() -> {
-                            if (expectedSchedule != liveSchedule) return;
-                            liveSchedule++;
-                            if (!canUseLive(mc)) {
-                                captureHook.accept(false);
-                                return;
-                            }
-                            if (error == null) {
-                                SpeechRuntime.stop();
-                                live.open(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
-                            }
-                            captureHook.accept(false);
-                        }));
+                discardLocal();
+                live.open(now);
+                captureHook.accept(false);
             }
-            case CLOSE_LIVE -> {
-                liveSchedule++;
-                live.close();
-            }
+            case CLOSE_LIVE -> live.close();
             case CLOSE_LIVE_AND_START_LOCAL -> {
                 live.close();
                 waitingForLocal = true;
@@ -199,7 +179,7 @@ public final class PushToTalkHandler {
         });
     }
 
-    private CompletableFuture<byte[]> discardLocal() {
+    private void discardLocal() {
         if (recordingStream != null) recordingStream.cancel();
         MicCapture.Capture capture = recordingCapture;
         recordingCapture = null;
@@ -209,13 +189,11 @@ public final class PushToTalkHandler {
         pressIgnored = true;
         if (capture != null) {
             VoiceRuntime.nextCaptureGeneration();
-            var stopped = mic.stop(capture);
-            if (stopped != null) micStopping = stopped;
+            mic.stop(capture);
         }
         if (VoiceState.current().kind() == VoiceState.Kind.RECORDING) {
             VoiceState.set(VoiceState.Kind.IDLE, null);
         }
-        return micStopping;
     }
 
     private void onPressed(Minecraft mc) {
@@ -340,7 +318,6 @@ public final class PushToTalkHandler {
         }
         // The device closes off this thread; the clip arrives once its reader has exited.
         java.util.concurrent.CompletableFuture<byte[]> stopping = mic.stop(capture);
-        if (stopping != null) micStopping = stopping;
         if (stopping == null) {
             // A disconnect already ended this capture; nothing is owed to the HUD.
             if (stream != null) {
@@ -428,7 +405,6 @@ public final class PushToTalkHandler {
     /** Resets key and recording state when the owning connection closes. */
     public void onDisconnect(ClientSessionId sessionId) {
         if (live != null) {
-            liveSchedule++;
             waitingForLocal = false;
             shortcut.reset(key != null && key.isDown());
             live.close();

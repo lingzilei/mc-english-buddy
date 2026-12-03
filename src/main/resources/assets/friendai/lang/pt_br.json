@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "Nenhum ID de pasta do Yandex definido para o reconhecimento de fala.",
   "friendai.voice.error.unsupported_language": "Este idioma não é suportado pelo provedor de fala selecionado.",
   "friendai.voice.error.no_mic": "Microfone indisponível",
+  "friendai.voice.error.mic_busy": "O microfone já está em uso. Tente novamente quando a gravação terminar.",
   "friendai.voice.error.empty": "Nada foi ouvido",
   "friendai.voice.error.too_long": "A ordem é longa demais para enviar. Diga com menos palavras.",
   "friendai.voice.error.not_sent": "Não enviada: sem conexão com o servidor. Ordens de voz chegam ao companheiro no servidor.",

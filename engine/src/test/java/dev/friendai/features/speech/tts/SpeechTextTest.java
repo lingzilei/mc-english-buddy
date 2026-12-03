@@ -153,6 +153,14 @@ class SpeechTextTest {
     }
 
     @Test
+    void dropsAnUnclosedFullWidthChineseHintAtTheEndOfSpeech() {
+        assertEquals(List.of("Go home."), SpeechText.cleanAndSplit("Go home. （往家走！", 150, true));
+        assertEquals(List.of("Go home."), SpeechText.cleanAndSplit("Go home. 【往家走！", 150, true));
+        assertEquals(List.of("Go home. （往家走！"), SpeechText.cleanAndSplit("Go home. （往家走！", 150, false));
+        assertEquals(List.of("Go home. （then rest"), SpeechText.cleanAndSplit("Go home. （then rest", 150, true));
+    }
+
+    @Test
     void stripsMarkdownEmphasisAndCode() {
         assertEquals(List.of("Hello world"), SpeechText.cleanAndSplit("**Hello** `world`", 100));
         assertEquals(List.of("Hello"), SpeechText.cleanAndSplit("```java\nint x = 1;\n```\nHello", 100));

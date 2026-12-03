@@ -57,7 +57,9 @@ public final class VoiceState {
 
     static void setLiveMicrophone(Kind kind, String caption) {
         Snapshot shown = liveMicrophone;
-        long since = shown != null && shown.kind() == kind ? shown.sinceMillis() : System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        if (shown == null) current = new Snapshot(Kind.IDLE, null, now, null);
+        long since = shown != null && shown.kind() == kind ? shown.sinceMillis() : now;
         String capped = TranscriptText.cap(caption, MAX_PARTIAL_CHARS);
         liveMicrophone = new Snapshot(kind, null, since, capped.isBlank() ? null : capped);
     }

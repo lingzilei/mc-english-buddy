@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "Для распознавания речи не задан идентификатор каталога Yandex.",
   "friendai.voice.error.unsupported_language": "Выбранный сервис распознавания не поддерживает этот язык.",
   "friendai.voice.error.no_mic": "Микрофон недоступен",
+  "friendai.voice.error.mic_busy": "Микрофон уже используется. Повторите попытку после окончания записи.",
   "friendai.voice.error.empty": "Ничего не услышано",
   "friendai.voice.error.too_long": "Команда слишком длинная для отправки. Скажите её короче.",
   "friendai.voice.error.not_sent": "Не отправлено: нет связи с сервером. Голосовые команды доходят до компаньона на сервере.",
