@@ -530,6 +530,15 @@ public final class QueueDriver {
     }
 
     void notifyBlocked(long planId, long jobId, String reason, Optional<TaskWorkResult> workResult) {
+        notifyBlocked(planId, jobId, reason, workResult, false);
+    }
+
+    void reportWaiting(long planId, long jobId, String reason) {
+        notifyBlocked(planId, jobId, reason, Optional.empty(), true);
+    }
+
+    private void notifyBlocked(
+            long planId, long jobId, String reason, Optional<TaskWorkResult> workResult, boolean reportOnly) {
         Job job = queue.job(jobId).orElse(null);
         if (job == null) return;
         PlanRecord plan = queue.plan(planId).orElse(null);
@@ -555,7 +564,8 @@ public final class QueueDriver {
                 bounded,
                 remaining.actions(),
                 remaining.exact(),
-                workResult == null ? Optional.empty() : workResult);
+                workResult == null ? Optional.empty() : workResult,
+                reportOnly);
     }
 
     void finishPlan(long id, String summary, boolean success) {
@@ -597,7 +607,7 @@ public final class QueueDriver {
                 if (stuck == null) continue;
                 String reason = QueueText.truncate(
                         QueuePolicy.notReadyReason(queue, stuck, facts), QueueText.MAX_BLOCKED_REASON);
-                if (!reason.equals(blockedPlans.get(plan.id()))) notifyBlocked(plan.id(), stuck.id(), reason);
+                if (!reason.equals(blockedPlans.get(plan.id()))) reportWaiting(plan.id(), stuck.id(), reason);
                 continue;
             }
             if (status != PlanStatus.ACTIVE) continue;
@@ -615,7 +625,7 @@ public final class QueueDriver {
             }
             String reason =
                     QueueText.truncate(QueuePolicy.notReadyReason(queue, gating, facts), QueueText.MAX_BLOCKED_REASON);
-            if (!reason.equals(blockedPlans.get(plan.id()))) notifyBlocked(plan.id(), gating.id(), reason);
+            if (!reason.equals(blockedPlans.get(plan.id()))) reportWaiting(plan.id(), gating.id(), reason);
         }
     }
 

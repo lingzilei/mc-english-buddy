@@ -13,6 +13,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companion speech can use 19 speaking styles in OpenAI Realtime and briefly reflect each sentence's emotion in the mood mark. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
 - Companions can start a short, private conversation about the game or a known interest. The server has quiet, normal and chatty pacing presets.
 
+### Changed
+
+- Exact English and Chinese movement orders, routine progress, repeated goal checks and status-only blockers use local handling. Automatic recovery stops and reports the cause when it reaches its configured failure limit.
+
 ### Fixed
 
 - The companion's knockout notice simply reports the knockout. Automatic respawn looks for a safe spot near an online owner in the same dimension.

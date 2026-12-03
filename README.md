@@ -230,7 +230,7 @@ Search policy is under `tasks.resources` in `config/friendai-server.json`: local
 
 ## Goals and planning
 
-For an objective with several parts ("build a house and bring iron") the companion records a goal with how it will know it is done, and the goal survives plans, failures, death and restarts. It keeps working on it through the task queue, reads the facts of every finished task (items gained and lost, what is still unmet) and, when a step fails, gets a diagnosis and a remedy it has not tried yet. After a few failed repairs it stops and asks you what blocks it.
+For an objective with several parts ("build a house and bring iron") the companion records a goal with how it will know it is done, and the goal survives plans, failures, death and restarts. It keeps working on it through the task queue, reads the facts of every finished task (items gained and lost, what is still unmet) and, when a step fails, gets a diagnosis and a remedy it has not tried yet. When recovery reaches its failure limit, the companion stops trying and reports the cause in chat.
 
 A complex request, an explicit request for a plan, a live troubled plan, an idle unmet goal or a free-time shift is first drafted by a separate planner call that returns a validated plan; the plan is queued with your access level and can never use a tool you may not use. The planner is consulted at most once per turn, before the model answers, and never again after the model has queued a plan of its own. Settings live under `agent` in `config/friendai-server.json`:
 
@@ -239,6 +239,8 @@ A complex request, an explicit request for a plan, a live troubled plan, an idle
 | `toolRouting` | `true` | Send the model only the tool families a request needs; it can unlock more with `request_tools`. |
 | `autonomy` | `assistive` | `passive` never starts on its own; `assistive` nudges an idle companion toward an unfinished goal; `autonomous` may also ask what to do next (it still never acts unprompted). |
 | `maxReplans` | `3` | Replans per goal before the companion asks for help (0–10). |
+| `recoveryFailureLimit` | `3` | Consecutive failures allowed for one automatic recovery episode (1–10). |
+| `recoveryCooldownSec` | `300` | Minimum seconds between repeated reports for the same blocker (0–600). |
 | `goalTickSec` | `30` | Seconds between nudges toward an unfinished goal (10–600). |
 | `promptBudget` | `24000` | Character budget of the system prompt; `0` means unlimited. |
 | `planner` | none | Name of a profile to use for planning; empty uses the active profile. |

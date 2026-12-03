@@ -1615,7 +1615,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 queueDriver.cancelPlan(job.planId());
                 queueDriver.finishPlan(job.planId(), reason, false);
             } else if (job.planId() > 0) {
-                queueDriver.notifyBlocked(job.planId(), job.id(), reason);
+                queueDriver.reportWaiting(job.planId(), job.id(), reason);
             }
             return startNextQueued(settled + 1, waiting);
         }
@@ -1804,8 +1804,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             String reason,
             int remaining,
             boolean remainingExact,
-            Optional<TaskWorkResult> workResult) {
-        emit(sink -> sink.onPlanBlocked(plan, goal, jobId, tool, reason, remaining, remainingExact, workResult));
+            Optional<TaskWorkResult> workResult,
+            boolean reportOnly) {
+        emit(sink ->
+                sink.onPlanBlocked(plan, goal, jobId, tool, reason, remaining, remainingExact, workResult, reportOnly));
     }
 
     void publishPlanFinished(
@@ -2066,7 +2068,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         queue.failForDecision(job.id(), reason);
         refuseActivation(job, reason, TaskDisposition.FAILED);
         queueDriver.markAwaitingDecision(job.planId());
-        queueDriver.notifyBlocked(job.planId(), job.id(), reason);
+        queueDriver.reportWaiting(job.planId(), job.id(), reason);
         return StockActivation.QUEUE_CHANGED;
     }
 

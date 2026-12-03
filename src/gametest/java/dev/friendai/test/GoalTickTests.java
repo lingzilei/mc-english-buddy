@@ -1,19 +1,33 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.RequestTelemetry;
+import dev.friendai.agent.llm.RequestUsage;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.SystemPrompt;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.JobState;
+import dev.friendai.execution.queue.PlanOptions;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.CompanionSessions;
+import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +37,107 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 
 public class GoalTickTests {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = "friendai-gametest:cost_routing")
+    public void localRoutingSkipsRedundantRequests(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 32, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "local-routing", 4, 33, 4);
+        var server = h.getLevel().getServer();
+        var runtime = GameTestSupport.runtime(server);
+        var config = fastTicks("passive");
+        config.agent.plannerMode = "off";
+        config.tasks.queueBlockedNoticeSec = 5;
+        runtime.applyConfig(config);
+        var gateway = new MeteredGateway();
+        runtime.sessions().setGatewayOverride(owner.id(), gateway);
+        var companion = CompanionManager.get(server).summon(owner.player());
+        var coordinator = companion.executionCoordinator();
+        coordinator.resume();
+
+        for (int i = 0; i < 3; i++) {
+            runtime.sessions().post(owner.id(), new BrainEvent.GoalTick("Stock the chest", List.of("2 logs missing")));
+        }
+        int eventRequests = gateway.requests;
+        ChatRouter.onChat(runtime, owner.player(), "@ 快点");
+        int actionRequests = gateway.requests - eventRequests;
+        var guardedStep = new QueuedStep(
+                "stay",
+                new JsonObject(),
+                null,
+                List.of(new Guard.HasItem("minecraft:diamond", 64)),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of(),
+                owner.id(),
+                false);
+        long plan = coordinator.enqueuePlan(
+                "Wait for diamonds",
+                List.of(guardedStep),
+                List.of(context -> new StayTask(200)),
+                new PlanOptions(0, FailurePolicy.ASK, 0, false));
+        var foodStep = new QueuedStep(
+                "get_food",
+                new JsonObject(),
+                null,
+                List.of(),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of(),
+                owner.id(),
+                false);
+        long foodPlan = coordinator.enqueuePlan(
+                "Find local food", List.of(foodStep), List.of(context -> new GetFoodTask(1)), PlanOptions.DEFAULT);
+
+        h.runAfterDelay(140, () -> {
+            var job = coordinator.queue().jobsOfPlan(plan).getFirst();
+            int recoveryRequests = gateway.requests - eventRequests - actionRequests;
+            h.assertTrue(runtime.fileLog().flushStatus().join().durable(), "flush usage for the fixture");
+            h.assertValueEqual(job.state(), JobState.PENDING, "the guarded job must still be waiting");
+            h.assertValueEqual(
+                    List.of(eventRequests, actionRequests, recoveryRequests),
+                    List.of(1, 0, 0),
+                    "gateway request counts for EVENT, ACTION and RECOVERY");
+            var status = owner.drainSystemMessages().stream()
+                    .flatMap(message -> message.getSiblings().stream())
+                    .map(message -> message.getContents())
+                    .filter(net.minecraft.network.chat.contents.TranslatableContents.class::isInstance)
+                    .map(net.minecraft.network.chat.contents.TranslatableContents.class::cast)
+                    .filter(content -> content.getKey().equals("friendai.companion.plan_waiting"))
+                    .toList();
+            h.assertTrue(
+                    status.stream()
+                            .anyMatch(line -> line.getArgs()[0].equals(plan)
+                                    && line.getArgs()[1].equals(job.id())
+                                    && line.getArgs()[2].toString().contains("diamond")),
+                    "status identifies the guarded plan, its job and the unmet guard");
+            h.assertTrue(
+                    status.stream()
+                            .anyMatch(line -> line.getArgs()[0].equals(foodPlan)
+                                    && line.getArgs()[2].toString().contains(GetFoodTask.NOTHING_AVAILABLE)),
+                    "exhausted food gathering reports the actual cause");
+            h.succeed();
+        });
+    }
+
+    private static final class MeteredGateway implements LlmGateway {
+        private int requests;
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String prompt, List<Message> messages, List<ToolSpec> tools) {
+            requests++;
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        }
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(
+                SystemPrompt prompt, List<Message> messages, List<ToolSpec> tools, RequestTelemetry telemetry) {
+            telemetry.reportUsage(new RequestUsage("cost-02-fixture", "scripted", "fixture", 1, 0, tools.size(), null));
+            return complete(prompt.text(), messages, tools);
+        }
+    }
+
     private static final class Recorder implements LlmGateway {
         final List<String> userLines = new ArrayList<>();
 

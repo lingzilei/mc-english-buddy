@@ -433,6 +433,23 @@ class CompanionBrainPlannerTest {
     }
 
     @Test
+    void acceptingARepairDoesNotResetTheFailureLimitBeforeItWorks() {
+        activeGoal();
+        brain.setAgentSettings(() ->
+                new AgentSettings(true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 24_000, 20, PlannerMode.AUTO, 2, 0));
+        gateway.enqueue(text("[silent]"));
+        brain.post(new BrainEvent.PlanBlocked(5, "house", 7, "go_to", "couldn't reach the target", 3));
+        assertEquals(1, port.appliedFor.size(), "the first repair was accepted into the queue");
+        assertEquals(1, gateway.requests.size());
+
+        brain.post(new BrainEvent.PlanBlocked(5, "house", 8, "go_to", "couldn't reach the target", 3));
+        assertEquals(1, port.proposed.size(), "the replacement failed before any verified progress");
+        assertEquals(1, gateway.requests.size());
+        assertEquals(
+                List.of("target not reachable"), speaker.messages.getFirst().args());
+    }
+
+    @Test
     void spentBudgetSkipsThePlannerAndAsksThePlayer() {
         activeGoal();
         gateway.enqueue(text("I am stuck, can you help?"));

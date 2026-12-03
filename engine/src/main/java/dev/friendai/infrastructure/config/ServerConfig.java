@@ -137,6 +137,9 @@ public class ServerConfig {
         public String autonomy = "assistive";
         /** How often a goal may be replanned before the companion asks the player for help. */
         public int maxReplans = 3;
+
+        public int recoveryFailureLimit = dev.friendai.agent.turn.AgentSettings.DEFAULT_RECOVERY_FAILURE_LIMIT;
+        public int recoveryCooldownSec = dev.friendai.agent.turn.AgentSettings.DEFAULT_RECOVERY_COOLDOWN_SEC;
         /** Seconds between nudges toward an unfinished goal while the queue is idle. */
         public int goalTickSec = 30;
         /** Character budget of the system prompt; 0 means unlimited. */
@@ -537,6 +540,8 @@ public class ServerConfig {
             problems.add("agent was missing");
         }
         agent.maxReplans = clamp(problems, "agent.maxReplans", agent.maxReplans, 0, 10);
+        agent.recoveryFailureLimit = clamp(problems, "agent.recoveryFailureLimit", agent.recoveryFailureLimit, 1, 10);
+        agent.recoveryCooldownSec = clamp(problems, "agent.recoveryCooldownSec", agent.recoveryCooldownSec, 0, 600);
         agent.goalTickSec = clamp(problems, "agent.goalTickSec", agent.goalTickSec, 10, 600);
         agent.plannerTimeoutSec = clamp(problems, "agent.plannerTimeoutSec", agent.plannerTimeoutSec, 5, 120);
         agent.plannerRetries = clamp(problems, "agent.plannerRetries", agent.plannerRetries, 1, 4);

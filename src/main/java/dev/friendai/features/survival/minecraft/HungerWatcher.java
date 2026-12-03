@@ -118,7 +118,7 @@ public final class HungerWatcher {
             pending = false;
             questRunning = true;
             runner.interrupt(new GetFoodTask(2), GET_FOOD_TOOL);
-            runner.notice(AUTO_QUEST_NOTICE);
+            runner.routineNotice(AUTO_QUEST_NOTICE);
         }
     }
 

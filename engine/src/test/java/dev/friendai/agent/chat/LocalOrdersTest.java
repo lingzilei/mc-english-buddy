@@ -36,6 +36,56 @@ class LocalOrdersTest {
     }
 
     @Test
+    void theSixMovementOrdersWorkInChinese() {
+        assertEquals("follow_player", name("跟着我。"));
+        assertEquals("stop", name("停下！"));
+        ToolCall come = LocalOrders.parse("请，过来。").orElseThrow();
+        assertEquals("go_to", come.name());
+        assertEquals("owner", come.arguments().get("target").getAsString());
+        assertEquals("stay", name("等一下。"));
+        assertPace("快点！", "run");
+        assertPace("慢点。", "walk");
+    }
+
+    @Test
+    void englishWaitAndPaceUseTheExistingTools() {
+        assertEquals("stay", name("wait a moment"));
+        assertEquals("stay", name("wait a second"));
+        assertPace("Hurry up, please.", "run");
+        assertPace("Could you slow down?", "walk");
+        assertPace("go faster", "run");
+        assertPace("go slower", "walk");
+    }
+
+    @Test
+    void onlyCompleteAffirmativeOrdersRunLocally() {
+        for (String text : new String[] {
+            "don't follow me",
+            "He said \"stop\".",
+            "\"follow me\"",
+            "if you see a creeper, stop",
+            "maybe slow down",
+            "follow me and get some wood",
+            "come? here",
+            "如果看到苦力怕就停下",
+            "别跟着我",
+            "别快点",
+            "他说「等一下」",
+            "“过来”",
+            "可能要慢点",
+            "跟我走，然后拿木头"
+        }) {
+            assertTrue(LocalOrders.parse(text).isEmpty(), text);
+        }
+    }
+
+    private static void assertPace(String text, String mode) {
+        ToolCall call = LocalOrders.parse(text).orElseThrow();
+        assertEquals("set_pace", call.name());
+        assertEquals(mode, call.arguments().get("mode").getAsString());
+    }
+
+    @Test
     void questionsAndRetellingsStayWithTheModel() {
         assertTrue(LocalOrders.parse("why did you follow me?").isEmpty());
         assertTrue(LocalOrders.parse("what are you doing?").isEmpty());

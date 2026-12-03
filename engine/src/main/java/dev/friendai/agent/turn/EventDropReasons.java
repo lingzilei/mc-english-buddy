@@ -14,11 +14,13 @@ final class EventDropReasons {
     static final String GUEST_COOLDOWN = "guest cooldown";
     static final String AUTHORITY_COOLDOWN = "authority blocker is still pending; question cooldown";
     static final String GUEST_BACKLOG = "too many pending messages";
+    static final String UNCHANGED_GOAL = "unchanged goal wakeup";
+    static final String RECOVERY_LIMIT = "automatic recovery limit reached";
 
     private EventDropReasons() {}
 
-    /** INFO for a routine cancellation; WARN for every refusal and for a reason this build does not know. */
+    /** Routine drops are INFO. Refusals and unknown reasons remain WARN. */
     static LogLevel level(String reason) {
-        return CANCELLATION.equals(reason) ? LogLevel.INFO : LogLevel.WARN;
+        return CANCELLATION.equals(reason) || UNCHANGED_GOAL.equals(reason) ? LogLevel.INFO : LogLevel.WARN;
     }
 }

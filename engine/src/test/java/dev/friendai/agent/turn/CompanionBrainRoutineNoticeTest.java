@@ -9,10 +9,37 @@ import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
 import dev.friendai.testutil.RecordingSpeaker;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class CompanionBrainRoutineNoticeTest {
+    @Test
+    void identicalIdleGoalChecksDoNotWakeTheModelAgain() {
+        UUID owner = new UUID(0, 1);
+        FakeGateway gateway = new FakeGateway();
+        CompanionBrain brain = new CompanionBrain(
+                () -> new Persona("Friend", "A teammate", "en"),
+                () -> new BrainSettings(8, 30, 0, 0),
+                () -> gateway,
+                new FakeToolExecutor(),
+                () -> "A shelter at Lantern Ridge.",
+                new RecordingSpeaker(),
+                new ManualScheduler(),
+                AccessResolver.of(owner, ignored -> false));
+        for (int i = 0; i < 5; i++) {
+            gateway.enqueue(FakeGateway.text("[silent]"));
+        }
+        brain.post(new BrainEvent.GoalTick("Stock the chest", List.of("2 logs missing")));
+        brain.post(new BrainEvent.GoalTick("Stock the chest", List.of("2 logs missing")));
+        brain.post(new BrainEvent.GoalTick("Stock the chest", List.of("2 logs missing")));
+        assertEquals(1, gateway.requests.size());
+
+        brain.post(new BrainEvent.GoalTick("Stock the chest", List.of("1 log missing")));
+        brain.post(new BrainEvent.GoalTick("Stock the chest", List.of("1 log missing")));
+        assertEquals(2, gateway.requests.size(), "new evidence can wake the goal once");
+    }
+
     @Test
     void routineEventsStayLocalAndOnlyTheirLatestUpdateReachesTheOwnerFollowUp() {
         UUID owner = new UUID(0, 1);

@@ -17,7 +17,7 @@ class RecoveryIncidentBookTest {
 
     @BeforeEach
     void setUp() {
-        book = new RecoveryIncidentBook(new RecoveryAdvisor());
+        book = new RecoveryIncidentBook(new RecoveryAdvisor(), () -> 3);
     }
 
     private void blockAtStone() {
@@ -62,18 +62,18 @@ class RecoveryIncidentBookTest {
     }
 
     @Test
-    void thePauseLineNamesTheCauseTheAttemptsAndTheOwnerDecision() {
+    void thePauseReportCarriesTheCauseAndAttemptsOnce() {
         blockAtStone();
         book.failed(0, "excavate", "can't reach the ore", "facts: +1 cobblestone");
         book.failed(0, "mine_blocks", "can't reach the ore", "facts: +1 cobblestone");
 
-        String line = book.modelLine();
-
-        assertTrue(line.startsWith("[recovery] paused at plan #7 job #12: target not reachable"), line);
-        assertTrue(line.contains("3 attempts made no progress"), line);
-        assertTrue(line.contains("go_to, excavate, mine_blocks"), line);
-        assertTrue(line.contains("decision you need from the owner"), line);
-        assertEquals("target not reachable", book.detail());
+        var report = book.takePauseReport().orElseThrow();
+        assertEquals(7, report.planId());
+        assertEquals(12, report.jobId());
+        assertEquals("target not reachable", report.detail());
+        assertEquals(3, report.failures());
+        assertEquals(List.of("go_to", "excavate", "mine_blocks"), report.remedies());
+        assertTrue(book.takePauseReport().isEmpty());
     }
 
     @Test
@@ -161,10 +161,16 @@ class RecoveryIncidentBookTest {
     }
 
     @Test
-    void anUnclassifiableFailureFormsNoIncident() {
+    void anUnclassifiedFailureChargesOnlyAnExactReasonForTheSameTool() {
         book.failed(0, "stay", "something odd happened", "");
-
-        assertTrue(book.active().isEmpty());
+        book.failed(0, "stay", "something odd happened", "");
+        book.failed(0, "follow_player", "something odd happened", "");
+        assertFalse(book.paused(), "an unclassified report from another tool has its own budget");
+        book.failed(0, "stay", "something different happened", "");
+        assertFalse(book.paused(), "a different unclassified reason has its own budget");
+        book.failed(0, "stay", "something odd happened", "");
+        assertEquals(
+                "something odd happened", book.takePauseReport().orElseThrow().detail());
     }
 
     @Test
@@ -204,6 +210,7 @@ class RecoveryIncidentBookTest {
         }
 
         assertEquals(RecoveryIncidentBook.MAX_INCIDENTS, book.size(), "a long session cannot grow this book");
-        assertEquals("cannot craft minecraft:item_11", book.detail());
+        assertEquals(
+                "cannot craft minecraft:item_11", book.active().orElseThrow().detail());
     }
 }

@@ -115,6 +115,20 @@ public interface TaskEventSink {
         onPlanBlocked(planId, goal, jobId, toolName, reason, remaining, remainingExact);
     }
 
+    /** An observed wait can be reported directly, without trying to repair the plan. */
+    default void onPlanBlocked(
+            long planId,
+            String goal,
+            long jobId,
+            String toolName,
+            String reason,
+            int remaining,
+            boolean remainingExact,
+            Optional<TaskWorkResult> workResult,
+            boolean reportOnly) {
+        onPlanBlocked(planId, goal, jobId, toolName, reason, remaining, remainingExact, workResult);
+    }
+
     default void onNotice(String text) {}
 
     /** Preserve progress for listeners that do not need to distinguish it from other notices. */

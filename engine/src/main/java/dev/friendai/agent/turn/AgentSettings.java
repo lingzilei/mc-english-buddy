@@ -15,7 +15,32 @@ public record AgentSettings(
         int goalTickSec,
         int promptBudget,
         int plannerTimeoutSec,
-        PlannerMode plannerMode) {
+        PlannerMode plannerMode,
+        int recoveryFailureLimit,
+        int recoveryCooldownSec) {
+
+    public static final int DEFAULT_RECOVERY_FAILURE_LIMIT = 3;
+    public static final int DEFAULT_RECOVERY_COOLDOWN_SEC = 300;
+
+    public AgentSettings(
+            boolean toolRouting,
+            Autonomy autonomy,
+            int maxReplans,
+            int goalTickSec,
+            int promptBudget,
+            int plannerTimeoutSec,
+            PlannerMode plannerMode) {
+        this(
+                toolRouting,
+                autonomy,
+                maxReplans,
+                goalTickSec,
+                promptBudget,
+                plannerTimeoutSec,
+                plannerMode,
+                DEFAULT_RECOVERY_FAILURE_LIMIT,
+                DEFAULT_RECOVERY_COOLDOWN_SEC);
+    }
 
     public static final AgentSettings DEFAULTS =
             new AgentSettings(true, Autonomy.ASSISTIVE, 3, 30, 24_000, 20, PlannerMode.AUTO);

@@ -105,7 +105,7 @@ final class AgentIdleTick {
                 last = now;
                 session.lastGoalTick(now);
             }
-            boolean idle = queueIdleOrBlocked(companion);
+            boolean idle = queueIdle(companion);
             if (!idle) {
                 session.resetNudgeStreak(); // a new idle spell starts with a fresh interval
             }
@@ -140,6 +140,7 @@ final class AgentIdleTick {
                 poster.accept(
                         owner,
                         new BrainEvent.GoalTick(
+                                primary.get().id(),
                                 primary.get().text(),
                                 board.unmet(primary.get().id(), guard).stream()
                                         .map(dev.friendai.agent.goal.Criterion::text)
@@ -148,20 +149,9 @@ final class AgentIdleTick {
         }
     }
 
-    /** Nothing runs and no plan moves by itself; a plan waiting for a decision counts as blocked. */
-    private static boolean queueIdleOrBlocked(CompanionEntity companion) {
+    /** Pending work already has a visible status and can resume when its guard or owner decision changes. */
+    private static boolean queueIdle(CompanionEntity companion) {
         var runner = companion.executionCoordinator();
-        var queue = runner.queue();
-        if (queue.jobCount() == 0) {
-            return !runner.hasWork();
-        }
-        if (queue.active().isPresent()) {
-            return false;
-        }
-        boolean directWork = queue.jobs().stream()
-                .anyMatch(job -> job.planId() == 0 && !dev.friendai.execution.queue.JobQueue.terminal(job));
-        boolean planMoving = queue.plans().stream()
-                .anyMatch(plan -> queue.planStatus(plan.id()) == dev.friendai.execution.queue.PlanStatus.ACTIVE);
-        return !directWork && !planMoving;
+        return !runner.hasWork() && runner.queue().plans().isEmpty();
     }
 }

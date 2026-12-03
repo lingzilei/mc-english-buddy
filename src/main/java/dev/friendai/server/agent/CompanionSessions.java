@@ -1376,7 +1376,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 config.agent.goalTickSec,
                 config.agent.promptBudget,
                 config.agent.plannerTimeoutSec,
-                PlannerMode.parse(config.agent.plannerMode)));
+                PlannerMode.parse(config.agent.plannerMode),
+                config.agent.recoveryFailureLimit,
+                config.agent.recoveryCooldownSec));
         brain.setPlaceSource(caller -> config.places.enabled ? placeService.promptBlock(companion, caller) : "");
         brain.setPlacedSource(caller -> config.places.enabled ? placedService.promptBlock(companion, caller) : "");
         brain.setGoalSource(caller -> {
@@ -1614,7 +1616,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     String reason,
                     int remaining,
                     boolean remainingExact) {
-                onPlanBlocked(planId, goal, jobId, toolName, reason, remaining, remainingExact, Optional.empty());
+                onPlanBlocked(
+                        planId, goal, jobId, toolName, reason, remaining, remainingExact, Optional.empty(), false);
             }
 
             @Override
@@ -1626,7 +1629,8 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     String reason,
                     int remaining,
                     boolean remainingExact,
-                    Optional<TaskWorkResult> workResult) {
+                    Optional<TaskWorkResult> workResult,
+                    boolean reportOnly) {
                 if (!isCurrent(session, companion)) return;
                 // The blocked plan may have stopped holding a finished goal; keep only what the queue still names.
                 retainReferencedGoals(companion);
@@ -1636,20 +1640,19 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         || freeTime.onPlanEnded(owner, companion, planId, false, reason)) {
                     return;
                 }
-                postFromSession(
-                        session,
-                        companion,
-                        owner,
-                        new BrainEvent.PlanBlocked(
-                                planId,
-                                goal,
-                                jobId,
-                                toolName,
-                                reason,
-                                remaining,
-                                remainingExact,
-                                agent.extra(false, planId, toolName, reason, workResult),
-                                workResult));
+                var blocked = new BrainEvent.PlanBlocked(
+                        planId,
+                        goal,
+                        jobId,
+                        toolName,
+                        reason,
+                        remaining,
+                        remainingExact,
+                        reportOnly ? "" : agent.extra(false, planId, toolName, reason, workResult),
+                        workResult,
+                        reportOnly);
+                if (reportOnly) post(owner, blocked);
+                else postFromSession(session, companion, owner, blocked);
             }
 
             @Override

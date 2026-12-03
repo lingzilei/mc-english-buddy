@@ -29,6 +29,7 @@ import dev.friendai.agent.route.TurnRouter;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.agent.tools.ToolGroup;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
@@ -87,7 +88,7 @@ public final class CompanionBrain {
     /** At most this many principal histories; the owner and the active turn are never evicted. */
     private static final int MAX_HISTORIES = 32;
     /** Old plan blockers are evicted so repeated queue notifications cannot grow this cooldown map forever. */
-    private static final int MAX_AUTHORITY_QUESTION_KEYS = 64;
+    private static final int MAX_BLOCKER_COOLDOWNS = 64;
     /** Plan tools worth naming when the model's attempts on one incident are shown back to it. */
     private static final Set<String> PLANNING_TOOLS = Set.of("queue_add", "queue_edit", "plan_patch", "replan_plan");
 
@@ -107,13 +108,11 @@ public final class CompanionBrain {
     private final int historyMessages;
     /** Principal-scoped conversations, least recently used first; the map access order is the LRU order. */
     private final Map<ConversationKey, PrincipalHistory> histories = new LinkedHashMap<>(16, 0.75f, true);
-    /** Last model-turn attempt for a blocked action, bounded and keyed by blocker rather than transient job id. */
-    private final LinkedHashMap<String, Long> authorityQuestionAt = new LinkedHashMap<>(16, 0.75f, true);
-    /** What one blocked job has already spent on recovery, so a chain of unrelated jobs cannot reset it. */
-    private final RecoveryIncidentBook incidents = new RecoveryIncidentBook(new RecoveryAdvisor());
+    /** Last attempt to report each blocker. */
+    private final LinkedHashMap<String, Long> blockerReportedAt = new LinkedHashMap<>(16, 0.75f, true);
 
     private final RepeatedCallGuard repeatedCalls = new RepeatedCallGuard();
-    /** This turn's batch reports a block or a failure, so a spent incident makes it a words-only turn. */
+    /** A turn acting on a failure, subject to the incident's recovery limit. */
     private boolean recoveryTurn;
 
     private ConversationMemory memory;
@@ -156,12 +155,15 @@ public final class CompanionBrain {
     private boolean turnSpeechAllowed = true;
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
+    private final RecoveryIncidentBook incidents = new RecoveryIncidentBook(
+            new RecoveryAdvisor(), () -> agentSettings.get().recoveryFailureLimit());
     private BiFunction<Caller, String, String> tradingPromptSource = (caller, text) -> "";
 
     private final Deque<BrainEvent> queue = new ArrayDeque<>();
     private static final long ROUTINE_NOTICE_MAX_AGE_MILLIS =
             java.time.Duration.ofMinutes(1).toMillis();
     private BrainEvent.RoutineNotice recentRoutineNotice;
+    private BrainEvent.GoalTick lastGoalWake;
     private long recentRoutineNoticeAtMillis;
     private final Map<UUID, Long> lastAcceptedGuestMessage = new HashMap<>();
     private Caller turnCaller;
@@ -361,9 +363,29 @@ public final class CompanionBrain {
             }
             return;
         }
-        // Recorded before the drops below: a blockage the authority cooldown keeps out of the queue still belongs
-        // to the incident it names, and a cancellation still ends one.
-        feedIncidents(e);
+        if (e instanceof BrainEvent.GoalTick tick) {
+            if (incidents.paused() || tick.equals(lastGoalWake)) {
+                String reason = incidents.paused() ? EventDropReasons.RECOVERY_LIMIT : EventDropReasons.UNCHANGED_GOAL;
+                observe(o -> o.onEventDropped(tick, reason));
+                return;
+            }
+            lastGoalWake = tick;
+        }
+        boolean observedWait = e instanceof BrainEvent.PlanBlocked blocked && blocked.reportOnly();
+        if (!observedWait) feedIncidents(e);
+        if (!observedWait && isIncidentReport(e) && incidents.paused()) {
+            reportRecoveryPause();
+            // Keep a related failure available to invalidate the in-flight order's obsolete answer.
+            if (!thinking || !isRelevantFailure(e)) {
+                observe(o -> o.onEventDropped(e, EventDropReasons.RECOVERY_LIMIT));
+                return;
+            }
+        }
+        if (reportWithoutRepair(e, observedWait)) {
+            // An in-flight answer must not announce success for a task that already stopped.
+            if (thinking && isRelevantFailure(e)) queue.addLast(e);
+            return;
+        }
         if (!CompanionSpeechPolicy.needsModelTurn(e)) {
             observe(o -> o.onEventDropped(e, EventDropReasons.CANCELLATION));
             return;
@@ -372,7 +394,8 @@ public final class CompanionBrain {
             return;
         }
         boolean supersedes = e instanceof BrainEvent.PlayerSaid said && revisesTheCurrentOrder(said);
-        if (e instanceof BrainEvent.PlanBlocked blocked && !mayAskAuthorityQuestion(blocked)) {
+        if (e instanceof BrainEvent.PlanBlocked blocked
+                && !canReportBlocker(CompanionSpeechPolicy.authorityQuestionKey(blocked))) {
             observe(o -> o.onEventDropped(e, EventDropReasons.AUTHORITY_COOLDOWN));
             return;
         }
@@ -435,23 +458,54 @@ public final class CompanionBrain {
         maybeStartTurn();
     }
 
-    private boolean mayAskAuthorityQuestion(BrainEvent.PlanBlocked event) {
-        String key = CompanionSpeechPolicy.authorityQuestionKey(event);
-        long now = scheduler.nowMillis();
-        long last = authorityQuestionAt.getOrDefault(key, Long.MIN_VALUE);
-        if (!CompanionSpeechPolicy.mayAskAuthorityQuestion(event, now, last)) {
-            return false;
+    private boolean reportWithoutRepair(BrainEvent event, boolean observedWait) {
+        var blocker = terminalWithoutRepair(event);
+        if (!observedWait && blocker.isEmpty()) return false;
+        if (event instanceof BrainEvent.PlanBlocked blocked) {
+            String key = blocked.planId() + ":" + blocked.jobId() + ":"
+                    + CompanionSpeechPolicy.authorityQuestionKey(blocked);
+            if (canReportBlocker(key)) {
+                observe(o -> o.onEvent(blocked));
+                reportOwnerStatus(UserMessage.of(
+                        "friendai.companion.plan_waiting", blocked.planId(), blocked.jobId(), blocked.reason()));
+            } else {
+                observe(o -> o.onEventDropped(blocked, EventDropReasons.AUTHORITY_COOLDOWN));
+            }
+        } else if (canReportBlocker("outcome:" + blocker.orElseThrow().blocker())) {
+            observe(o -> o.onEvent(event));
+            reportOwnerStatus(UserMessage.of(
+                    "friendai.companion.recovery_blocked", blocker.orElseThrow().blocker()));
+        } else {
+            observe(o -> o.onEventDropped(event, EventDropReasons.AUTHORITY_COOLDOWN));
         }
-        authorityQuestionAt.put(key, now);
-        while (authorityQuestionAt.size() > MAX_AUTHORITY_QUESTION_KEYS) {
-            authorityQuestionAt.remove(authorityQuestionAt.keySet().iterator().next());
+        return true;
+    }
+
+    private static Optional<TaskWorkResult> terminalWithoutRepair(BrainEvent event) {
+        Optional<TaskWorkResult> outcome = switch (event) {
+            case BrainEvent.PlanBlocked blocked -> blocked.workResult();
+            case BrainEvent.TaskFinished task when task.disposition().failure() -> task.workResult();
+            case BrainEvent.PlanFinished plan when plan.disposition().failure() -> plan.workResult();
+            default -> Optional.empty();
+        };
+        return outcome.filter(result -> TaskWorkResult.NO_LOCAL_REMEDY.equals(result.reasonCode()));
+    }
+
+    private boolean canReportBlocker(String key) {
+        long now = scheduler.nowMillis();
+        Long last = blockerReportedAt.get(key);
+        long cooldown = agentSettings.get().recoveryCooldownSec() * 1_000L;
+        if (last != null && (now < last || now - last < cooldown)) return false;
+        blockerReportedAt.put(key, now);
+        while (blockerReportedAt.size() > MAX_BLOCKER_COOLDOWNS) {
+            blockerReportedAt.remove(blockerReportedAt.keySet().iterator().next());
         }
         return true;
     }
 
     /**
      * One outcome, recorded once at settlement: a blocked job opens or charges its incident, a stand-alone failure is
-     * a remedy of the open one, and success, a repair, a cancellation or the owner's own line ends it.
+     * a remedy of the open one, and verified success, an explicit repair, cancellation or the owner's line reopens it.
      */
     private void feedIncidents(BrainEvent event) {
         switch (event) {
@@ -468,7 +522,13 @@ public final class CompanionBrain {
                     incidents.failed(task.planId(), task.toolName(), task.summary(), task.extra());
                 }
             }
-            case BrainEvent.PlanFinished plan -> incidents.settled(plan.planId());
+            case BrainEvent.PlanFinished plan -> {
+                if (plan.disposition().failure() && !FailureHandler.isCancellation(plan.summary())) {
+                    incidents.failed(plan.planId(), "plan", plan.summary(), plan.extra());
+                } else {
+                    incidents.settled(plan.planId());
+                }
+            }
             case BrainEvent.TaskCancelled ignored -> incidents.cancelled();
             case BrainEvent.PlayerSaid said -> {
                 if (said.playerUuid().equals(access.owner())) incidents.ownerSpoke();
@@ -479,7 +539,7 @@ public final class CompanionBrain {
 
     /** Events that describe a blocked or failed attempt rather than routine news. */
     private static boolean isIncidentReport(BrainEvent event) {
-        return event instanceof BrainEvent.PlanBlocked
+        return troubledPlanId(event) >= 0 && !(event instanceof BrainEvent.Replan)
                 || (event instanceof BrainEvent.TaskFinished task
                         && task.disposition().failure()
                         && !FailureHandler.isCancellation(task.summary()));
@@ -560,6 +620,8 @@ public final class CompanionBrain {
         turnReferent = Optional.empty();
         queue.removeIf(event -> !(event instanceof BrainEvent.LocalNote));
         recentRoutineNotice = null;
+        lastGoalWake = null;
+        blockerReportedAt.clear();
         turnPlanIds.clear();
         turnGoalIds.clear();
         incidents.cancelled();
@@ -1007,8 +1069,7 @@ public final class CompanionBrain {
         speechEvents = List.copyOf(batch);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
-        recoveryTurn = batch.stream().anyMatch(CompanionBrain::isIncidentReport);
-        boolean recoveryPaused = recoveryTurn && incidents.paused();
+        recoveryTurn = turnPlayerTexts.isEmpty() && batch.stream().anyMatch(CompanionBrain::isIncidentReport);
         observe(o -> o.onTurnStart(startedTurn));
         AccessLevel level = access.accessOf(principal);
         beginHistory(new ConversationKey(principal, !turnAudience.broadcast()), level);
@@ -1144,11 +1205,6 @@ public final class CompanionBrain {
             }
             recentRoutineNotice = null;
         }
-        if (recoveryPaused) {
-            // The blocker line belongs to the same message as the failure it explains: the model reads both, and
-            // this turn has no tools to act on either.
-            lines = lines + "\n" + incidents.modelLine();
-        }
         for (BrainEvent event : batch) {
             observe(o -> o.onEvent(event));
         }
@@ -1160,12 +1216,7 @@ public final class CompanionBrain {
             requestStep(generation);
             return;
         }
-        if (recoveryPaused) {
-            // No repair is safe any more: asking the planner again would spend another request on the same block.
-            observe(o -> o.onPlannerAttempt(new PlannerAttempt(null, 1, "fallback", "recovery-spent", 0L, 0L)));
-            requestStep(generation);
-            return;
-        }
+        if (stopSpentRecovery()) return;
         // A plan-worthy owner order, an unmet active goal and a failed plan are planned before the model answers.
         // A free-time shift is planned by its driver, not by the chat turn.
         PlanningDecision planning = decision.planning();
@@ -1240,7 +1291,7 @@ public final class CompanionBrain {
     }
 
     private boolean wordsOnly() {
-        return turnDialogue != null || socialTurn || (recoveryTurn && incidents.paused());
+        return turnDialogue != null || socialTurn;
     }
 
     /**
@@ -1356,13 +1407,14 @@ public final class CompanionBrain {
             return true;
         });
         if (streamedTurn && earlySequence > 0) closeStreamQuietly();
+        if (outcomes.stream().allMatch(event -> terminalWithoutRepair(event).isPresent())) {
+            endTurn();
+            return true;
+        }
         for (BrainEvent event : outcomes) observe(o -> o.onEvent(event));
         recoveryTurn = true;
         speechEvents = outcomes;
         String outcomeLines = outcomes.stream().map(BrainEvent::toPromptLine).collect(Collectors.joining("\n"));
-        if (incidents.paused()) {
-            outcomeLines = outcomeLines + "\n" + incidents.modelLine();
-        }
         // The follow-up request is a recovery: memory should answer for the goal and the blocker that stopped it,
         // not only for the order that started the turn.
         turnMemoryQuery =
@@ -1395,7 +1447,6 @@ public final class CompanionBrain {
             if (refusal.isPresent()) {
                 PlannerPort.Refusal rejected = refusal.get();
                 observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", rejected.code(), 0L, 0L)));
-                noPlannerProgress(troubledPlan);
                 plannerNote = rejected.guidance();
                 requestStep(gen);
                 return;
@@ -1430,6 +1481,7 @@ public final class CompanionBrain {
                 return;
             }
             long durationMs = (System.nanoTime() - started) / 1_000_000L;
+            if (stopSpentRecovery()) return;
             if (hasPendingFailure()) {
                 observe(o -> o.onPlannerAttempt(
                         new PlannerAttempt(subject, 1, "fallback", "new-execution-outcome", durationMs, 0L)));
@@ -1466,9 +1518,6 @@ public final class CompanionBrain {
                     observe(o ->
                             o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L)));
                 } else {
-                    // A repair or a replacement plan is progress on the incident it serves, so its budget starts
-                    // again even though the queue still has work to do.
-                    if (troubledPlan > 0) incidents.repaired(troubledPlan);
                     observe(o ->
                             o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, planId)));
                 }
@@ -1536,6 +1585,12 @@ public final class CompanionBrain {
         if (gen != generation) {
             return;
         }
+        if (stopSpentRecovery()) return;
+        if (queue.stream()
+                        .anyMatch(event -> turnCaller.uuid().equals(principalOf(event))
+                                && isRelevantFailure(event)
+                                && terminalWithoutRepair(event).isPresent())
+                && refreshAfterFailure(gen)) return;
         if (step >= settings.get().maxToolSteps()) {
             endTurnAtStepCeiling();
             return;
@@ -1551,8 +1606,6 @@ public final class CompanionBrain {
                     .filter(spec -> !spec.name().equals(MANAGE_SKILL) || teachingContext != null)
                     .toList();
             Set<ToolGroup> groups = promptGroups();
-            // A spent incident is answered in words: the failure line already names the blocker and the decision
-            // the owner has to make, and another task would only restart the chain.
             boolean wordsOnly = wordsOnly();
             List<ToolSpec> sent = wordsOnly
                     ? List.of()
@@ -1900,7 +1953,7 @@ public final class CompanionBrain {
             endTurn();
             return;
         }
-        if (socialDelivery == null && refreshAfterFailure(gen)) return;
+        if (socialDelivery == null && (refreshAfterFailure(gen) || stopSpentRecovery())) return;
         if (error != null || response == null) {
             Throwable failure = error != null ? error : missingProviderResponse();
             LOGGER.debug("LLM request failed: {}", failure.getClass().getSimpleName());
@@ -1969,7 +2022,6 @@ public final class CompanionBrain {
                 deliverTurnReply(spoken, reply, fallback);
             }
             answerIdleGoal(spoken);
-            answerPausedRecovery(spoken);
             endTurn();
             return;
         }
@@ -2301,23 +2353,24 @@ public final class CompanionBrain {
         }
     }
 
-    /**
-     * A paused recovery turn exists to tell the owner which decision is needed. When the model answers silently the
-     * owner would see nothing, so the mod says the typed blocker instead of leaving a companion that only failed.
-     */
-    private void answerPausedRecovery(String spoken) {
-        if (spoken != null || !recoveryTurn || !incidents.paused()) {
-            return;
-        }
-        String detail = incidents.detail();
-        if (detail.isBlank()) {
-            return;
-        }
-        // The recovered detail belongs to the owner's work; never hand it to another player's screen.
-        speakSafely(
-                "paused recovery", () -> speaker.say(UserMessage.of("friendai.companion.recovery_blocked", detail)));
-        observe(o -> o.onDirectLine("friendai.companion.recovery_blocked"));
-        turnReplyDelivered = true;
+    private boolean stopSpentRecovery() {
+        if (!recoveryTurn || !incidents.paused()) return false;
+        reportRecoveryPause();
+        reportTurnEnd("recovery_limit");
+        endTurn();
+        return true;
+    }
+
+    private void reportRecoveryPause() {
+        incidents
+                .takePauseReport()
+                .ifPresent(incident ->
+                        reportOwnerStatus(UserMessage.of("friendai.companion.recovery_blocked", incident.detail())));
+    }
+
+    private void reportOwnerStatus(UserMessage message) {
+        speakSafely("owner status", () -> speaker.say(message));
+        observe(o -> o.onDirectLine(message.key()));
     }
 
     /**
