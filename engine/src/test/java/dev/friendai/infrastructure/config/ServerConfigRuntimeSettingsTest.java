@@ -13,7 +13,7 @@ class ServerConfigRuntimeSettingsTest {
         config.tasks.freeTimeWatchdogSec = 0;
         config.validate();
         assertEquals(1, config.tasks.freeTimeWatchdogSec);
-        assertEquals(25, ServerConfig.VERSION);
+        assertEquals(26, ServerConfig.VERSION);
     }
 
     @Test

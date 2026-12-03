@@ -27,7 +27,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 25;
+    public static final int VERSION = 26;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -107,6 +107,12 @@ public class ServerConfig {
     }
 
     public static class CompanionSection {
+        public static final int DEFAULT_RESPAWN_DELAY_SEC = 8;
+        public static final int DEFAULT_RESPAWN_TIMEOUT_SEC = 30;
+        public static final int DEFAULT_RESPAWN_THREAT_RADIUS = 12;
+        public static final int MAX_RESPAWN_WAIT_SEC = 120;
+        public static final int MAX_RESPAWN_THREAT_RADIUS = 32;
+
         public String name = "Friendai";
         public String description = "A friendly and resourceful Minecraft companion. Keeps answers short and helpful.";
         public String language = "auto";
@@ -115,6 +121,9 @@ public class ServerConfig {
         public String interactionStyle = InteractionStyle.BALANCED.configValue();
 
         public ChunkLoadingSection chunkLoading = new ChunkLoadingSection();
+        public int respawnDelaySec = DEFAULT_RESPAWN_DELAY_SEC;
+        public int respawnTimeoutSec = DEFAULT_RESPAWN_TIMEOUT_SEC;
+        public int respawnThreatRadius = DEFAULT_RESPAWN_THREAT_RADIUS;
     }
 
     /** Whether the companion keeps its chunk loaded, and how many chunks around it tick. */
@@ -422,6 +431,24 @@ public class ServerConfig {
         }
         companion.chunkLoading.radius =
                 clamp(problems, "companion.chunkLoading.radius", companion.chunkLoading.radius, 0, 4);
+        companion.respawnDelaySec = clamp(
+                problems,
+                "companion.respawnDelaySec",
+                companion.respawnDelaySec,
+                0,
+                CompanionSection.MAX_RESPAWN_WAIT_SEC);
+        companion.respawnTimeoutSec = clamp(
+                problems,
+                "companion.respawnTimeoutSec",
+                companion.respawnTimeoutSec,
+                companion.respawnDelaySec,
+                CompanionSection.MAX_RESPAWN_WAIT_SEC);
+        companion.respawnThreatRadius = clamp(
+                problems,
+                "companion.respawnThreatRadius",
+                companion.respawnThreatRadius,
+                1,
+                CompanionSection.MAX_RESPAWN_THREAT_RADIUS);
         InteractionStyle interactionStyle = InteractionStyle.fromName(companion.interactionStyle);
         if (interactionStyle == null) {
             problems.add("companion.interactionStyle " + companion.interactionStyle

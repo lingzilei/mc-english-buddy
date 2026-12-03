@@ -4,6 +4,11 @@ import static dev.friendai.client.config.SettingsWidgets.booleanOption;
 import static dev.friendai.client.config.SettingsWidgets.scoped;
 import static dev.friendai.client.config.SettingsWidgets.stringOption;
 import static dev.friendai.client.config.SettingsWidgets.tr;
+import static dev.friendai.infrastructure.config.ServerConfig.CompanionSection.DEFAULT_RESPAWN_DELAY_SEC;
+import static dev.friendai.infrastructure.config.ServerConfig.CompanionSection.DEFAULT_RESPAWN_THREAT_RADIUS;
+import static dev.friendai.infrastructure.config.ServerConfig.CompanionSection.DEFAULT_RESPAWN_TIMEOUT_SEC;
+import static dev.friendai.infrastructure.config.ServerConfig.CompanionSection.MAX_RESPAWN_THREAT_RADIUS;
+import static dev.friendai.infrastructure.config.ServerConfig.CompanionSection.MAX_RESPAWN_WAIT_SEC;
 
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.features.mining.MiningRuntimeSettings;
@@ -21,6 +26,7 @@ import dev.isxander.yacl3.api.controller.StringControllerBuilder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import net.minecraft.network.chat.Component;
 
 /**
  * The server-owned settings tabs and the client-side social tab: one builder per category, each a pure
@@ -69,6 +75,36 @@ final class SettingsCategorySections {
                                 v -> c.interactionStyle = dev.friendai.features.social.InteractionStyle.parse(v)
                                         .configValue())
                         .controller(StringControllerBuilder::create)
+                        .build())
+                .option(Option.<Integer>createBuilder()
+                        .name(tr("friendai.config.companion.respawn_delay"))
+                        .description(OptionDescription.of(Component.translatable(
+                                "friendai.config.companion.respawn_delay.tooltip",
+                                DEFAULT_RESPAWN_DELAY_SEC,
+                                MAX_RESPAWN_WAIT_SEC)))
+                        .binding(DEFAULT_RESPAWN_DELAY_SEC, () -> c.respawnDelaySec, v -> c.respawnDelaySec = v)
+                        .controller(o -> IntegerFieldControllerBuilder.create(o).range(0, MAX_RESPAWN_WAIT_SEC))
+                        .build())
+                .option(Option.<Integer>createBuilder()
+                        .name(tr("friendai.config.companion.respawn_timeout"))
+                        .description(OptionDescription.of(Component.translatable(
+                                "friendai.config.companion.respawn_timeout.tooltip",
+                                DEFAULT_RESPAWN_TIMEOUT_SEC,
+                                MAX_RESPAWN_WAIT_SEC)))
+                        .binding(DEFAULT_RESPAWN_TIMEOUT_SEC, () -> c.respawnTimeoutSec, v -> c.respawnTimeoutSec = v)
+                        .controller(o -> IntegerFieldControllerBuilder.create(o).range(0, MAX_RESPAWN_WAIT_SEC))
+                        .build())
+                .option(Option.<Integer>createBuilder()
+                        .name(tr("friendai.config.companion.respawn_threat_radius"))
+                        .description(OptionDescription.of(Component.translatable(
+                                "friendai.config.companion.respawn_threat_radius.tooltip",
+                                DEFAULT_RESPAWN_THREAT_RADIUS,
+                                MAX_RESPAWN_THREAT_RADIUS)))
+                        .binding(
+                                DEFAULT_RESPAWN_THREAT_RADIUS,
+                                () -> c.respawnThreatRadius,
+                                v -> c.respawnThreatRadius = v)
+                        .controller(o -> IntegerFieldControllerBuilder.create(o).range(1, MAX_RESPAWN_THREAT_RADIUS))
                         .build())
                 .option(booleanOption(
                         "friendai.config.skills.enabled",

@@ -41,7 +41,7 @@ class ConfigStoresTest {
         assertEquals("elevenlabs", clientConfig.voice.tts.provider);
         assertTrue(clientConfig.voice.tts.enabled);
         var savedServer = JsonParser.parseString(Files.readString(server)).getAsJsonObject();
-        assertEquals(25, savedServer.get("version").getAsInt());
+        assertEquals(ServerConfig.VERSION, savedServer.get("version").getAsInt());
         var companion = savedServer.getAsJsonObject("companion");
         assertEquals("", companion.get("hintLanguage").getAsString());
         assertTrue(companion.get("future").getAsBoolean());
@@ -77,7 +77,7 @@ class ConfigStoresTest {
         assertFalse(loaded.chat.ambientSpeech);
         assertEquals(24, loaded.chat.hearingRadius);
         JsonObject saved = json(defaults);
-        assertEquals(25, saved.get("version").getAsInt());
+        assertEquals(ServerConfig.VERSION, saved.get("version").getAsInt());
         assertEquals(
                 "chatty",
                 saved.getAsJsonObject("chat").get("proactiveChatFrequency").getAsString());
@@ -94,6 +94,46 @@ class ConfigStoresTest {
                         .getAsJsonObject("chat")
                         .get("proactiveChatFrequency")
                         .getAsString());
+    }
+
+    @Test
+    void addsRespawnSettingsToVersion25AndPreservesExplicitValues() throws IOException {
+        Path path = dir.resolve("existing-respawn.json");
+        Files.writeString(path, """
+                {"version":25,"companion":{"respawnDelaySec":11,"respawnThreatRadius":16,"extension":"kept"}}
+                """);
+
+        ConfigStores.server(path).load();
+
+        JsonObject saved = json(path);
+        assertEquals(26, saved.get("version").getAsInt());
+        JsonObject companion = saved.getAsJsonObject("companion");
+        assertEquals(11, companion.get("respawnDelaySec").getAsInt());
+        assertEquals(16, companion.get("respawnThreatRadius").getAsInt());
+        assertEquals(30, companion.get("respawnTimeoutSec").getAsInt());
+        assertEquals("kept", companion.get("extension").getAsString());
+    }
+
+    @Test
+    void validatesRespawnSettingsAndKeepsTheDeadlineAfterTheDelay() {
+        ServerConfig config = ServerConfig.defaults();
+        assertEquals(8, config.companion.respawnDelaySec);
+        assertEquals(30, config.companion.respawnTimeoutSec);
+        assertEquals(12, config.companion.respawnThreatRadius);
+
+        config.companion.respawnDelaySec = 130;
+        config.companion.respawnTimeoutSec = 3;
+        config.companion.respawnThreatRadius = 100;
+        var problems = config.validate();
+
+        assertEquals(120, config.companion.respawnDelaySec);
+        assertEquals(120, config.companion.respawnTimeoutSec);
+        assertEquals(32, config.companion.respawnThreatRadius);
+        assertEquals(
+                3,
+                problems.stream()
+                        .filter(problem -> problem.startsWith("companion.respawn"))
+                        .count());
     }
 
     @Test

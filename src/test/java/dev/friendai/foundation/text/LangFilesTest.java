@@ -117,11 +117,17 @@ class LangFilesTest {
     }
 
     @Test
-    void deathNoticeDoesNotTellPlayersToSummonAgain() throws IOException {
+    void deathNoticesGiveSummonInstructionsOnlyForManualReturn() throws IOException {
         for (String locale : locales()) {
-            String notice = language(locale).get("friendai.companion.died").getAsString();
-            assertEquals(List.of("%s"), placeholders(notice), locale);
-            assertFalse(notice.contains("/friendai summon"), locale);
+            JsonObject catalog = language(locale);
+            String manual = catalog.get("friendai.companion.died").getAsString();
+            assertEquals(List.of("%s"), placeholders(manual), locale);
+            assertTrue(manual.contains("/friendai summon"), locale);
+            assertTrue(catalog.has("friendai.companion.died.auto_respawn"), locale);
+            String automatic =
+                    catalog.get("friendai.companion.died.auto_respawn").getAsString();
+            assertEquals(List.of("%s"), placeholders(automatic), locale);
+            assertFalse(automatic.contains("/friendai summon"), locale);
         }
     }
 

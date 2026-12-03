@@ -294,6 +294,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] The button opens the menu; Done returns to the pause menu; Esc closes it.
 - [ ] Overview tab: Summon, Teleport to me, Dismiss and Stop work and the status block follows them within about half a second.
 - [ ] Toggles tab: creative mode, auto respawn, free time and the operator's movement overlay each show their current state and change it without a reload.
+- [ ] Under Advanced Companion settings, save a custom respawn delay, timeout and threat radius. Reopen the screen and check all three values. In a fresh test world, let the companion die near a hostile, then clear the area and confirm it returns after the delay. Turn auto respawn off and check that the next death notice includes `/friendai summon`.
 - [ ] The mod's own settings screen (Mod Menu → Friendai) and the Toggles tab are separate things; no tab is called Settings, and switching a companion switch never opens the settings screen.
 - [ ] Opening the menu while the companion is walking does not stop it: it and the world keep running. Pressing Done closes the menu.
 - [ ] Closing the game or losing the connection with the menu open does not leave the companion frozen: it works again after the next connection.

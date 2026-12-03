@@ -67,6 +67,12 @@ class TopicBankTest {
     }
 
     @Test
+    void aLanguageSpecificFallbackUsesItsBankOrStaysSilent() {
+        assertSame(TopicBank.forLanguage("pt"), TopicBank.forKnownLanguage("pt-BR"));
+        assertTrue(TopicBank.forKnownLanguage("ja").isEmpty());
+    }
+
+    @Test
     void aLearnedLanguageNameResolvesToItsCode() {
         assertEquals("ru", TopicBank.codeOf("Russian"));
         assertEquals("uk", TopicBank.codeOf(" ukrainian "));

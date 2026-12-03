@@ -13,6 +13,9 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Companion | companion.description | String | "A friendly and resourceful Minecraft companion. Keeps answers short and helpful." |  | companion.description | no |
 | Companion | companion.language | String | "auto" |  | companion.language | yes |
 | Companion | companion.hintLanguage | String | "" | empty or zh | companion.hint_language | yes |
+| Companion | companion.respawnDelaySec | int | 8 | 0..120 | companion.respawn_delay | yes |
+| Companion | companion.respawnTimeoutSec | int | 30 | delay..120 | companion.respawn_timeout | yes |
+| Companion | companion.respawnThreatRadius | int | 12 | 1..32 | companion.respawn_threat_radius | yes |
 | Chat | chat.prefix | String | "@" |  | chat.prefix | no |
 | Chat | chat.respondToName | boolean | true |  | chat.respond_to_name | no |
 | Chat | chat.listenAll | boolean | false |  | chat.listen_all | yes |

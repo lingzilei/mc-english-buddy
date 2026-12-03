@@ -68,22 +68,16 @@ public final class BannedTopics {
 
     /** A language code or the learned name, reduced to the two-letter code the list is keyed by. */
     public static String code(String language) {
-        if (language == null || language.isBlank() || "auto".equals(language)) {
-            return "en";
-        }
-        String lower = language.strip().toLowerCase(Locale.ROOT);
-        if (TERMS.containsKey(lower)) {
-            return lower;
-        }
-        return switch (lower) {
-            case "russian", "русский" -> "ru";
-            case "german", "deutsch" -> "de";
-            case "french", "français" -> "fr";
-            case "spanish", "español" -> "es";
-            case "portuguese", "português" -> "pt";
-            case "ukrainian", "українська" -> "uk";
-            case "chinese", "中文" -> "zh";
-            default -> "en";
+        String code = TopicBank.codeOf(language);
+        return switch (code) {
+            case "русский" -> "ru";
+            case "deutsch" -> "de";
+            case "français" -> "fr";
+            case "español" -> "es";
+            case "português" -> "pt";
+            case "українська" -> "uk";
+            case "中文" -> "zh";
+            default -> TERMS.containsKey(code) ? code : TopicBank.DEFAULT_CODE;
         };
     }
 }

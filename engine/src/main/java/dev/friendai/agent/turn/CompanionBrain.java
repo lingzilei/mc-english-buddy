@@ -34,6 +34,8 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.features.social.BannedTopics;
+import dev.friendai.features.social.TopicBank;
 import dev.friendai.features.trading.TradingTurnPort;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
@@ -735,8 +737,10 @@ public final class CompanionBrain {
     }
 
     private dev.friendai.agent.llm.model.SystemPrompt buildSystemPrompt(String note) {
+        Persona base = persona.get();
+        // An unprompted turn and its local opener use the configured language or the learned default.
         return PromptBuilder.systemPrompt(
-                skillSession.persona(persona.get()),
+                socialDelivery == null ? skillSession.persona(base) : base,
                 perception.describe(turnCaller, turnReferent),
                 turnCaller,
                 memorySource.describe(turnCaller, turnMemoryQuery),
@@ -2074,10 +2078,16 @@ public final class CompanionBrain {
 
     private boolean isShortSocialLine(String text) {
         var opening = (BrainEvent.SocialOpening) turnEvent;
-        return text.length() <= dev.friendai.features.social.TopicBank.MAX_LENGTH
-                && (opening.mayAsk() || !dev.friendai.features.social.TopicBank.asks(text))
-                && (opening.urgency() != BrainEvent.SocialOpening.Urgency.ORDINARY
-                        || !dev.friendai.features.social.BannedTopics.banned(text, opening.language()));
+        if (text.length() > TopicBank.MAX_LENGTH || (!opening.mayAsk() && TopicBank.asks(text))) {
+            return false;
+        }
+        if (opening.urgency() != BrainEvent.SocialOpening.Urgency.ORDINARY) {
+            return true;
+        }
+        Persona base = persona.get();
+        return !BannedTopics.banned(text, opening.language())
+                && (base.ownerLanguage() == null || !BannedTopics.banned(text, base.ownerLanguage()))
+                && (!"zh".equalsIgnoreCase(base.hintLanguage()) || !BannedTopics.banned(text, "zh"));
     }
 
     private void finishUnavailableOpening() {

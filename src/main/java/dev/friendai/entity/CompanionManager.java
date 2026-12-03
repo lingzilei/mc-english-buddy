@@ -13,8 +13,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -25,6 +27,8 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
@@ -51,7 +55,7 @@ public final class CompanionManager {
             List<dev.friendai.features.crafting.StationLease.Kept> leases,
             ExecutionCoordinator.DeliveryDeathCarry delivery) {}
 
-    private record PendingDeath(UUID entity, ResourceKey<Level> dimension) {}
+    private record PendingDeath(UUID entity, ResourceKey<Level> dimension, long tick) {}
 
     private final MinecraftServer server;
     private ServerRuntime runtime;
@@ -162,7 +166,18 @@ public final class CompanionManager {
                                         .map(CompanionEntity.DeathDrop::deliveryItemId)
                                         .filter(java.util.Objects::nonNull)
                                         .collect(java.util.stream.Collectors.toUnmodifiableSet()))));
-        pendingDeaths.put(owner, new PendingDeath(companion.getUUID(), level.dimension()));
+        pendingDeaths.put(
+                owner,
+                new PendingDeath(
+                        companion.getUUID(),
+                        level.dimension(),
+                        server.overworld().getGameTime()));
+        String notice = canAutoRespawn(owner, runtime().companionLife())
+                ? "friendai.companion.died.auto_respawn"
+                : "friendai.companion.died";
+        companion
+                .owner()
+                .ifPresent(player -> player.sendSystemMessage(Component.translatable(notice, companion.getName())));
     }
 
     private DeathRecord deathOf(
@@ -223,7 +238,12 @@ public final class CompanionManager {
     }
     /** Replaces eligible dead companions after their entity-unload callback has removed the old index entry. */
     public void tick() {
+        if (pendingDeaths.isEmpty()) return;
         CompanionLifeData life = runtime().companionLife();
+        var settings = runtime().config().companion;
+        long now = server.overworld().getGameTime();
+        int delay = settings.respawnDelaySec * SharedConstants.TICKS_PER_SECOND;
+        int timeout = settings.respawnTimeoutSec * SharedConstants.TICKS_PER_SECOND;
         for (Map.Entry<UUID, PendingDeath> entry : new ArrayList<>(pendingDeaths.entrySet())) {
             UUID owner = entry.getKey();
             PendingDeath death = entry.getValue();
@@ -234,26 +254,37 @@ public final class CompanionManager {
                 }
                 continue;
             }
-            if (server.isHardcore() || !life.autoRespawn(owner)) {
+            if (!canAutoRespawn(owner, life)) {
                 // The carry stays in CompanionCarryData: the owner's next summon restores it.
                 pendingDeaths.remove(owner);
                 continue;
             }
-            if (respawn(owner, life, death.dimension())) {
+            long elapsed = now - death.tick();
+            if (elapsed < delay || (elapsed != timeout && (elapsed - delay) % SharedConstants.TICKS_PER_SECOND != 0)) {
+                continue;
+            }
+            if (tryRespawn(owner, life, death.dimension(), settings.respawnThreatRadius, elapsed >= timeout)) {
                 pendingDeaths.remove(owner);
             }
         }
     }
 
-    private boolean respawn(UUID owner, CompanionLifeData life, ResourceKey<Level> deathDimension) {
+    private boolean canAutoRespawn(UUID owner, CompanionLifeData life) {
+        return !server.isHardcore() && life.autoRespawn(owner);
+    }
+
+    private boolean tryRespawn(
+            UUID owner, CompanionLifeData life, ResourceKey<Level> deathDimension, int threatRadius, boolean deadline) {
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player != null && player.isAlive() && player.level().dimension().equals(deathDimension)) {
             ServerLevel ownerLevel = player.level();
-            spawn = nearbySpawnSpot(ownerLevel, player.blockPosition());
+            spawn = nearbySpawnSpot(ownerLevel, player.blockPosition(), threatRadius);
             if (spawn != null) {
                 level = ownerLevel;
+            } else if (!deadline) {
+                return false;
             }
         }
         if (spawn == null) {
@@ -298,7 +329,11 @@ public final class CompanionManager {
 
     /** Search near the owner's feet without loading chunks or mistaking the surface above a cave for nearby ground. */
     @Nullable
-    private static BlockPos nearbySpawnSpot(ServerLevel level, BlockPos feet) {
+    private static BlockPos nearbySpawnSpot(ServerLevel level, BlockPos feet, int threatRadius) {
+        List<Mob> hostiles = level.getEntitiesOfClass(
+                Mob.class,
+                new AABB(feet).inflate(OWNER_RESPAWN_RADIUS + threatRadius),
+                mob -> mob instanceof Enemy && mob.isAlive());
         for (BlockPos pos :
                 BlockPos.withinBoxByManhattanDistance(feet, OWNER_RESPAWN_RADIUS, 1, OWNER_RESPAWN_RADIUS)) {
             if (pos.getX() == feet.getX() && pos.getZ() == feet.getZ()) {
@@ -308,11 +343,22 @@ public final class CompanionManager {
                     && !level.isOutsideBuildHeight(pos.above())
                     && level.getWorldBorder().isWithinBounds(new AABB(pos))
                     && freeStandingCell(level, pos)
-                    && !LevelCellView.hazardous(level.getBlockState(pos.below()))) {
+                    && !LevelCellView.hazardous(level.getBlockState(pos.below()))
+                    && clearOfHostiles(pos, hostiles, threatRadius)) {
                 return pos.immutable();
             }
         }
         return null;
+    }
+
+    private static boolean clearOfHostiles(BlockPos pos, List<Mob> hostiles, int threatRadius) {
+        if (hostiles.isEmpty()) return true;
+        Vec3 spawn = Vec3.atBottomCenterOf(pos);
+        int radiusSquared = threatRadius * threatRadius;
+        for (Mob hostile : hostiles) {
+            if (hostile.distanceToSqr(spawn) <= radiusSquared) return false;
+        }
+        return true;
     }
 
     /** Applies the pending body, furnaces and leases to a freshly created companion and clears the record. */

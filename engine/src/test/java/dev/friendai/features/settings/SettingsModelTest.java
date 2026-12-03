@@ -26,6 +26,20 @@ class SettingsModelTest {
     }
 
     @Test
+    void respawnTuningIsSearchableInAdvancedCompanionSettings() {
+        List<String> keys = List.of(
+                "friendai.config.companion.respawn_delay",
+                "friendai.config.companion.respawn_timeout",
+                "friendai.config.companion.respawn_threat_radius");
+        assertTrue(SettingsModel.search("revive").containsAll(keys));
+        for (String key : keys) {
+            assertEquals("companion", SettingsModel.entry(key).orElseThrow().category());
+            assertFalse(SettingsModel.show(key, false));
+            assertTrue(SettingsModel.show(key, true));
+        }
+    }
+
+    @Test
     void englishPracticeAndTranscriptionHintsAreSearchableAdvancedSettings() {
         String hint = "friendai.config.companion.hint_language";
         String words = "friendai.config.voice.stt.keywords";

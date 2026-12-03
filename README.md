@@ -70,6 +70,8 @@ What it can do: follow you, stay, go to a point, pick up items, give you items, 
 
 The companion keeps the chunks around itself loaded, so it keeps working when you walk away, and it resumes at its last position after a server restart. `companion.chunkLoading.radius` sets how many chunks around it keep ticking (0–4); the default of 1 keeps a 3×3 area ticking inside a 5×5 loaded area, and the dimension itself stays active. Turn this off with `companion.chunkLoading.enabled` in `config/friendai-server.json`.
 
+Automatic respawn waits 8 seconds after death before looking for a standing spot near the owner in the same dimension. It avoids spots with a hostile within 12 blocks and uses its bed or the world spawn if no nearby spot is safe after 30 seconds. Adjust `companion.respawnDelaySec`, `companion.respawnThreatRadius` and `companion.respawnTimeoutSec` in `config/friendai-server.json` or under Advanced Companion settings. The death notice includes `/friendai summon` when auto-respawn is off or the world is hardcore.
+
 ## Configuration upgrades
 
 Supported older configuration files upgrade automatically: server schemas 3–21 to 22, and client schemas 1–9 to 10. Provider profiles, API keys, models, devices and explicit settings are retained; new fields receive validated defaults. Renamed settings are converted explicitly. Unknown extension fields survive upgrades and subsequent saves, including reordered routing rules. If several edited array entries carry extra fields and their identity becomes ambiguous, saving is refused rather than guessing which entry owns those fields; edit that file directly while the game/server is stopped.

@@ -378,6 +378,9 @@ after owner work. Quiet keeps safety and legacy news and disables idle chat, dus
 idle chat, dusk and discovery. Chatty adds stationary and looping movement observations. Save the frequency
 under `chat.proactiveChatFrequency`. Use `chat.ambientSpeech` as the main switch.
 
+Proactive openings use the configured companion language and its normal hint rule. With automatic language,
+they use the owner's learned language. The same effective language selects a local small-talk fallback.
+
 ### Death and respawn
 
 A delivery checks carried stock before activation. A plan present at the last death can recover attributed drops through the ordinary recovery task and, with auto-repair, may wait for existing acquisition or insert one acquisition prerequisite. A strict delivery waits for the owner if recovery cannot supply it. A partial delivery can hand over available stock while keeping its reserve.
@@ -404,16 +407,19 @@ so a partial round leaves the rest to a later attempt.
 `recover_drops`, `dropped_items` and `forget_drops` expose the same state to the model; the last one sets
 the per-owner refusal that both paths honour until the owner reverses it or the next death clears it.
 
-`CompanionManager.tick` replaces the dead body after its unload callback, building the new entity
-with the owner, the stored name and the skin store. A live owner in the death dimension gets a nearby safe spawn
-when a suitable loaded cell exists. The bed/shared spawn remains the fallback. A shared spawn that is not a free
+`CompanionManager.tick` replaces the dead body after its unload callback and the configured minimum delay.
+For a live owner in the death dimension, it checks loaded standing cells near the owner once per second up to
+the configured deadline. A candidate must be outside the threat radius of each nearby living vanilla enemy.
+When no candidate is safe at the deadline, the original bed or world spawn takes over. An absent owner, a dead
+owner or an owner in another dimension uses that fallback after the minimum delay. A shared spawn that is not a free
 standing cell (a desert spawn inside sand) moves to the nearest free surface cell within eight blocks
 (`CompanionManager.surfaceSpawnSpot`), so the new body does not suffocate at once. It registers the entity,
 drops any brain that still points at the dead body (`CompanionSessions.onEntityReplaced`, which bumps
 the old generation), applies the saved body (`CompanionEntity.restoreCarry` → `readBody`, so the
 queue, plan cursors and eligible task checkpoints restore through `TaskPersistenceCoordinator`) and clears the pending
-body. Auto-respawn off and hardcore keep the record instead: the next `summon` applies it, and
-`dismiss` clears it because dismissal already drops the inventory. A restored free-time plan keeps
+body. The death notice tells the owner whether to wait or use `/friendai summon`. Auto-respawn off and hardcore
+keep the record for the next summon, which applies it. The `dismiss` command clears it because dismissal
+already drops the inventory. A restored free-time plan keeps
 its id and `free time: ` goal, so `FreeTimeDriver` reopens the shift; the driver ignores a
 `isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it.
 
@@ -646,7 +652,7 @@ files remain read-only until explicit repair, which makes a fresh backup before 
 
 | Data | Location | Notes |
 |---|---|---|
-| Server config | `config/friendai-server.json` | Schema 24 adds `companion.hintLanguage` (empty by default). Upgrades apply validated defaults and write a unique `.vN.*.bak` before atomic replacement. `ConfigMigration` and its tests decide which older versions still upgrade; unknown/future versions and failed upgrades remain read-only; API keys may be `env:NAME`. |
+| Server config | `config/friendai-server.json` | Schema 26 adds the companion respawn delay, timeout and enemy radius. Upgrades apply validated defaults and write a unique `.vN.*.bak` before atomic replacement. `ConfigMigration` and its tests decide which older versions still upgrade; unknown/future versions and failed upgrades remain read-only; API keys may be `env:NAME`. |
 | Client config | `config/friendai-client.json` | Schema 12: recognition (`voice.stt`), synthesis (`voice.tts`), provider maps and UI preferences. Schema 10 dropped the client-wide outline switch, which now lives with the world; schema 11 adds `voice.tts.playback` (`auto` by default, which uses the optional Simple Voice Chat mod whenever it is connected; `builtin` never does). Schema 12 adds transcription hints and an independent Realtime provider preset. The upgrade chain and its tests live with `ConfigMigration`; unknown/future versions remain untouched. |
 | Companion state | World save, `CompanionEntity` additional data | Owner, inventory, combat settings, pace mode, food/saturation/exhaustion, saved task, and the version 5 execution document (queue, every activation checkpoint with the active ticks and timeout it already used, the owner's manual pause and retry progress; older documents read back with the fields they had). Equipment is in the superclass entity data. Hands, previews, station leases and furnace jobs are transient. |
 | Companion life | World `SavedData` `friendai:companion_life` | Per owner: the auto-respawn switch, the bed respawn point, the creative-mode switch, the follow-mode choice (empty until the owner makes it) and the outline switch. Every field is optional in the codec, so a record written before a field existed reads its default; the outline defaults to off. These are the companion menu's Settings switches, so they follow the world rather than the client. |
