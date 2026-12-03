@@ -1,5 +1,6 @@
 package dev.friendai.features.speech.tts;
 
+import dev.friendai.features.speech.SpatialAudio;
 import java.util.List;
 
 /**
@@ -48,5 +49,16 @@ public final class PlaybackBackends {
      */
     public static String choose(String configured, boolean voiceChatReady, boolean positional) {
         return voiceChatAllowed(configured) && voiceChatReady && positional ? VOICECHAT : BUILTIN;
+    }
+
+    /** Owner-private speech keeps its centered fallback when there is no audible entity for the channel. */
+    public static String choose(
+            String configured,
+            boolean voiceChatReady,
+            boolean spatial,
+            boolean ownerPrivate,
+            SpatialAudio.Mix sourceMix) {
+        boolean positional = spatial && (!ownerPrivate || (sourceMix != null && sourceMix.level() > 0.0));
+        return choose(configured, voiceChatReady, positional);
     }
 }

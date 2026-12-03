@@ -59,7 +59,8 @@ public final class RecoveryReflex {
             return;
         }
         DeathRecord death = open.get();
-        if (death.drops().unrecoverable()
+        if (!runner.mayRecoverDropsAutonomously(death.tick())
+                || death.drops().unrecoverable()
                 || !death.dimension()
                         .equals(companion.level().dimension().identifier().getPath())) {
             return;

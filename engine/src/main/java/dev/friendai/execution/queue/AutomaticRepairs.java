@@ -40,11 +40,26 @@ public final class AutomaticRepairs {
                 // A settled or running dependent is still the step that named this row: being cancelled, replaced or
                 // finished with the plan is exactly when its remedy must be settled too. The id is taken even after a
                 // plan cleanup rewrote the row, because it is the only step the queue has left to name.
-                if (other.id() < remedy.id() && other.after().containsAll(remedy.after())) blocked = other;
+                if (namesRemedy(other, remedy)) blocked = other;
             }
             if (dependents == 1 && blocked != null) found.add(new Repair(remedy.id(), blocked.id()));
         }
         return List.copyOf(found);
+    }
+
+    /** Also includes a failed remedy kept as the reason its step cannot run. Used before replacing that step. */
+    static boolean isPrerequisiteOf(JobQueue queue, Job blocked, long id) {
+        Job remedy = queue.job(id).orElse(null);
+        return remedy != null
+                && remedy.planId() == 0
+                && namesRemedy(blocked, remedy)
+                && queue.jobs().stream()
+                        .noneMatch(other ->
+                                other.id() != blocked.id() && other.after().contains(id));
+    }
+
+    private static boolean namesRemedy(Job blocked, Job remedy) {
+        return blocked.id() < remedy.id() && blocked.after().containsAll(remedy.after());
     }
 
     /** The step a remedy was inserted for, or empty when the job is not a remedy. */

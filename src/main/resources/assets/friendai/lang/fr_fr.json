@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "Aucun identifiant de dossier Yandex n'est défini pour la reconnaissance vocale.",
   "friendai.voice.error.unsupported_language": "Cette langue n'est pas prise en charge par le fournisseur vocal sélectionné.",
   "friendai.voice.error.no_mic": "Microphone indisponible",
+  "friendai.voice.error.mic_busy": "Le microphone est déjà utilisé. Réessaie une fois l’enregistrement terminé.",
   "friendai.voice.error.empty": "Rien n'a été entendu",
   "friendai.voice.error.too_long": "L'ordre est trop long pour être envoyé. Dites-le en moins de mots.",
   "friendai.voice.error.not_sent": "Non envoyé : pas de connexion au serveur. Les ordres vocaux atteignent le compagnon sur le serveur.",

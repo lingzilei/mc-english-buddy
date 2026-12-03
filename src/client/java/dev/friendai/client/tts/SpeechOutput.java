@@ -1,6 +1,7 @@
 package dev.friendai.client.tts;
 
 import dev.friendai.client.voicechat.VoiceChatPlayback;
+import dev.friendai.features.speech.SpatialAudio;
 import dev.friendai.features.speech.tts.PlaybackBackends;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.TtsClip;
@@ -31,8 +32,14 @@ final class SpeechOutput {
     }
 
     /** Blocks until the clip has played or was stopped; {@code configured} is the owner's backend choice. */
-    void play(TtsClip clip, String configured, SpeechBackend.Request request, PlaybackGate.Permit permit) {
-        if (!viaVoiceChat(clip, configured, request, permit)) {
+    void play(
+            TtsClip clip,
+            String configured,
+            boolean ownerPrivate,
+            SpatialAudio.Mix sourceMix,
+            SpeechBackend.Request request,
+            PlaybackGate.Permit permit) {
+        if (!viaVoiceChat(clip, configured, ownerPrivate, sourceMix, request, permit)) {
             builtin.play(clip, request, permit);
         }
     }
@@ -48,13 +55,18 @@ final class SpeechOutput {
     }
 
     private boolean viaVoiceChat(
-            TtsClip clip, String configured, SpeechBackend.Request request, PlaybackGate.Permit permit) {
+            TtsClip clip,
+            String configured,
+            boolean ownerPrivate,
+            SpatialAudio.Mix sourceMix,
+            SpeechBackend.Request request,
+            PlaybackGate.Permit permit) {
         if (voiceChat == null || voiceChatFailed) {
             return false;
         }
         try {
             boolean positional = request.spatial() != null && request.companionId() != null;
-            String chosen = PlaybackBackends.choose(configured, voiceChat.ready(), positional);
+            String chosen = PlaybackBackends.choose(configured, voiceChat.ready(), positional, ownerPrivate, sourceMix);
             return PlaybackBackends.VOICECHAT.equals(chosen) && voiceChat.play(clip, request, permit);
         } catch (RuntimeException | LinkageError e) {
             // An incompatible build of the optional mod must cost the voice-chat path, never the reply.

@@ -21,6 +21,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Live voice and local recording wait for exclusive access to the microphone, including during settings previews. A late Live status leaves the newest local recording indicator visible.
+- Waiting deliveries let their gathering work start. Replacing a delivery removes its obsolete gathering dependency, and pausing or cancelling its plan also pauses or cancels its trip to recover death drops.
+- A tool exchange finishes with the provider that started it when the active profile changes. Test connection applies the same profile validation as ordinary requests.
+- Streamed speech drops evicted sentences before requesting synthesis, skips unfinished Chinese hints, and shows one retry hint during a brief connection outage. Nearby private replies use the configured playback option.
 - Plan waits and blockers are explained in the companion's own words, with one gentle follow-up when a decision is still needed.
 - Exact voice orders are acknowledged in the companion's language even when the game interface uses another language.
 - Casual phrases like “wait a second” reach the model while work is active. An idle or following companion still waits in place on hearing them.

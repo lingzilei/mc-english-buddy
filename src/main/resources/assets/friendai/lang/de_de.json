@@ -276,6 +276,7 @@
   "friendai.voice.error.no_folder": "Für die Spracherkennung ist keine Yandex-Ordner-ID gesetzt.",
   "friendai.voice.error.unsupported_language": "Diese Sprache wird vom gewählten Sprachanbieter nicht unterstützt.",
   "friendai.voice.error.no_mic": "Mikrofon nicht verfügbar",
+  "friendai.voice.error.mic_busy": "Das Mikrofon wird bereits verwendet. Versuche es nach Ende der Aufnahme erneut.",
   "friendai.voice.error.empty": "Nichts gehört",
   "friendai.voice.error.too_long": "Der Befehl ist zu lang zum Senden. Sag ihn mit weniger Worten.",
   "friendai.voice.error.not_sent": "Nicht gesendet: keine Verbindung zum Server. Sprachbefehle erreichen den Gefährten auf dem Server.",

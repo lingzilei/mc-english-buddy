@@ -909,10 +909,14 @@ public final class JobQueue {
         for (int i = 0; i < steps.size(); i++) ids.add(nextJob++);
         PlanRecord plan = plans.get(old.planId());
         PlanOptions options = new PlanOptions(plan.priority(), plan.onFailure(), 0, plan.autoRepair());
+        List<Long> oldRemedies = old.after().stream()
+                .filter(id -> AutomaticRepairs.isPrerequisiteOf(this, old, id))
+                .toList();
         for (int i = 0; i < steps.size(); i++) putNew(ids.get(i), old.planId(), steps.get(i), options, ids);
         for (int i = 0; i < ids.size(); i++) {
             Job job = jobs.get(ids.get(i));
             List<Long> deps = new ArrayList<>(i == 0 ? old.after() : job.after());
+            if (i == 0) deps.removeAll(oldRemedies);
             if (i > 0 && !deps.contains(ids.get(i - 1))) deps.add(ids.get(i - 1));
             jobs.put(
                     job.id(),
@@ -937,6 +941,8 @@ public final class JobQueue {
         jobs.remove(oldId);
         dropJobHold(oldId);
         applyOrder(order);
+        // The runner stops live remedies. Closed blockers have no activation to reconcile.
+        for (long remedy : oldRemedies) if (terminal(jobs.get(remedy))) remove(remedy);
         return Result.ok("replaced #" + oldId + " with " + ids.size() + " jobs ("
                 + ids.stream().map(id -> "#" + id).collect(java.util.stream.Collectors.joining(", ")) + ")");
     }

@@ -15,7 +15,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.Blaze3D;
-import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderDocs;
 import dev.friendai.agent.llm.provider.ProviderPreset;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
@@ -773,17 +772,17 @@ public final class FriendaiConfigScreen {
             return pendingKey.equals(SecretResolver.display(p.apiKey, revealKey)) ? p.apiKey : pendingKey;
         };
         java.util.function.Supplier<LlmClient> pendingClient = () -> {
-            String key = pendingKeyValue.get();
             String base = baseUrlOpt.pendingValue();
-            LlmProfile profile = new LlmProfile(
-                    providerOpt.pendingValue(),
-                    modelOpt.pendingValue(),
-                    SecretResolver.resolve(key, System::getenv),
-                    base.isBlank() ? null : base.strip(),
-                    p.routing,
-                    temperatureOpt.pendingValue(),
-                    maxTokensOpt.pendingValue());
-            return new LlmClient(registry, profile);
+            var profile = new ServerConfig.ProfileConfig();
+            profile.provider = providerOpt.pendingValue();
+            profile.model = modelOpt.pendingValue();
+            profile.apiKey = pendingKeyValue.get();
+            profile.baseUrl = base.isBlank() ? null : base.strip();
+            profile.routing = p.routing;
+            profile.temperature = temperatureOpt.pendingValue();
+            profile.maxTokens = maxTokensOpt.pendingValue();
+            profile.reasoningEffort = p.reasoningEffort;
+            return ProviderModelControls.pendingClient(registry, profile, System::getenv);
         };
 
         // Answers are delivered only to the screen that asked: same session, same revision.

@@ -1738,6 +1738,35 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aReloadUsesTheNewGatewayOnlyAfterTheSignedToolExchange() {
+        routedToolbox(true);
+        var reasoning = new dev.friendai.agent.llm.model.ThinkingBlock(0, true, "{\"signature\":\"old-provider\"}");
+        var first = gateway.enqueuePending();
+        gateway.enqueue(text("I gathered the stone."));
+        var replacement = new FakeGateway();
+        replacement.enqueue(text("I am ready for the next job."));
+
+        brain.post(said("mine some stone"));
+        gatewaySupplier = () -> replacement;
+        first.complete(new LlmResponse(
+                "",
+                List.of(call("signed", "mine_blocks")),
+                dev.friendai.agent.llm.model.StopReason.TOOL_USE,
+                null,
+                List.of(reasoning)));
+
+        assertEquals(2, gateway.requests.size(), "the provider that signed the block must receive the tool result");
+        assertEquals(
+                List.of(reasoning),
+                gateway.requests.getLast().messages().stream()
+                        .flatMap(message -> message.thinking().stream())
+                        .toList());
+        assertTrue(replacement.requests.isEmpty(), "a changed gateway cannot inherit an in-progress tool exchange");
+        brain.post(said("what now?"));
+        assertEquals(1, replacement.requests.size());
+    }
+
+    @Test
     void replyIsAddressedToTheTurnCaller() {
         gateway.enqueue(text("Hi"));
         brain.post(said("hi"));

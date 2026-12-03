@@ -754,15 +754,20 @@ final class VoiceSettingsCategory {
             return;
         }
         ClientSessionId sessionId = FriendaiClient.runtime().sessionId();
-        int generation = VoiceRuntime.nextCaptureGeneration();
         MicCapture mic = VoiceRuntime.mic();
+        MicCapture.Capture capture = mic.start(stt.inputDevice, 5);
+        if (capture == null) {
+            toast(Component.translatable("friendai.voice.error.mic_busy"));
+            return;
+        }
+        int generation = VoiceRuntime.nextCaptureGeneration();
         CompletableFuture.runAsync(() -> {
-            MicCapture.Capture capture = null;
             try {
-                capture = mic.start(stt.inputDevice, 5);
+                capture.opened().get(5, TimeUnit.SECONDS);
                 Thread.sleep(3_000);
                 // This already runs on a worker, so it may wait for the device to close and hand over the clip.
-                byte[] pcm = capture == null ? null : mic.stop(capture).get(5, TimeUnit.SECONDS);
+                var stopping = mic.stop(capture);
+                byte[] pcm = stopping == null ? null : stopping.get(5, TimeUnit.SECONDS);
                 if (pcm == null || !VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
                 recognizer
                         .transcribe(PcmConverter.toFloat(pcm), stt.language)
@@ -774,7 +779,7 @@ final class VoiceSettingsCategory {
                                             : Component.translatable("friendai.config.voice.test_result", text));
                         }));
             } catch (Exception e) {
-                if (capture != null) mic.stop(capture);
+                mic.stop(capture);
                 Minecraft.getInstance().execute(() -> {
                     if (VoiceRuntime.isCurrentOperation(sessionId, generation)) {
                         toast(Components.of(UserMessage.of("friendai.voice.error.no_mic")));

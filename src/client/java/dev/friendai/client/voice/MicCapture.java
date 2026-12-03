@@ -16,6 +16,8 @@ import javax.sound.sampled.DataLine;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.Mixer;
 import javax.sound.sampled.TargetDataLine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Records 16 kHz, 16-bit, mono, little-endian PCM from a microphone.
@@ -26,10 +28,12 @@ import javax.sound.sampled.TargetDataLine;
  *
  * <p>The device is opened, closed and its reader joined on one capture thread, never on the caller's. {@link #start}
  * and {@link #stop} return at once; {@link Capture#opened()} reports a device that refused to open, and the future
- * from {@link #stop} carries the clip once the reader has exited. One capture owns the device at a time: a start
- * while one is open returns {@code null}, and a token can only stop the capture it was handed out for.
+ * from {@link #stop} carries the clip after the line closes. One capture owns the device at a time: a start while
+ * another capture or Live owns it returns {@code null}, and a token can only stop its own capture.
  */
 public final class MicCapture implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger(MicCapture.class);
+
     /** How long the capture thread waits for a reader after closing the line, only to keep the tail chunk. */
     private static final long READER_JOIN_MILLIS = 200;
 
@@ -113,7 +117,9 @@ public final class MicCapture implements AutoCloseable {
     private final LineFactory lines;
     private final ExecutorService device;
     private Session current;
+    private CompletableFuture<Void> lastClose = CompletableFuture.completedFuture(null);
     private long nextToken;
+    private boolean reservedForLive;
     private boolean closed;
     private volatile RuntimeException lastFailure;
 
@@ -154,15 +160,10 @@ public final class MicCapture implements AutoCloseable {
      * @param deviceName null means the system default
      * @param listener receives every chunk as it arrives; a thrown failure stops the recording and is reported by
      *     {@link Capture#failure()}
-     * @return the capture, or null while another one owns the device
+     * @return the capture, or null while another capture or Live owns the device
      */
     public Capture start(String deviceName, int maxSeconds, ChunkListener listener) {
-        Session session = begin(false, new ByteArrayOutputStream(), maxSeconds, listener, null, null);
-        if (session == null) {
-            return null;
-        }
-        device.execute(() -> open(session, deviceName, maxSeconds));
-        return new Capture(session, session.token);
+        return begin(deviceName, false, new ByteArrayOutputStream(), maxSeconds, listener, null, null);
     }
 
     /**
@@ -171,19 +172,15 @@ public final class MicCapture implements AutoCloseable {
      * — when its detector reports a hit; a clip accumulated here is never uploaded and never persisted.
      *
      * @param preRollSeconds seconds of audio the pre-roll keeps, clamped to 1..5
-     * @return the capture, or null while another one owns the device
+     * @return the capture, or null while another capture or Live owns the device
      */
     public Capture startMonitoring(String deviceName, int preRollSeconds, PcmListener listener) {
         int seconds = Math.max(1, Math.min(5, preRollSeconds));
-        Session session = begin(true, null, 0, null, listener, new PcmRingBuffer(seconds * BYTES_PER_SECOND));
-        if (session == null) {
-            return null;
-        }
-        device.execute(() -> open(session, deviceName, 0));
-        return new Capture(session, session.token);
+        return begin(deviceName, true, null, 0, null, listener, new PcmRingBuffer(seconds * BYTES_PER_SECOND));
     }
 
-    private Session begin(
+    private Capture begin(
+            String deviceName,
             boolean monitoring,
             ByteArrayOutputStream buffer,
             int maxSeconds,
@@ -191,7 +188,7 @@ public final class MicCapture implements AutoCloseable {
             PcmListener pcm,
             PcmRingBuffer preRoll) {
         synchronized (lock) {
-            if (closed || current != null) {
+            if (closed || current != null || reservedForLive) {
                 return null;
             }
             long token = ++nextToken;
@@ -204,7 +201,26 @@ public final class MicCapture implements AutoCloseable {
                     maxSeconds * BYTES_PER_SECOND,
                     preRoll == null ? new PcmRingBuffer(DEFAULT_PRE_ROLL_SECONDS * BYTES_PER_SECOND) : preRoll);
             current = session;
-            return session;
+            device.execute(() -> open(session, deviceName));
+            return new Capture(session, token);
+        }
+    }
+
+    /** Prevents new local captures immediately; Live may open once the previous device close completes. */
+    CompletableFuture<Void> reserveForLive() {
+        synchronized (lock) {
+            if (closed || current != null || reservedForLive) return null;
+            reservedForLive = true;
+            return lastClose;
+        }
+    }
+
+    /** Releases the reservation after the bridge reports the browser microphone is released. */
+    boolean releaseLiveReservation() {
+        synchronized (lock) {
+            boolean released = reservedForLive;
+            reservedForLive = false;
+            return released;
         }
     }
 
@@ -217,41 +233,38 @@ public final class MicCapture implements AutoCloseable {
             if (current != owner.session) {
                 return null;
             }
-            current = null;
+            return end(owner.session);
         }
-        return end(owner.session);
     }
 
     /**
      * Ends the current capture. The device is closed on the capture thread; the returned future completes with the
-     * clip once the reader has exited, so a caller on the client thread never waits for a device.
+     * clip after the line closes, so a caller on the client thread never waits for a device.
      */
     public CompletableFuture<byte[]> stop() {
-        Session session;
         synchronized (lock) {
-            session = current;
-            current = null;
+            return current == null ? CompletableFuture.completedFuture(new byte[0]) : end(current);
         }
-        if (session == null) {
-            return CompletableFuture.completedFuture(new byte[0]);
-        }
-        return end(session);
     }
 
+    /** Called under the admission lock so a new device open queues behind this close. */
     private CompletableFuture<byte[]> end(Session session) {
+        current = null;
         session.stopped = true;
         session.level = 0f;
+        // A later clip can close successfully without proving release of a previously failed device.
+        lastClose = CompletableFuture.allOf(lastClose, session.finished);
         device.execute(() -> close(session));
         return session.finished;
     }
 
     @Override
     public void close() {
-        stop();
         synchronized (lock) {
             if (closed) {
                 return;
             }
+            if (current != null) end(current);
             closed = true;
         }
         device.shutdown();
@@ -312,7 +325,7 @@ public final class MicCapture implements AutoCloseable {
         return failure != null ? failure : lastFailure;
     }
 
-    private void open(Session session, String deviceName, int maxSeconds) {
+    private void open(Session session, String deviceName) {
         MicLine opened;
         try {
             opened = lines.open(deviceName);
@@ -324,10 +337,8 @@ public final class MicCapture implements AutoCloseable {
         }
         session.line = opened;
         if (session.stopped) {
-            // Released while the device was opening: there is nothing to record and nothing to report.
-            closeLine(opened);
+            // The queued stop closes the opened device before handing it over to another capture.
             session.opened.complete(null);
-            session.finished.complete(clip(session));
             return;
         }
         Thread reader = new Thread(() -> read(session), session.monitoring ? "friendai-mic-monitor" : "friendai-mic");
@@ -341,7 +352,13 @@ public final class MicCapture implements AutoCloseable {
     private void close(Session session) {
         MicLine line = session.line;
         if (line != null) {
-            closeLine(line);
+            try {
+                closeLine(line);
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Could not close the local microphone", failure);
+                session.finished.completeExceptionally(failure);
+                return;
+            }
             Thread reader = session.reader;
             if (reader != null && reader != Thread.currentThread()) {
                 try {
@@ -418,8 +435,6 @@ public final class MicCapture implements AutoCloseable {
             }
         } catch (RuntimeException ignored) {
             // Closing a line during disconnect can interrupt a blocking read.
-        } finally {
-            session.finished.complete(clip(session));
         }
     }
 
@@ -444,11 +459,7 @@ public final class MicCapture implements AutoCloseable {
         } catch (RuntimeException ignored) {
             // The audio provider may have stopped the line while disconnecting.
         }
-        try {
-            line.close();
-        } catch (RuntimeException ignored) {
-            // An already-closed line needs no second close.
-        }
+        line.close();
     }
 
     private static MicLine openRealLine(String deviceName) throws LineUnavailableException {

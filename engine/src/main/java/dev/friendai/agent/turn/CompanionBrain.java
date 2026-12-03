@@ -103,6 +103,8 @@ public final class CompanionBrain {
     /** Snapshot the selected speaking provider for this turn, including any asynchronous return. */
     private LlmGateway turnSpeechGateway;
 
+    private LlmGateway turnGateway;
+
     private boolean eventProfileTurn;
 
     private final ToolExecutor tools;
@@ -450,6 +452,7 @@ public final class CompanionBrain {
         if (request != null) request.cancel(true);
         teachingContext = null;
         skillSession = SkillTurnSession.NONE;
+        turnGateway = null;
         streamInFlight = false;
         thinking = false;
         activePrincipal = null;
@@ -642,6 +645,7 @@ public final class CompanionBrain {
         recoveryTurn = false;
         turnMemoryQuery = "";
         turnSpeechGateway = null;
+        turnGateway = null;
         streamInFlight = false;
         if (thinking) {
             thinking = false;
@@ -1674,7 +1678,9 @@ public final class CompanionBrain {
                     : specs.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             dev.friendai.agent.llm.model.SystemPrompt system = buildSystemPrompt(plannerNote);
             plannerNote = "";
-            LlmGateway active = turnSpeechGateway == null ? gateway.get() : turnSpeechGateway;
+            // A tool continuation can carry signed reasoning that only the original provider can read.
+            if (turnGateway == null) turnGateway = turnSpeechGateway == null ? gateway.get() : turnSpeechGateway;
+            LlmGateway active = turnGateway;
             List<Message> history = memory.snapshot();
             if (liveVoice != null) liveVoice.quoteInRequest(history, liveVoiceMessage);
             if (turnSpeechGateway != null || turnEvent instanceof BrainEvent.BlockerNotice) {
@@ -2548,6 +2554,7 @@ public final class CompanionBrain {
         clearSocialOpening();
         teachingContext = null;
         turnSpeechGateway = null;
+        turnGateway = null;
         thinking = false;
         applyPendingConversationClear();
         streamInFlight = false;

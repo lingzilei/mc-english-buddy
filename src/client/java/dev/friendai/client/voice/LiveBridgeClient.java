@@ -44,7 +44,9 @@ final class LiveBridgeClient {
             HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
     private final URI endpoint;
     private final String token;
+    private final MicCapture mic;
     private final Consumer<Boolean> suppressLocalPlayback;
+    private CompletableFuture<Void> localRelease;
     private CompletableFuture<HttpResponse<String>> pending;
     private CompletableFuture<HttpResponse<String>> supervisorTake;
     private long nextSupervisorPoll;
@@ -60,13 +62,14 @@ final class LiveBridgeClient {
     private boolean micReleased = true;
     private Phase phase = Phase.IDLE;
 
-    LiveBridgeClient(URI endpoint, String token, Consumer<Boolean> suppressLocalPlayback) {
+    LiveBridgeClient(URI endpoint, String token, MicCapture mic, Consumer<Boolean> suppressLocalPlayback) {
         this.endpoint = endpoint;
         this.token = token;
+        this.mic = mic;
         this.suppressLocalPlayback = suppressLocalPlayback;
     }
 
-    static LiveBridgeClient fromEnvironment() {
+    static LiveBridgeClient fromEnvironment(MicCapture mic) {
         String address = System.getenv("FRIENDAI_LIVE_BRIDGE_URL");
         String token = System.getenv("FRIENDAI_LIVE_BRIDGE_TOKEN");
         if (address == null || token == null || !token.matches("[A-Za-z0-9_-]{32,128}")) return null;
@@ -86,7 +89,7 @@ final class LiveBridgeClient {
                 || !(uri.getPath().isEmpty() || "/".equals(uri.getPath()))) {
             return null;
         }
-        return new LiveBridgeClient(uri, token, SpeechRuntime::setExternalPlaybackActive);
+        return new LiveBridgeClient(uri, token, mic, SpeechRuntime::setExternalPlaybackActive);
     }
 
     boolean engaged() {
@@ -95,6 +98,11 @@ final class LiveBridgeClient {
 
     void open(long now) {
         if (engaged() || audioMayStillBeActive()) return;
+        localRelease = mic.reserveForLive();
+        if (localRelease == null) {
+            VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.error.mic_busy"));
+            return;
+        }
         VoiceState.clearLiveDisconnect();
         openRequested = true;
         generation = 0;
@@ -102,7 +110,7 @@ final class LiveBridgeClient {
         failedSince = Long.MIN_VALUE;
         micReleased = false;
         show(Phase.CONNECTING);
-        setOpen(now);
+        openAfterLocalRelease(now);
     }
 
     boolean audioMayStillBeActive() {
@@ -202,6 +210,12 @@ final class LiveBridgeClient {
     void close() {
         if (!openRequested && phase != Phase.LIVE && phase != Phase.CONNECTING) return;
         openRequested = false;
+        if (localRelease != null) {
+            localRelease = null;
+            micReleased = true;
+            show(Phase.IDLE);
+            return;
+        }
         show(Phase.STOPPING);
         var previous = pending;
         pending = previous == null
@@ -210,6 +224,10 @@ final class LiveBridgeClient {
     }
 
     void tick(long now) {
+        if (localRelease != null) {
+            openAfterLocalRelease(now);
+            if (localRelease != null) return;
+        }
         if (pending != null && pending.isDone()) {
             CompletableFuture<HttpResponse<String>> finished = pending;
             pending = null;
@@ -262,6 +280,20 @@ final class LiveBridgeClient {
         pending = control(true);
     }
 
+    private void openAfterLocalRelease(long now) {
+        if (!localRelease.isDone()) return;
+        boolean failed = localRelease.isCompletedExceptionally();
+        localRelease = null;
+        if (failed) {
+            openRequested = false;
+            micReleased = true;
+            show(Phase.IDLE);
+            VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.error.no_mic"));
+            return;
+        }
+        setOpen(now);
+    }
+
     private HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder(endpoint.resolve(path))
                 .timeout(REQUEST_TIMEOUT)
@@ -274,6 +306,7 @@ final class LiveBridgeClient {
         JsonObject status = JsonParser.parseString(response.body()).getAsJsonObject();
         boolean released = requiredBoolean(status, "mic_released");
         if (response.statusCode() == 409) {
+            if (requiredString(status, "error").isBlank()) return false;
             micReleased = released;
             fail();
             return true;
@@ -290,10 +323,12 @@ final class LiveBridgeClient {
             if (acceptedGeneration <= 0 || (generation != 0 && generation != acceptedGeneration)) return false;
         }
         String caption = status.has("caption") ? requiredString(status, "caption") : "";
-        micReleased = released;
+        micReleased = released && !requested;
         generation = acceptedGeneration;
         if (actual == Phase.ERROR || (openRequested && !requested)) {
             fail();
+        } else if (!openRequested && micReleased) {
+            show(Phase.IDLE);
         } else if (!openRequested && (actual == Phase.LIVE || actual == Phase.CONNECTING)) {
             show(Phase.STOPPING);
         } else {
@@ -352,9 +387,10 @@ final class LiveBridgeClient {
             VoiceState.setLiveMicrophone(kind, kind == VoiceState.Kind.LIVE ? caption : "");
             return;
         }
+        boolean released = mic.releaseLiveReservation();
         VoiceState.releaseLiveMicrophone();
-        VoiceState.set(
-                next == Phase.ERROR ? VoiceState.Kind.ERROR : VoiceState.Kind.IDLE,
-                next == Phase.ERROR ? UserMessage.of("friendai.voice.hud.live_unavailable") : null);
+        if (released && next == Phase.ERROR) {
+            VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.hud.live_unavailable"));
+        }
     }
 }

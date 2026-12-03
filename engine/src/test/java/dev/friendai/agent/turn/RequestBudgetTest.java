@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
+import dev.friendai.agent.llm.model.ThinkingBlock;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.provider.ContextWindows;
@@ -109,5 +110,24 @@ class RequestBudgetTest {
                 assertInstanceOf(RequestBudget.Refusal.class, fit("system", history, List.of(), 2_000, 500));
 
         assertTrue(refusal.tokens() > refusal.budget());
+    }
+
+    @Test
+    void opaqueReasoningInTheCurrentToolExchangeCountsAgainstTheRequestBudget() {
+        var call = new ToolCall("c1", "mine_blocks", new JsonObject(), "{}", null);
+        var owner = Message.user("mine stone");
+        var result = Message.toolResult("c1", "mine_blocks", "done");
+        assertInstanceOf(
+                RequestBudget.Fitted.class,
+                fit("system", List.of(owner, Message.assistant("", List.of(call)), result), List.of(), 2_000, 500));
+        var reasoning = new ThinkingBlock(0, true, "{\"encrypted_content\":\"" + "x".repeat(8_000) + "\"}");
+        assertInstanceOf(
+                RequestBudget.Refusal.class,
+                fit(
+                        "system",
+                        List.of(owner, Message.assistant("", List.of(call), List.of(reasoning)), result),
+                        List.of(),
+                        2_000,
+                        500));
     }
 }

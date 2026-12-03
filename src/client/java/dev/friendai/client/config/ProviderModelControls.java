@@ -5,10 +5,12 @@ import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.turn.ErrorMessages;
 import dev.friendai.common.Components;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.llm.LlmClient;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -40,6 +42,11 @@ final class ProviderModelControls {
     }
 
     private ProviderModelControls() {}
+
+    static LlmClient pendingClient(
+            ProviderRegistry registry, ServerConfig.ProfileConfig profile, Function<String, String> env) {
+        return new LlmClient(registry, profile.validateDraft(registry, env));
+    }
 
     /** Fetches the model list for the pending settings, then rebuilds the screen keeping them. */
     static void loadModels(LlmClient client, String provider, long generation, long revision, Callbacks callbacks) {

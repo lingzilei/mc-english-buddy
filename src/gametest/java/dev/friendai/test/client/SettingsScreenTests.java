@@ -728,6 +728,43 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         server().profiles.get("main").apiKey.isEmpty(), "connection test persisted credentials"));
             }
         });
+        check(context, "LLM connection test validates pending reasoning and output budget", c -> {
+            try (var http = new MockHttpServer()) {
+                http.enqueue(200, "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stop_reason\":\"end_turn\"}");
+                c.runOnClient(mc -> {
+                    var configuration = FriendaiClient.runtime().configuration();
+                    var config = server();
+                    var profile = config.profiles.get("main");
+                    profile.provider = "anthropic";
+                    profile.model = "claude-sonnet-5-5";
+                    profile.reasoningEffort = "medium";
+                    profile.apiKey = "";
+                    profile.baseUrl = http.baseUrl();
+                    configuration.saveServer(config);
+                    mc.setScreenAndShow(FriendaiConfigScreen.create(new TitleScreen()));
+                    set("friendai.config.api_key", "pending-llm-key");
+                    set("friendai.config.max_tokens", 64);
+                    button("friendai.config.test_connection");
+                });
+                c.waitFor(mc -> !http.requests().isEmpty());
+                var request = http.requests().getFirst();
+                require(request.path().equals("/messages"), "wrong connection endpoint");
+                var body = JsonParser.parseString(request.body()).getAsJsonObject();
+                require(
+                        body.get("max_tokens").getAsInt()
+                                == dev.friendai.agent.llm.protocol.AnthropicMessagesProtocol.MIN_ADAPTIVE_MAX_TOKENS,
+                        "connection test sent an output cap below the saved profile's minimum");
+                require(
+                        body.has("output_config")
+                                && body.getAsJsonObject("output_config")
+                                        .get("effort")
+                                        .getAsString()
+                                        .equals("medium"),
+                        "connection test lost the profile's reasoning effort");
+                c.runOnClient(mc -> require(
+                        server().profiles.get("main").apiKey.isEmpty(), "connection test persisted credentials"));
+            }
+        });
         check(context, "voice test uses unsaved synthesis settings", c -> {
             try (var http = new MockHttpServer()) {
                 // An error response prevents actual playback and still captures the resolved draft.

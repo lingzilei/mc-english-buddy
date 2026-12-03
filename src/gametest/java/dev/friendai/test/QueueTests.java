@@ -369,6 +369,93 @@ public final class QueueTests {
                 h, "obtain_items", "{\"items\":[{\"item\":\"minecraft:diamond\",\"count\":3}]}");
     }
 
+    @GameTest
+    public void eightWaitingDeliveriesLetTheirLowerPriorityAcquisitionStart(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        var runner = fixture.runner();
+        var acquisition = new JsonObject();
+        acquisition.addProperty("item", "minecraft:diamond");
+        acquisition.addProperty("count", 8);
+        runner.enqueue(
+                new QueuedStep(
+                        "obtain_item",
+                        acquisition,
+                        0,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        fixture.owner().getUUID(),
+                        false),
+                context -> new StayTask());
+        long acquisitionId = runner.queue().jobs().getFirst().id();
+
+        var deliveries = new com.google.gson.JsonArray();
+        for (int i = 0; i < 8; i++) {
+            var step = new JsonObject();
+            step.addProperty("tool", "give_items");
+            step.addProperty("args", "{\"item\":\"minecraft:diamond\",\"count\":1,\"strict\":true}");
+            deliveries.add(step);
+        }
+        var plan = new JsonObject();
+        plan.addProperty("priority", 10);
+        plan.addProperty("auto_repair", true);
+        plan.addProperty("optimize", true);
+        plan.add("steps", deliveries);
+        var queued = run(fixture.tools(), "queue_add", plan.toString(), fixture.caller());
+        h.assertFalse(queued.error(), queued.content());
+        var jobs = runner.queue().jobs().stream()
+                .filter(job -> job.tool().equals("give_items"))
+                .toList();
+        h.assertValueEqual(jobs.size(), 8, "all eight deliveries remain in the flat queue");
+        h.assertTrue(jobs.stream().allMatch(job -> job.after().isEmpty()), "each delivery is independently ready");
+        runner.restoreDeliveryDeathCarry(runner.captureDeliveryDeathCarry(java.util.Set.of("minecraft:diamond")));
+        runner.resume();
+        runner.tick();
+
+        h.assertTrue(
+                runner.runningJobIs(acquisitionId), "the existing acquisition starts behind eight waiting deliveries");
+        h.assertValueEqual(runner.idleRepairInserted(), 0, "no duplicate acquisition was inserted");
+        h.succeed();
+    }
+
+    @GameTest
+    public void aReplacementStepDoesNotWaitOnTheOldDeliveriesAcquisition(GameTestHelper h) {
+        var fixture = deliveryFixture(h);
+        var runner = fixture.runner();
+        runner.setRepairFactory((principal, args) ->
+                Optional.of(new ExecutionCoordinator.RepairPlan(context -> new StayTask(), false)));
+        var queued = run(fixture.tools(), "queue_add", """
+                {"auto_repair":true,"optimize":true,"steps":[
+                  {"tool":"give_items","args":"{\\"item\\":\\"minecraft:diamond\\",\\"count\\":2,\\"strict\\":true}"}]}
+                """, fixture.caller());
+        h.assertFalse(queued.error(), queued.content());
+        long delivery = runner.queue().jobs().getFirst().id();
+        runner.restoreDeliveryDeathCarry(runner.captureDeliveryDeathCarry(java.util.Set.of("minecraft:diamond")));
+        runner.resume();
+        runner.tick();
+        long remedy = runner.queue().job(delivery).orElseThrow().after().getFirst();
+        h.assertTrue(runner.runningJobIs(remedy), "the old delivery has started its own acquisition");
+
+        var replace = new JsonObject();
+        replace.addProperty("action", "replace");
+        replace.addProperty("job", delivery);
+        replace.add("steps", JsonParser.parseString("[{\"tool\":\"wait\",\"args\":\"{\\\"seconds\\\":1}\"}]"));
+        var edited = run(fixture.tools(), "queue_edit", replace.toString(), fixture.caller());
+        h.assertFalse(edited.error(), edited.content());
+        var replacement = runner.queue().jobs().stream()
+                .filter(job -> job.tool().equals("wait"))
+                .findFirst()
+                .orElseThrow();
+        runner.tick();
+
+        h.assertTrue(
+                runner.runningJobIs(replacement.id()), "the replacement runs after the obsolete acquisition stops");
+        h.assertFalse(runner.runningJobIs(remedy), "the old acquisition no longer owns the body");
+        h.succeed();
+    }
+
     private static void aMatchingQueuedAcquisitionPreventsADuplicateDeliveryRepair(
             GameTestHelper h, String tool, String args) {
         var fixture = deliveryFixture(h);
