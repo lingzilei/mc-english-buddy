@@ -49,6 +49,8 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
     private static Map<String, String> headers(Endpoint endpoint) {
         Map<String, String> h = ProtocolSupport.headers(endpoint);
         h.put("anthropic-version", "2023-06-01");
+        // Lets a request set thinking.block_binding (below); without it a mismatched block is a hard 400.
+        h.put("anthropic-beta", "thinking-binding-controls-2026-08-01");
         return h;
     }
 
@@ -88,6 +90,12 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             body.add("output_config", outputConfig);
             JsonObject adaptive = new JsonObject();
             adaptive.addProperty("type", "adaptive");
+            // The system prompt carries live game state, and one conversation can switch between models (dialogue,
+            // events, actions), so a replayed signed block may no longer match its prefix or model. Drop such a
+            // block for this request instead of failing the turn (official preserved-thinking control).
+            JsonObject binding = new JsonObject();
+            binding.addProperty("prefix_mismatch_behavior", "drop_block");
+            adaptive.add("block_binding", binding);
             body.add("thinking", adaptive);
         }
         if (!thinking && r.temperature() != null) {

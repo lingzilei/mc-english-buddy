@@ -204,6 +204,7 @@ class AnthropicMessagesProtocolTest {
             MockHttpServer.RecordedRequest r = server.requests().get(0);
             assertEquals("/messages", r.path());
             assertEquals("2023-06-01", r.header("anthropic-version"));
+            assertEquals("thinking-binding-controls-2026-08-01", r.header("anthropic-beta"));
             assertEquals("k", r.header("x-api-key"));
         }
     }
@@ -217,6 +218,8 @@ class AnthropicMessagesProtocolTest {
         JsonObject action = protocol.toWire(
                 new LlmRequest("claude-x", system, messages, List.of(tool), null, 512, false, telemetry, "high"));
         assertEquals("adaptive", action.getAsJsonObject("thinking").get("type").getAsString());
+        assertEquals("drop_block", action.getAsJsonObject("thinking").getAsJsonObject("block_binding")
+                .get("prefix_mismatch_behavior").getAsString());
         assertEquals(
                 "high", action.getAsJsonObject("output_config").get("effort").getAsString());
         assertEquals(512, action.get("max_tokens").getAsInt(), "the wire uses the caller’s validated budget");
