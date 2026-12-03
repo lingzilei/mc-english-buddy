@@ -64,6 +64,7 @@ import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TradePromptSummary;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.DebugLog;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.teaching.TeachingContext.OutcomeKind;
@@ -579,13 +580,6 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         entryFor(owner);
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local " + call.name() + " " + call.rawArguments());
-        if (source != null
-                && owner.equals(caller.uuid())
-                && caller.access() == AccessLevel.OWNER
-                && "stop".equals(call.name())) {
-            stopByOwner(companion.get(), "stopped by owner order");
-            return ToolResult.ok("stopped");
-        }
         var coordinator = companion.get().executionCoordinator();
         int previousTaskId = coordinator.currentId();
         var bound = tools.bind(companion.get());
@@ -753,13 +747,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return ownerSkills.teach(owner, caller, args);
     }
 
-    /** The direct owner control, shared by the menu, command and exact local orders. */
+    /** Stops the owner's current work and model turn from chat, voice, the menu or the command. */
     public void stopByOwner(CompanionEntity companion, String reason) {
         UUID owner = companion.ownerUuid();
-        // Release the shift before stopping work so its plan is not reported as a failed shift.
+        // Release the shift before stopping its task so it is not reported as a failed shift.
         freeTime.stop(owner, reason);
-        companion.executionCoordinator().markStoppedByOrder();
-        companion.executionCoordinator().stop(reason);
+        var coordinator = companion.executionCoordinator();
+        coordinator.markStoppedByOrder();
+        coordinator.stop(reason);
         cancel(owner);
     }
 
@@ -1263,8 +1258,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
 
             @Override
-            public List<Message> recent(
-                    Caller principal, int limit, dev.friendai.features.conversation.Audience audience) {
+            public List<Message> recent(Caller principal, int limit, Audience audience) {
                 return recentConversation(owner, principal, limit, !audience.broadcast());
             }
         });
@@ -1349,8 +1343,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 debugObserver,
                 new dev.friendai.agent.turn.BrainObserver() {
                     @Override
-                    public void onReply(
-                            Caller caller, String text, dev.friendai.features.conversation.Audience audience) {
+                    public void onReply(Caller caller, String text, Audience audience) {
                         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                                 .ifPresent(runtime -> runtime.socialDirector()
                                         .companionSpoke(

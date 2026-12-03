@@ -8,6 +8,7 @@ import dev.friendai.agent.llm.RequestAttempt;
 import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
+import dev.friendai.foundation.concurrent.CancelLink;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /** JSON over HTTP with error mapping and retries. Never leaks API keys into exception messages. */
@@ -100,12 +102,12 @@ public final class HttpTransport implements JsonHttpTransport {
         // budget, never a fresh one per attempt.
         long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - started));
         HttpRequest request = builder.timeout(Duration.ofMillis(remainingMs)).build();
-        var responseStatus = new java.util.concurrent.atomic.AtomicInteger(-1);
+        var responseStatus = new AtomicInteger(-1);
         CompletableFuture<HttpResponse<String>> exchange = client.sendAsync(request, info -> {
             responseStatus.set(info.statusCode());
             return HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
         });
-        // A stop racing the backoff-to-retry handoff waits for the child to be linked before returning.
+        // Cancellation waits for a racing retry handoff to attach the new exchange before it returns.
         Object retryHandoff = new Object();
         outcome.whenComplete((ignored, error) -> {
             if (outcome.isCancelled()) {
@@ -164,17 +166,13 @@ public final class HttpTransport implements JsonHttpTransport {
                 // The backoff belongs to this outcome: cancelling the caller cancels the timer, so a stopped turn
                 // never starts the next paid attempt.
                 CompletableFuture<Void> wait = new CompletableFuture<>();
-                CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
-                        .execute(() -> wait.complete(null));
-                if (outcome.isCancelled()) wait.cancel(false);
-                outcome.whenComplete((ignored, cancelled) -> {
-                    if (outcome.isCancelled()) wait.cancel(false);
-                });
-                wait.thenCompose(ignored -> {
+                CancelLink.link(outcome, wait);
+                wait.completeOnTimeout(null, delayMs, TimeUnit.MILLISECONDS)
+                        .thenComposeAsync(ignored -> {
                             synchronized (retryHandoff) {
                                 if (outcome.isDone()) return CompletableFuture.<JsonObject>completedFuture(null);
                                 var retry = execute(builder, secrets, attempt + 1, observation, payloadBytes, deadline);
-                                dev.friendai.foundation.concurrent.CancelLink.link(outcome, retry);
+                                CancelLink.link(outcome, retry);
                                 return retry;
                             }
                         })

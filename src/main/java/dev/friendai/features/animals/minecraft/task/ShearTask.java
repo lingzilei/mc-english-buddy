@@ -34,6 +34,7 @@ public final class ShearTask implements Task {
     private final String id;
     /** The wool colour an acquisition asked for, or null for any ready animal of the type. */
     private final String variant;
+
     private final Set<UUID> unreachable = new HashSet<>();
     private final Map<String, Integer> gained = new LinkedHashMap<>();
     private Vec3 origin;

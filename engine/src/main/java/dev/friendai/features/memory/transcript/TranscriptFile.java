@@ -2,6 +2,7 @@ package dev.friendai.features.memory.transcript;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -96,14 +97,14 @@ public final class TranscriptFile {
      * The audience a stored line carries. A version-1 file predates the field, so its lines are read as private:
      * the safe answer for text whose audience was never recorded is that no public turn repeats it.
      */
-    private static dev.friendai.features.conversation.Audience audience(String stored, int version) {
+    private static Audience audience(String stored, int version) {
         if (version < 2 || stored == null || stored.isBlank()) {
-            return dev.friendai.features.conversation.Audience.PRIVATE;
+            return Audience.PRIVATE;
         }
         try {
-            return dev.friendai.features.conversation.Audience.valueOf(stored);
+            return Audience.valueOf(stored);
         } catch (IllegalArgumentException unknown) {
-            return dev.friendai.features.conversation.Audience.PRIVATE;
+            return Audience.PRIVATE;
         }
     }
 

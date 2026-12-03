@@ -1,5 +1,6 @@
 package dev.friendai.features.memory.transcript;
 
+import dev.friendai.foundation.conversation.Audience;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -29,17 +30,12 @@ public final class TranscriptBook {
     /** Appends a broadcast line, then prunes by age and count. Blank text and a missing player are ignored. */
     public synchronized TranscriptEntry add(
             UUID playerUuid, String playerName, Speaker speaker, String text, long now) {
-        return add(playerUuid, playerName, speaker, text, now, dev.friendai.features.conversation.Audience.PUBLIC);
+        return add(playerUuid, playerName, speaker, text, now, Audience.PUBLIC);
     }
 
     /** Appends one line with its audience, then prunes by age and count. */
     public synchronized TranscriptEntry add(
-            UUID playerUuid,
-            String playerName,
-            Speaker speaker,
-            String text,
-            long now,
-            dev.friendai.features.conversation.Audience audience) {
+            UUID playerUuid, String playerName, Speaker speaker, String text, long now, Audience audience) {
         if (playerUuid == null || speaker == null) {
             return null;
         }

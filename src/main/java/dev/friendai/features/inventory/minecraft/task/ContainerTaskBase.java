@@ -64,7 +64,7 @@ abstract class ContainerTaskBase implements Task {
 
     @Override
     public List<DebugTarget> debugTargets() {
-        return session.debugTargets();
+        return session().debugTargets();
     }
 
     /** Called on the first tick before anything else; a summary means the task fails with it. */

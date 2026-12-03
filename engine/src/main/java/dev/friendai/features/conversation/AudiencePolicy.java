@@ -1,5 +1,6 @@
 package dev.friendai.features.conversation;
 
+import dev.friendai.foundation.conversation.Audience;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

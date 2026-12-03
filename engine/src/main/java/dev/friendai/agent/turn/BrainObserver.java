@@ -2,6 +2,7 @@ package dev.friendai.agent.turn;
 
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.conversation.Audience;
 
 /** Passive view of what the brain does, for debugging. Implementations must be cheap and must not throw. */
 public interface BrainObserver {
@@ -28,10 +29,7 @@ public interface BrainObserver {
      * The text a player actually heard, after the reply guard, with the audience it was meant for; silent and empty
      * lines are not reported.
      */
-    default void onReply(
-            dev.friendai.execution.tool.Caller caller,
-            String text,
-            dev.friendai.features.conversation.Audience audience) {
+    default void onReply(dev.friendai.execution.tool.Caller caller, String text, Audience audience) {
         onReply(caller, text);
     }
 

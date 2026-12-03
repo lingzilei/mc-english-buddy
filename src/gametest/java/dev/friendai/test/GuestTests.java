@@ -168,8 +168,11 @@ public class GuestTests {
             h.assertTrue(script.requests.size() >= 2, "requests so far: " + script.requests.size());
             h.assertTrue(
                     script.requests.get(1).messages().stream()
-                            .anyMatch(m -> m.role() == Role.TOOL
-                                    && m.text().contains("not available to this speaker (guest)")),
+                            .anyMatch(
+                                    m -> m.role() == Role.TOOL
+                                            && m.text()
+                                                    .equals(
+                                                            "The tool stay was not offered in this request, so nothing was done.")),
                     "messages were " + script.requests.get(1).messages());
         });
     }
@@ -289,8 +292,11 @@ public class GuestTests {
             h.assertTrue(script.requests.size() >= 2, "requests so far: " + script.requests.size());
             h.assertTrue(
                     script.requests.get(1).messages().stream()
-                            .anyMatch(m -> m.role() == Role.TOOL
-                                    && m.text().contains("not available to this speaker (guest)")),
+                            .anyMatch(
+                                    m -> m.role() == Role.TOOL
+                                            && m.text()
+                                                    .equals(
+                                                            "The tool stop was not offered in this request, so nothing was done.")),
                     "messages were " + script.requests.get(1).messages());
             var job = coordinator.queue().job(jobId);
             h.assertTrue(job.isPresent(), "the guest cancelled the owner's job");

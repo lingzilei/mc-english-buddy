@@ -14,6 +14,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolRegistry;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.places.PlaceStore;
@@ -362,7 +363,7 @@ final class PlannerFacade {
                     input.targetPlanId(),
                     input.targetFingerprint(),
                     goalSnapshot));
-            dev.friendai.foundation.concurrent.CancelLink.link(tagged, proposalRequest);
+            CancelLink.link(tagged, proposalRequest);
             return tagged;
         }
 

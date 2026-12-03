@@ -472,8 +472,8 @@ public class VoiceTests {
         owner.setPos(companion.getX(), companion.getY() + 100, companion.getZ());
         var speaker = new dev.friendai.server.agent.chat.CompanionSpeaker(
                 server, owner.getUUID(), () -> "Max", () -> 100, ignored -> {}, companion::getUUID, () -> 64);
-        speaker.say("Can you hear me?", dev.friendai.features.conversation.Audience.PRIVATE, owner.getUUID());
-        speaker.say("Nearby only.", dev.friendai.features.conversation.Audience.PUBLIC, owner.getUUID());
+        speaker.say("Can you hear me?", dev.friendai.foundation.conversation.Audience.PRIVATE, owner.getUUID());
+        speaker.say("Nearby only.", dev.friendai.foundation.conversation.Audience.PUBLIC, owner.getUUID());
 
         var spoken = new ArrayList<dev.friendai.protocol.speech.CompanionSpeechView>();
         Object packet;

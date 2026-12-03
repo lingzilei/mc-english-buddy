@@ -24,14 +24,14 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Plan waits and blockers are explained in the companion's own words, with one gentle follow-up when a decision is still needed.
 - Exact voice orders are acknowledged in the companion's language even when the game interface uses another language.
 - Casual phrases like “wait a second” reach the model while work is active. An idle or following companion still waits in place on hearing them.
-- Alternate and unclosed speech emotion tags stay out of chat and narration, and the words following an unclosed tag can still be spoken.
+- Alternate and unclosed speech emotion tags stay out of chat and narration, and the words following an unclosed tag can still be spoken. Closing tags end the current style span.
+- Hunger notices address the companion so it does not mistake its own hunger for the player’s.
 - Companions pause before respawning, avoid hostiles near their landing spot, and fall back to their bed or world spawn when the wait runs out. The knockout notice shows the summon command when manual return is required.
 - Proactive conversation and local fallback topics follow the companion's configured language, or the owner's learned language in automatic mode.
-- An owner's stop order ends current work and free time even while the companion is choosing an activity.
 - Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.
 - The Live microphone indicator stays visible until release, and local wake listening waits for the same release.
 - Anthropic thinking uses the validated output cap and records usage when thinking exhausts it.
-- Abandoned planning calls cancel their provider exchange. OpenAI Responses keeps reasoning across a tool continuation.
+- OpenAI Responses keeps reasoning across a tool continuation.
 - Speech prefetch skips sentences evicted by the same burst.
 - Live voice releases the local microphone and narration after a sustained bridge disconnect.
 - Chinese requests and common English requests for help reach the profile that can act in the world.
@@ -61,6 +61,15 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - When your companion loses the items it was going to bring you, a queued delivery that allows automatic repair can gather the missing stock before trying to hand it over.
 - A large companion map now saves and opens again with its observed terrain and routes intact.
+
+## [0.237.24] - 2026-12-03
+
+### Fixed
+
+- An exact stop order from the owner in chat or voice now ends free time, stops the current task and cancels the pending reply, just like Stop in the menu or `/friendai stop`.
+- Stopping your companion now also stops an unfinished planning request and its pending retries. If planning times out, it cancels that request before trying again.
+- After exploring a large area, your companion's saved map now keeps all its recorded terrain across a world reload.
+- When the only visible trees have already been tried or cannot be felled safely, your companion stops searching and tries to gather reachable logs instead.
 - Work your companion had already accepted no longer disappears when you reload after lowering the queue limit in the settings, and a plan that is waiting on several finished plans keeps those results across a reload instead of the whole queue being dropped.
 - If somebody else takes over, replaces or locks the furnace or campfire your companion is cooking at, it now stops and says so instead of collecting whatever is in there: it no longer reports another player's items as the result of your order, and it never takes the fuel back from a station it may no longer use.
 - Making charcoal no longer loses the logs it is about to cook: the companion used to take one log from the bag as fuel for the same batch, so the furnace could show a log in the input slot and its fuel at once. Firewood the batch does not need can still be burned, and an item the furnace or campfire accepts afterwards is never counted twice.

@@ -7,6 +7,7 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.turn.BrainEvent;
@@ -19,10 +20,12 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.server.agent.CompanionSessions;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -135,6 +138,66 @@ public class PlannerTests {
                 steps,
                 "hop first",
                 "it hopped");
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void owner_stop_cancels_the_planner_and_drops_its_late_reply(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        var sessions = GameTestSupport.runtime(server).sessions();
+        var owner = player.getUUID();
+        AtomicInteger sends = new AtomicInteger();
+        AtomicBoolean cancellationRequested = new AtomicBoolean();
+        // Simulate a provider whose reply was already on the wire when it received the stop.
+        CompletableFuture<LlmResponse> pending = new CompletableFuture<>() {
+            @Override
+            public boolean cancel(boolean mayInterruptIfRunning) {
+                cancellationRequested.set(true);
+                return false;
+            }
+        };
+        sessions.setPlannerOverride(
+                owner,
+                new LlmPlanner(
+                        () -> (system, messages, tools) -> {
+                            sends.incrementAndGet();
+                            return pending;
+                        },
+                        text -> text,
+                        30,
+                        12,
+                        8192,
+                        49152));
+        sessions.setGatewayOverride(
+                owner,
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        var companion = CompanionManager.get(server).summon(player);
+        sessions.post(
+                owner,
+                new BrainEvent.PlayerSaid(owner, "Steve", "build a house and bring iron", BrainEvent.Source.CHAT));
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(sends.get() == 1, "the planner is waiting on the provider"))
+                .thenExecute(() -> {
+                    TestMenuRequests.handle(player, new ControlRequest.Stop());
+                    h.assertTrue(cancellationRequested.get(), "Stop reaches the pending planner provider call");
+                    JsonObject late = new JsonObject();
+                    late.add("steps", buildProposal().stepsJson());
+                    pending.complete(new LlmResponse(late.toString(), List.of(), StopReason.END, new Usage(0, 0)));
+                })
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    var queue = companion.executionCoordinator().queue();
+                    h.assertTrue(
+                            queue.plans().isEmpty()
+                                    && queue.jobs().isEmpty()
+                                    && queue.archives().isEmpty(),
+                            "the late proposal never entered the queue");
+                    h.assertTrue(sends.get() == 1, "the stopped planner made no other request");
+                })
+                .thenSucceed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)

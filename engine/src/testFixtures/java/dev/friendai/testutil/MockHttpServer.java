@@ -2,6 +2,7 @@ package dev.friendai.testutil;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -26,7 +28,8 @@ public final class MockHttpServer implements AutoCloseable {
         }
     }
 
-    private record Canned(int status, byte[] body, long delayMillis, List<byte[]> chunks) {}
+    private record Canned(
+            int status, byte[] body, long delayMillis, List<byte[]> chunks, CompletableFuture<Void> streamed) {}
 
     private final HttpServer server;
     private final ExecutorService handlers;
@@ -58,25 +61,33 @@ public final class MockHttpServer implements AutoCloseable {
                 canned = queue.poll();
             }
             if (canned == null) {
-                canned = new Canned(500, "{\"error\":\"mock queue empty\"}".getBytes(StandardCharsets.UTF_8), 0, null);
+                canned = new Canned(
+                        500, "{\"error\":\"mock queue empty\"}".getBytes(StandardCharsets.UTF_8), 0, null, null);
             }
             if (canned.chunks() != null) {
-                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
-                exchange.sendResponseHeaders(canned.status(), 0);
-                try (OutputStream os = exchange.getResponseBody()) {
-                    for (byte[] chunk : canned.chunks()) {
-                        os.write(chunk);
-                        os.flush();
-                        if (canned.delayMillis() > 0) {
-                            try {
-                                Thread.sleep(canned.delayMillis());
-                            } catch (InterruptedException interrupted) {
-                                Thread.currentThread().interrupt();
+                try {
+                    exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                    exchange.sendResponseHeaders(canned.status(), 0);
+                    try (OutputStream os = exchange.getResponseBody()) {
+                        for (byte[] chunk : canned.chunks()) {
+                            os.write(chunk);
+                            os.flush();
+                            if (canned.delayMillis() > 0) {
+                                try {
+                                    Thread.sleep(canned.delayMillis());
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    throw new InterruptedIOException("mock response interrupted");
+                                }
                             }
                         }
                     }
+                    canned.streamed().complete(null);
+                } catch (IOException closed) {
+                    canned.streamed().completeExceptionally(closed);
+                } finally {
+                    exchange.close();
                 }
-                exchange.close();
                 return;
             }
             byte[] out = canned.body();
@@ -119,7 +130,7 @@ public final class MockHttpServer implements AutoCloseable {
     public void enqueueDelayed(int status, byte[] body, long delayMillis) {
         if (delayMillis < 0) throw new IllegalArgumentException("negative delay");
         synchronized (queue) {
-            queue.add(new Canned(status, body.clone(), delayMillis, null));
+            queue.add(new Canned(status, body.clone(), delayMillis, null, null));
         }
     }
 
@@ -128,14 +139,17 @@ public final class MockHttpServer implements AutoCloseable {
         enqueueStreamDelayed(status, chunks, 0);
     }
 
-    public void enqueueStreamDelayed(int status, List<String> chunks, long delayMillis) {
+    /** Settles when the response was written, or fails if the client closes the exchange during the write. */
+    public CompletableFuture<Void> enqueueStreamDelayed(int status, List<String> chunks, long delayMillis) {
         if (delayMillis < 0) throw new IllegalArgumentException("negative delay");
         List<byte[]> bytes = chunks.stream()
                 .map(chunk -> chunk.getBytes(StandardCharsets.UTF_8))
                 .toList();
+        CompletableFuture<Void> streamed = new CompletableFuture<>();
         synchronized (queue) {
-            queue.add(new Canned(status, null, delayMillis, bytes));
+            queue.add(new Canned(status, null, delayMillis, bytes, streamed));
         }
+        return streamed;
     }
 
     public List<RecordedRequest> requests() {

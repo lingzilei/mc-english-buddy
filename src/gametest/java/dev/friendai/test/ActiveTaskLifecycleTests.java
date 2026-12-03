@@ -945,7 +945,8 @@ public class ActiveTaskLifecycleTests {
         QueuedStep give = new QueuedStep(
                 "give_items", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of());
         long jobId = before.enqueue(give, context -> new WaitTask(1));
-        QueueSave.Decoded saved = new QueueSave.Decoded(before.queue(), 0);
+        QueueSave.Decoded saved = QueueSave.decode(QueueSave.encode(before.queue(), 0), QueueLimits.DEFAULTS)
+                .orElseThrow();
         before.stop("simulated restart");
         CompanionEntity reloaded = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
         ExecutionCoordinator runner = new ExecutionCoordinator(reloaded, () -> 300, () -> false);
