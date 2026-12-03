@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Alternate and unclosed speech emotion tags stay out of chat and narration, and the words following an unclosed tag can still be spoken.
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.
 - Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.
 - The Live microphone indicator stays visible until release, and local wake listening waits for the same release.

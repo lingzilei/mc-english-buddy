@@ -10,9 +10,23 @@ import java.util.regex.Pattern;
 
 /** Separates model prosody from reply text before the normal speech guard sees it. */
 record ReplyProsody(SpeechUtterance utterance, boolean awaitingTag) {
-    private static final String PREFIX = "<emotion:";
+    // A model that omits the closer must not hold up an already-complete sentence.
+    private static final int MAX_PENDING_TAG_LENGTH = 32;
+    private static final int TAG_FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS;
+    private static final String OPENERS = "<[＜［【";
+    private static final String CLOSERS = ">]＞］】";
+    private static final String OPEN = "[" + Pattern.quote(OPENERS) + "]";
+    private static final String CLOSE = "[" + Pattern.quote(CLOSERS) + "]";
+    private static final String PREFIX = OPEN + "\\h*+emotion\\h*+[:=：＝]";
+    private static final String VALUE_CHAR = "[^\\s" + Pattern.quote(OPENERS + CLOSERS + ".!?。！？") + "]";
+    private static final String WORD = VALUE_CHAR + "++";
+    private static final String CLOSED_VALUE = "\\h*+((?:" + WORD + "(?:\\h++" + WORD + ")*+)?+)\\h*+" + CLOSE;
+    private static final Pattern CLOSED_TAG = Pattern.compile(PREFIX + CLOSED_VALUE, TAG_FLAGS);
+    // Without a closer, only an immediate value belongs to the tag. The next word may be the reply.
     private static final Pattern TAG =
-            Pattern.compile("<emotion:([^<>\\r\\n]*)(?:>[ \t]*|(?=[<\\r\\n]|$))", Pattern.CASE_INSENSITIVE);
+            Pattern.compile(PREFIX + "(?:" + CLOSED_VALUE + "|(" + VALUE_CHAR + "*+))\\h*+", TAG_FLAGS);
+    private static final Pattern BARE_TAG =
+            Pattern.compile(OPEN + "\\h*+(?:/\\h*+)?emotion\\h*+(?:" + CLOSE + "|\\z)", TAG_FLAGS);
 
     static ReplyProsody parse(String raw, SpeechEmotion fallback) {
         var matcher = TAG.matcher(raw);
@@ -20,26 +34,37 @@ record ReplyProsody(SpeechUtterance utterance, boolean awaitingTag) {
         List<Cue> cues = new ArrayList<>();
         SpeechEmotion emotion = fallback;
         int next = 0;
-        boolean unfinishedTag = false;
         while (matcher.find()) {
             append(plain, cues, raw.substring(next, matcher.start()), emotion);
-            emotion = SpeechEmotion.byTag(matcher.group(1), fallback);
+            String value = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            emotion = SpeechEmotion.byTag(value, fallback);
             next = matcher.end();
-            unfinishedTag = next == raw.length() && matcher.group().indexOf('>') < 0;
         }
-        String tail = raw.substring(next);
-        int partial = partialPrefix(tail);
-        append(plain, cues, tail.substring(0, partial), emotion);
-        unfinishedTag |= partial < tail.length();
-        return new ReplyProsody(new SpeechUtterance(plain.toString(), cues), unfinishedTag);
+        int pending = pendingTagStart(raw);
+        int end = raw.length();
+        if (pending >= next
+                && pending < end
+                && (raw.charAt(pending) == '<' || !raw.substring(pending + 1).isBlank())) {
+            end = pending;
+        }
+        append(plain, cues, raw.substring(next, end), emotion);
+        return new ReplyProsody(new SpeechUtterance(plain.toString(), cues), pending < raw.length());
     }
 
-    private static int partialPrefix(String tail) {
-        for (int length = Math.min(PREFIX.length() - 1, tail.length()); length > 0; length--) {
-            int offset = tail.length() - length;
-            if (tail.regionMatches(true, offset, PREFIX, 0, length)) return offset;
+    static SpeechUtterance stripResidualTags(SpeechUtterance line) {
+        return line.replace(TAG, " ").replace(BARE_TAG, " ");
+    }
+
+    private static int pendingTagStart(String raw) {
+        int end = raw.length();
+        for (int i = end - 1; i >= 0 && end - i < MAX_PENDING_TAG_LENGTH; i--) {
+            if (OPENERS.indexOf(raw.charAt(i)) < 0) continue;
+            // A mismatched token cannot become a closed tag in a later delta. A prefix at EOF still can.
+            var candidate = CLOSED_TAG.matcher(raw).region(i, end);
+            if (!candidate.lookingAt() && candidate.hitEnd()) return i;
+            break;
         }
-        return tail.length();
+        return end;
     }
 
     private static void append(StringBuilder plain, List<Cue> cues, String part, SpeechEmotion emotion) {

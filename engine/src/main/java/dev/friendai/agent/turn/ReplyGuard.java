@@ -5,12 +5,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Turns the model's assistant text into the text the player should see. Pure Java: no Minecraft
  * types, and it never throws.
  */
 public final class ReplyGuard {
+    private static final Logger LOGGER = LoggerFactory.getLogger("friendai/brain");
+
     /** The model's control token for "say nothing this turn". */
     public static final String SILENT = "[silent]";
 
@@ -109,11 +113,24 @@ public final class ReplyGuard {
     public static Filtered filterDetailed(
             String reply, boolean coordinatesAllowed, List<String> recentSpoken, Set<String> internalNames) {
         return filterDetailed(
-                SpeechUtterance.plain(reply == null ? "" : reply), coordinatesAllowed, recentSpoken, internalNames);
+                SpeechUtterance.plain(reply == null ? "" : reply),
+                coordinatesAllowed,
+                recentSpoken,
+                internalNames,
+                false);
     }
 
     static Filtered filterDetailed(
             SpeechUtterance reply, boolean coordinatesAllowed, List<String> recentSpoken, Set<String> internalNames) {
+        return filterDetailed(reply, coordinatesAllowed, recentSpoken, internalNames, true);
+    }
+
+    private static Filtered filterDetailed(
+            SpeechUtterance reply,
+            boolean coordinatesAllowed,
+            List<String> recentSpoken,
+            Set<String> internalNames,
+            boolean logResidualTagRemoval) {
         try {
             SpeechUtterance line = reply.strip();
             if (line.text().isEmpty()) {
@@ -146,7 +163,13 @@ public final class ReplyGuard {
                         .replace(XYZ_TRIPLE, " ");
             }
 
-            line = line.replace(EMPTY_BRACKETS, " ")
+            // An earlier edit (such as removing a namespace) can expose markup the prosody parser never saw.
+            SpeechUtterance withoutTags = ReplyProsody.stripResidualTags(line);
+            if (logResidualTagRemoval && withoutTags != line) {
+                LOGGER.warn("Removed residual emotion markup from a model reply");
+            }
+            line = withoutTags
+                    .replace(EMPTY_BRACKETS, " ")
                     .replace(MULTI_SPACE, " ")
                     .keepGroup(SPACE_BEFORE_PUNCT, 1)
                     .replace(LEADING_PUNCT, "")

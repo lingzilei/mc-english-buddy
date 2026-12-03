@@ -8,6 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ReplyProsodyTest {
     @Test
@@ -40,6 +41,54 @@ class ReplyProsodyTest {
         assertEquals(
                 List.of(new Cue(0, SpeechEmotion.valueOf(expected))),
                 reply.utterance().emotions());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<EMOTION:SaD>",
+                "< emotion : sad >",
+                "<emotion=sad>",
+                "[emotion:sad]",
+                "＜emotion:sad＞",
+                "［　EmOtIoN　＝　SAD　］",
+                "【emotion:sad】"
+            })
+    void alternateTagFormatsSetTheSameEmotion(String tag) {
+        var reply = ReplyProsody.parse(tag + " It fell. [熔炉]", SpeechEmotion.URGENT);
+        assertEquals("It fell. [熔炉]", reply.utterance().text());
+        assertEquals(List.of(new Cue(0, SpeechEmotion.SAD)), reply.utterance().emotions());
+    }
+
+    @Test
+    void unknownAlternateTagResetsAPreviousEmotionToTheSceneFallback() {
+        var reply =
+                ReplyProsody.parse("<emotion:sad> It fell. ［ Emotion = unknown ］ We're safe!", SpeechEmotion.RELIEVED);
+        String text = "It fell. We're safe!";
+        assertEquals(text, reply.utterance().text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.SAD), new Cue(text.indexOf("We're"), SpeechEmotion.RELIEVED)),
+                reply.utterance().emotions());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'<emotion:cheerful Hi there!', 'Hi there!'",
+        "'[emotion:cheerful! Hi there!', '! Hi there!'",
+        "'<emotion: Hi there!', 'Hi there!'"
+    })
+    void unclosedTagsStopAtTheFirstWhitespaceOrSentenceBoundary(String raw, String text) {
+        assertEquals(
+                text,
+                ReplyProsody.parse(raw, SpeechEmotion.FRIENDLY).utterance().text());
+    }
+
+    @Test
+    void ordinaryBracketedHintsRemainPlainText() {
+        String text = "Check the furnace [熔炉], crafting table ［工作台］ and cave 【矿洞】.";
+        assertEquals(
+                text,
+                ReplyProsody.parse(text, SpeechEmotion.FRIENDLY).utterance().text());
     }
 
     @Test
