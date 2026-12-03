@@ -2,10 +2,56 @@ package dev.friendai.features.speech.tts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SpeechTextTest {
+    @Test
+    void splitsAtTheExistingSentenceBoundariesAndPreservesInlineChangesAfterCleaning() {
+        String reply = "[等等！] **Just dirt**, but [wait here](https://example.com) for me! Look again.";
+        var tagged = new SpeechUtterance(
+                reply, List.of(new Cue(0, SpeechEmotion.CALM), new Cue(reply.indexOf("wait"), SpeechEmotion.CURIOUS)));
+
+        assertEquals(
+                List.of(
+                        new SpeechUtterance(
+                                "Just dirt, but wait here for me!",
+                                List.of(new Cue(0, SpeechEmotion.CALM), new Cue(15, SpeechEmotion.CURIOUS))),
+                        new SpeechUtterance("Look again.", List.of(new Cue(0, SpeechEmotion.CURIOUS)))),
+                SpeechText.cleanAndSplit(tagged, 150, true, true));
+    }
+
+    @Test
+    void keepsTheOldGroupingAndNoDeliveryInstructionWhenEmotionsAreOff() {
+        String reply = "Just dirt. [泥土] Look again.";
+        var tagged = new SpeechUtterance(
+                reply, List.of(new Cue(0, SpeechEmotion.CALM), new Cue(reply.indexOf("Look"), SpeechEmotion.EXCITED)));
+
+        assertEquals(
+                List.of(SpeechUtterance.plain("Just dirt. Look again.")),
+                SpeechText.cleanAndSplit(tagged, 150, true, false));
+        assertEquals(
+                List.of(new SpeechUtterance("Just dirt. Look again.", List.of(new Cue(0, SpeechEmotion.CALM)))),
+                SpeechText.cleanAndSplit(SpeechUtterance.plain(reply), 150, true, true));
+    }
+
+    @Test
+    void recomputesRelativeOffsetsWhenTheLengthLimitSplitsAnAnnotatedSentence() {
+        var tagged = new SpeechUtterance(
+                "aaaa bbbb cccc dddd", List.of(new Cue(0, SpeechEmotion.CALM), new Cue(15, SpeechEmotion.EXCITED)));
+
+        assertEquals(
+                List.of(
+                        new SpeechUtterance("aaaa bbbb", List.of(new Cue(0, SpeechEmotion.CALM))),
+                        new SpeechUtterance(
+                                "cccc dddd",
+                                List.of(new Cue(0, SpeechEmotion.CALM), new Cue(5, SpeechEmotion.EXCITED)))),
+                SpeechText.cleanAndSplit(tagged, 9, false, true));
+    }
+
     @Test
     void chineseHintsAreSilentEvenWhenTheyContainPunctuation() {
         assertEquals(

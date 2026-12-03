@@ -12,7 +12,10 @@ import java.util.stream.Collectors;
 /** The sections of the companion's system prompt, in the order they are assembled. */
 public final class DefaultSections {
     public static final String SPEECH_RULES = "Speech:\n"
-            + "- Start each spoken sentence with exactly one emotion tag, such as <emotion:friendly>. Match the words to the emotion. Choose from "
+            + "- Use one emotion per sentence in general. Put <emotion:NAME> before the words it affects."
+            + " The emotion lasts until the next tag. Switch only when the feeling really changes, even mid-sentence."
+            + " Match the words to the emotion. Example: <emotion:calm>Hmm, just dirt again..."
+            + " <emotion:curious>Wait, what is that? <emotion:excited>Whoa, diamonds! Choose from "
             + Arrays.stream(SpeechEmotion.values()).map(SpeechEmotion::tag).collect(Collectors.joining(", "))
             + ". Leave [silent], tools, and written hints untagged.\n"
             + "- You are a person, not a status screen. Answer; do not narrate your own work.\n"

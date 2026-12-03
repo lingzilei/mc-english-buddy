@@ -11,17 +11,17 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ReplyProsodyTest {
     @Test
-    void eachSentenceUsesItsOwnTagOrTheSceneFallback() {
+    void aTagCarriesAcrossSentencesUntilAnotherTagReplacesIt() {
         var reply = ReplyProsody.parse(
                 "<emotion:curious> What is that? Keep back. <emotion:fearful> A creeper! [苦力怕]", SpeechEmotion.URGENT);
         String text = "What is that? Keep back. A creeper! [苦力怕]";
-        assertEquals(text, reply.text());
-        List<Cue> cues = reply.forDelivery(text, 0, SpeechEmotion.URGENT);
+        assertEquals(text, reply.utterance().text());
+        List<Cue> cues = reply.utterance().emotions();
         assertEquals(
-                List.of(0, text.indexOf("Keep"), text.indexOf("A creeper")),
+                List.of(0, text.indexOf("A creeper")),
                 cues.stream().map(Cue::offset).toList());
         assertEquals(
-                List.of("CURIOUS", "URGENT", "FEARFUL"),
+                List.of("CURIOUS", "FEARFUL"),
                 cues.stream().map(cue -> cue.emotion().name()).toList());
     }
 
@@ -36,13 +36,8 @@ class ReplyProsodyTest {
     })
     void earlierTagsResolveToTheCurrentStyleOrTheSceneFallback(String tag, String expected) {
         var reply = ReplyProsody.parse("<emotion:" + tag + "> Come here.", SpeechEmotion.URGENT);
-        assertEquals("Come here.", reply.text());
-        assertEquals(
-                expected,
-                reply.forDelivery(reply.text(), 0, SpeechEmotion.URGENT)
-                        .getFirst()
-                        .emotion()
-                        .name());
+        assertEquals("Come here.", reply.utterance().text());
+        assertEquals(expected, reply.utterance().lastEmotion().name());
     }
 
     @Test

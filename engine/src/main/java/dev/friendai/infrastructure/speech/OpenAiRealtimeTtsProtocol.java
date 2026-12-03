@@ -8,7 +8,7 @@ import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.VoiceAuth;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.concurrent.CancelLink;
-import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.io.ByteArrayOutputStream;
@@ -18,8 +18,10 @@ import java.net.URLEncoder;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
+import java.text.BreakIterator;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -58,7 +60,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
     private final String responseCreate;
     private boolean responseRequested;
 
-    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text, SpeechEmotion emotion) {
+    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, SpeechUtterance utterance) {
         var format = Map.of("type", "audio/pcm", "rate", SAMPLE_RATE);
         var output = Map.of("format", format, "voice", settings.voice(), "speed", settings.speed());
         sessionUpdate = GSON.toJson(Map.of(
@@ -72,7 +74,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                 "role",
                 "user",
                 "content",
-                List.of(Map.of("type", "input_text", "text", "<say>" + text + "</say>")));
+                List.of(Map.of("type", "input_text", "text", "<say>" + utterance.text() + "</say>")));
         responseCreate = GSON.toJson(Map.of(
                 "type",
                 "response.create",
@@ -83,15 +85,65 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                         "output_modalities",
                         List.of("audio"),
                         "instructions",
-                        emotion == null ? INSTRUCTIONS : INSTRUCTIONS + " " + emotion.instructions(),
+                        instructions(utterance),
                         "input",
                         List.of(message))));
     }
 
-    static CompletableFuture<PcmAudio> synthesize(
-            VoiceHttp http, ResolvedTts settings, String text, SpeechEmotion emotion) {
+    private static String instructions(SpeechUtterance utterance) {
+        var emotions = utterance.emotions();
+        if (emotions.isEmpty()) return INSTRUCTIONS;
+        String opening = emotions.getFirst().emotion().instructions();
+        if (emotions.size() == 1) return INSTRUCTIONS + " " + opening;
+
+        var instructions = new StringBuilder(INSTRUCTIONS)
+                .append(" Follow these delivery changes within <say>. Quoted words identify where to switch.")
+                .append(" Each delivery applies until the next change.")
+                .append(" At the start, use this delivery. ")
+                .append(opening);
+        var words = BreakIterator.getWordInstance(Locale.ROOT);
+        String text = utterance.text();
+        for (int i = 1; i < emotions.size(); i++) {
+            var cue = emotions.get(i);
+            int end = i + 1 < emotions.size() ? emotions.get(i + 1).offset() : text.length();
+            String part = text.substring(cue.offset(), end).stripLeading();
+            if (part.isEmpty()) continue;
+            String anchor = anchor(part, words);
+            int anchorOffset = end - part.length();
+            instructions.append(" From ");
+            int first = text.indexOf(anchor);
+            if (first != anchorOffset || text.indexOf(anchor, anchorOffset + 1) >= 0) {
+                int occurrence = 1;
+                for (int at = first; at < anchorOffset; at = text.indexOf(anchor, at + 1)) occurrence++;
+                instructions.append("occurrence ").append(occurrence).append(" of ");
+            }
+            instructions
+                    .append('"')
+                    .append(anchor)
+                    .append("\" onward, switch delivery. ")
+                    .append(cue.emotion().instructions());
+        }
+        return instructions.toString();
+    }
+
+    /** Keep the original substring, including punctuation between words. */
+    private static String anchor(String text, BreakIterator words) {
+        words.setText(text);
+        int count = 0;
+        int anchorEnd = 0;
+        for (int start = words.first(), end = words.next();
+                end != BreakIterator.DONE;
+                start = end, end = words.next()) {
+            if (!Character.isLetterOrDigit(text.codePointAt(start))) continue;
+            anchorEnd = end;
+            if (++count == 3) break;
+        }
+        return text.substring(0, anchorEnd > 0 ? anchorEnd : text.length()).stripTrailing();
+    }
+
+    static CompletableFuture<PcmAudio> synthesize(VoiceHttp http, ResolvedTts settings, SpeechUtterance utterance) {
         try {
-            var listener = new OpenAiRealtimeTtsProtocol(settings, text, emotion);
+            var listener = new OpenAiRealtimeTtsProtocol(settings, utterance);
             var builder = http.webSocketBuilder();
             VoiceAuth.BEARER.headers(settings.apiKey()).forEach(builder::header);
             var connection = builder.buildAsync(endpoint(settings), listener);

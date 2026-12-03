@@ -504,7 +504,7 @@ const RU = {
   "One line per plan": "Одна строка на план",
   "A successful step inside a plan stays quiet; the plan's final result is what the owner hears.": "Успешный шаг внутри плана молчит; владелец слышит итог плана.",
   "Speech emotions": "Эмоции в речи",
-  "Sentence delivery and a brief mood mark can reflect the scene. Listeners can turn it off.": "Интонация фразы и краткий значок настроения могут отражать ситуацию. Это можно отключить.",
+  "The voice can change tone mid-sentence. The mood mark shows the final emotion as the sentence plays. Listeners can turn this off.": "Интонация может меняться посреди фразы. Во время её звучания значок настроения показывает последнюю эмоцию. Это можно отключить.",
   "OpenAI TTS": "OpenAI TTS",
   "OpenAI Realtime can play complete clips with Cedar or another voice.": "OpenAI Realtime воспроизводит целые фразы голосом Cedar или другим голосом.",
   "Cloud recognition with English and Chinese hints and configurable vocabulary.": "Облачное распознавание с подсказками для английского и китайского и настраиваемым словарём.",

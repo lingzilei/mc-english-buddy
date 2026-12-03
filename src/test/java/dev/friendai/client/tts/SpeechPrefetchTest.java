@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,19 +31,54 @@ class SpeechPrefetchTest {
     void identicalWordsInDifferentTonesHaveSeparatePrefetchedClips() {
         var requests = new ArrayList<SpeechEmotion>();
         var queue = new SpeechPrefetch<SpeechRuntime.Chunk>(item -> {
-            requests.add(item.emotion());
+            requests.add(item.utterance().lastEmotion());
             return new CompletableFuture<>();
         });
-        var calm = new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.CALM);
-        var urgent = new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.URGENT);
+        var calm = chunk("Run!", new Cue(0, SpeechEmotion.CALM));
+        var urgent = chunk("Run!", new Cue(0, SpeechEmotion.URGENT));
         var first = queue.begin(calm);
         var second = queue.begin(urgent);
         assertNotSame(first.clip(), second.clip());
         assertSame(
                 second.clip(),
-                queue.begin(new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.URGENT))
-                        .clip());
+                queue.begin(chunk("Run!", new Cue(0, SpeechEmotion.URGENT))).clip());
         assertEquals(List.of(SpeechEmotion.CALM, SpeechEmotion.URGENT), requests);
+    }
+
+    @Test
+    void thePrefetchKeyIncludesThePositionAndToneOfEveryChange() {
+        String text = "Dirt, wait here, diamonds!";
+        var queue = new SpeechPrefetch<SpeechRuntime.Chunk>(item -> new CompletableFuture<>());
+        var first = queue.begin(chunk(
+                text,
+                new Cue(0, SpeechEmotion.CALM),
+                new Cue(6, SpeechEmotion.CURIOUS),
+                new Cue(17, SpeechEmotion.EXCITED)));
+        var differentPosition = queue.begin(chunk(
+                text,
+                new Cue(0, SpeechEmotion.CALM),
+                new Cue(11, SpeechEmotion.CURIOUS),
+                new Cue(17, SpeechEmotion.EXCITED)));
+        var differentTone = queue.begin(chunk(
+                text,
+                new Cue(0, SpeechEmotion.CALM),
+                new Cue(11, SpeechEmotion.SURPRISED),
+                new Cue(17, SpeechEmotion.EXCITED)));
+
+        assertNotSame(first.clip(), differentPosition.clip());
+        assertNotSame(differentPosition.clip(), differentTone.clip());
+        assertSame(
+                differentTone.clip(),
+                queue.begin(chunk(
+                                text,
+                                new Cue(0, SpeechEmotion.CALM),
+                                new Cue(11, SpeechEmotion.SURPRISED),
+                                new Cue(17, SpeechEmotion.EXCITED)))
+                        .clip());
+    }
+
+    private static SpeechRuntime.Chunk chunk(String text, Cue... cues) {
+        return new SpeechRuntime.Chunk(new SpeechUtterance(text, List.of(cues)), null, null);
     }
 
     @Test

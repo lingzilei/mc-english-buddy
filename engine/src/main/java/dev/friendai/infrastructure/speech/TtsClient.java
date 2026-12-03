@@ -10,7 +10,7 @@ import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.TtsProtocol;
 import dev.friendai.features.speech.tts.YandexTtsProtocol;
 import dev.friendai.foundation.concurrent.CancelLink;
-import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.Map;
@@ -37,12 +37,12 @@ public final class TtsClient {
     }
 
     public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text) {
-        return synthesize(settings, text, null);
+        return synthesize(settings, SpeechUtterance.plain(text));
     }
 
-    public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text, SpeechEmotion emotion) {
+    public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, SpeechUtterance utterance) {
         if (TtsPresets.OPENAI_REALTIME.equals(settings.protocol())) {
-            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text, emotion);
+            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, utterance);
         }
         TtsProtocol protocol = protocols.get(settings.protocol());
         if (protocol == null) {
@@ -51,7 +51,7 @@ public final class TtsClient {
         }
         PreparedRequest request;
         try {
-            request = protocol.prepare(settings, text);
+            request = protocol.prepare(settings, utterance.text());
         } catch (RuntimeException e) {
             // A malformed base URL or voice id throws here; the player sees one synthesis failure.
             return CompletableFuture.failedFuture(

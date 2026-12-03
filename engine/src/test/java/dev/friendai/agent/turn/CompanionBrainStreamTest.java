@@ -220,6 +220,57 @@ class CompanionBrainStreamTest {
     }
 
     @Test
+    void anInlineTagSplitAcrossDeltasChangesTheRestOfTheSentenceAndTheNextSentence() {
+        var gateway = new ScriptedStreamingGateway();
+        var answer = new CompletableFuture<LlmResponse>();
+        gateway.answers.add(answer);
+        var speaker = new RecordingSpeaker();
+        var scheduler = new QueueingScheduler();
+        brain(gateway, new FakeToolExecutor(), speaker, scheduler).post(said("Did you see that?"));
+        scheduler.drain();
+
+        var delta = gateway.deltas.getFirst();
+        delta.accept(new StreamDelta.Text("Just dirt, <emo"));
+        scheduler.drain();
+        delta.accept(new StreamDelta.Text("tion:exc"));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text("ited> wait, those are diamonds!"));
+        scheduler.drain();
+        assertEquals(
+                "Just dirt, wait, those are diamonds!",
+                speaker.streamed.getFirst().text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.FRIENDLY), new Cue(11, SpeechEmotion.EXCITED)),
+                speaker.streamEmotions.getFirst());
+
+        delta.accept(new StreamDelta.Text(" We found them, <emotion:proud> good work!"));
+        scheduler.drain();
+        assertEquals(" We found them, good work!", speaker.streamed.get(1).text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.EXCITED), new Cue(16, SpeechEmotion.PROUD)),
+                speaker.streamEmotions.get(1));
+        answer.complete(reply(
+                "Just dirt, <emotion:excited> wait, those are diamonds! We found them, <emotion:proud> good work!"));
+        scheduler.drain();
+        assertEquals(List.of("Just dirt, wait, those are diamonds! We found them, good work!"), speaker.said);
+    }
+
+    @Test
+    void theFinalReplyKeepsAnInlineChangeAfterTheGuardRedactsText() {
+        var gateway = new FakeGateway();
+        gateway.enqueue(reply("<emotion:calm>I see minecraft:stone, <emotion:excited> but look at those diamonds!"));
+        var speaker = new RecordingSpeaker();
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("What do you see?"));
+
+        String text = "I see stone, but look at those diamonds!";
+        assertEquals(List.of(text), speaker.said);
+        assertEquals(
+                List.of(List.of(new Cue(0, SpeechEmotion.CALM), new Cue(text.indexOf("but"), SpeechEmotion.EXCITED))),
+                speaker.replyEmotions);
+    }
+
+    @Test
     void anUntaggedOrdinaryReplyUsesFriendlyDelivery() {
         var gateway = new FakeGateway();
         gateway.enqueue(reply("Hi there."));

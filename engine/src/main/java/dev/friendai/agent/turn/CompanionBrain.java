@@ -37,6 +37,7 @@ import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.trading.TradingTurnPort;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1683,19 +1684,21 @@ public final class CompanionBrain {
         }
         SpeechEmotion fallback = speechFallback();
         ReplyProsody reply = ReplyProsody.parse(accumulator.text(), fallback);
-        if (reply.awaitingTag() || reply.text().isBlank()) return;
+        String text = reply.utterance().text();
+        if (reply.awaitingTag() || text.isBlank()) return;
         offeredEarlyText = true;
-        offerEarly(speechPolicy.offer(reply.text(), guardParity(reply.text())), reply, fallback);
+        offerEarly(speechPolicy.offer(text, guardParity(text)), reply.utterance(), fallback);
     }
 
-    private void offerEarly(StreamSpeechPolicy.Decision decision, ReplyProsody reply, SpeechEmotion fallback) {
+    private void offerEarly(StreamSpeechPolicy.Decision decision, SpeechUtterance reply, SpeechEmotion fallback) {
         switch (decision) {
             case StreamSpeechPolicy.Speak speak -> {
                 if (!speak.text().isBlank() || speak.last()) {
-                    String text = earlySequence == 0 || speak.text().isBlank() ? speak.text() : " " + speak.text();
-                    List<Cue> emotions = reply.forDelivery(text, spokenCharacters, fallback);
-                    spokenCharacters = reply.after(text, spokenCharacters);
-                    sendStreamed(text, speak.last(), emotions);
+                    if (speak.text().isBlank()) {
+                        sendStreamed("", true, List.of());
+                    } else {
+                        sendStreamedLine(speak.text(), speak.last(), reply, fallback);
+                    }
                 }
             }
             case StreamSpeechPolicy.StopIncomplete ignored -> {
@@ -1710,6 +1713,25 @@ public final class CompanionBrain {
             }
             case StreamSpeechPolicy.Hold ignored -> {}
         }
+    }
+
+    private void sendStreamedLine(String text, boolean last, SpeechUtterance reply, SpeechEmotion fallback) {
+        SpeechUtterance normalized = StreamSpeechPolicy.normalize(reply);
+        int start = normalized.text().indexOf(text, spokenCharacters);
+        String prefix = earlySequence == 0 ? "" : " ";
+        List<Cue> emotions;
+        if (start < 0) {
+            emotions = List.of(new Cue(0, fallback));
+        } else {
+            spokenCharacters = start + text.length();
+            emotions = normalized.slice(start, spokenCharacters).emotions();
+            if (!prefix.isEmpty() && emotions.size() > 1) {
+                emotions = emotions.stream()
+                        .map(cue -> cue.offset() == 0 ? cue : new Cue(cue.offset() + prefix.length(), cue.emotion()))
+                        .toList();
+            }
+        }
+        sendStreamed(prefix + text, last, emotions);
     }
 
     /**
@@ -1756,29 +1778,21 @@ public final class CompanionBrain {
      * Speaks the guarded reply. Callers keep history, the reply guard's record, the reply observation and the turn
      * cleanup outside this method, so a failed delivery cannot skip them.
      */
-    private void deliverSpeech(String spoken, ReplyProsody reply, SpeechEmotion fallback) {
+    private void deliverSpeech(SpeechUtterance spoken, SpeechUtterance reply, SpeechEmotion fallback) {
         String raw = reply.text();
         if (!streamedTurn) {
-            speakSafely(
-                    "reply",
-                    () -> speaker.say(spoken, turnAudience, turnCaller.uuid(), reply.forDelivery(spoken, 0, fallback)));
+            speakSafely("reply", () -> speaker.say(spoken.text(), turnAudience, turnCaller.uuid(), spoken.emotions()));
             return;
         }
-        speakSafely("reply", () -> speaker.sayChat(spoken, turnAudience, turnCaller.uuid()));
-        if (speechPolicy != null) {
-            if (!earlyIncomplete) {
-                // The final answer is the guarded text the owner just read, so nothing it withheld can be spoken
-                // here; only a reply streamed while the owner's own line was already answered keeps its early speech.
-                String finalText = earlySequence > 0 ? null : spoken;
-                offerEarly(
-                        speechPolicy.finish(offeredEarlyText ? "" : raw, guardParity(raw), finalText), reply, fallback);
-            }
-            return;
-        }
-        List<String> sentences = dev.friendai.features.speech.tts.SpeechText.cleanAndSplit(
-                spoken, 300, "zh".equals(persona.get().hintLanguage()));
-        for (int i = 0; i < sentences.size(); i++) {
-            sendStreamed(sentences.get(i), i == sentences.size() - 1, List.of(new Cue(0, fallback)));
+        speakSafely("reply", () -> speaker.sayChat(spoken.text(), turnAudience, turnCaller.uuid()));
+        if (speechPolicy != null && !earlyIncomplete) {
+            // An answer with no early audio can use the exact guarded text the owner just read.
+            boolean fromStart = earlySequence == 0;
+            offerEarly(
+                    speechPolicy.finish(
+                            offeredEarlyText ? "" : raw, guardParity(raw), fromStart ? spoken.text() : null),
+                    fromStart ? spoken : reply,
+                    fallback);
         }
     }
 
@@ -1848,18 +1862,20 @@ public final class CompanionBrain {
         }
         SpeechEmotion fallback = speechFallback();
         ReplyProsody reply = ReplyProsody.parse(response.text(), fallback);
-        String raw = reply.text();
+        String raw = reply.utterance().text();
         if (!raw.isBlank()) {
             observe(o -> o.onAssistantText(raw));
         }
+        SpeechUtterance guardedReply = null;
         String spoken = null;
         String suppressed = null;
         if (!raw.isBlank()) {
             if (!turnSpeechAllowed) {
                 suppressed = "policy";
             } else {
-                ReplyGuard.Filtered filtered =
-                        ReplyGuard.filterDetailed(raw, coordinatesAllowed(), recentSpeech(), turnToolNames);
+                ReplyGuard.Filtered filtered = ReplyGuard.filterDetailed(
+                        reply.utterance(), coordinatesAllowed(), recentSpeech(), turnToolNames);
+                guardedReply = filtered.utterance();
                 spoken = filtered.text().orElse(null);
                 if (spoken == null) {
                     suppressed = filtered.silence() == null
@@ -1892,7 +1908,7 @@ public final class CompanionBrain {
         }
         if (calls.isEmpty()) {
             if (spoken != null) {
-                deliverTurnReply(spoken, reply, fallback);
+                deliverTurnReply(guardedReply, reply.utterance(), fallback);
             }
             answerIdleGoal(spoken);
             answerPausedRecovery(spoken);
@@ -1952,7 +1968,7 @@ public final class CompanionBrain {
         // Every call was admitted, so the held text describes work that really started; a refusal is never narrated
         // by the response that produced it, because the next step has the real result and can answer truthfully.
         if (spoken != null && !anyCallFailed) {
-            deliverTurnReply(spoken, reply, fallback);
+            deliverTurnReply(guardedReply, reply.utterance(), fallback);
         }
         if (spoken != null && anyCallFailed && heldAssistant != null) {
             // The held sentence was just withheld from the owner, so it must not survive as something the companion
@@ -2001,10 +2017,10 @@ public final class CompanionBrain {
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
-    private void deliverTurnReply(String spoken, ReplyProsody reply, SpeechEmotion fallback) {
+    private void deliverTurnReply(SpeechUtterance spoken, SpeechUtterance reply, SpeechEmotion fallback) {
         deliverSpeech(spoken, reply, fallback);
-        rememberSpoken(spoken);
-        String heard = spoken;
+        String heard = spoken.text();
+        rememberSpoken(heard);
         observe(o -> o.onReply(turnCaller, heard, turnAudience));
         turnReplyDelivered = true;
     }

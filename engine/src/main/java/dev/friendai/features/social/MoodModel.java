@@ -1,6 +1,7 @@
 package dev.friendai.features.social;
 
 import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechUtterance;
 
 /**
  * A bounded affect model: danger and combat override immediately, work focuses, a finished or failed job pulses a
@@ -14,6 +15,7 @@ public final class MoodModel {
     public static final int DANGER_EXIT_TICKS = 20;
 
     private Mood mood = Mood.CALM;
+    private Mood speechMood;
     private int pulseUntil;
     private int dangerTicks;
     private int quietTicks;
@@ -83,18 +85,23 @@ public final class MoodModel {
         return dangerTicks > 0 || combat;
     }
 
-    /** On a listener's own model, stage the spoken expression for one ordinary pulse window. */
-    public void pulseSpeech(SpeechEmotion emotion, int tick) {
-        applyPulse(
-                switch (emotion) {
+    /** The listener shows the final delivery of the utterance the audio backend has started. */
+    public void speechStarted(SpeechUtterance utterance) {
+        SpeechEmotion emotion = utterance.lastEmotion();
+        speechMood = emotion == null
+                ? null
+                : switch (emotion) {
                     case CALM, FRIENDLY, RELIEVED, REASSURING -> Mood.CALM;
                     case CURIOUS, SERIOUS, SURPRISED -> Mood.FOCUSED;
                     case CONCERNED, FEARFUL -> Mood.WORRIED;
                     case CHEERFUL, EXCITED, AMUSED, PROUD -> Mood.PLEASED;
                     case SAD, DISAPPOINTED, FRUSTRATED -> Mood.DISPLEASED;
                     case DETERMINED, ANGRY, URGENT -> Mood.COMBAT;
-                },
-                tick);
+                };
+    }
+
+    public void speechEnded() {
+        speechMood = null;
     }
 
     private Mood applyPulse(Mood next, int tick) {
@@ -104,8 +111,8 @@ public final class MoodModel {
     }
 
     /** The server's danger and combat faces take precedence over the listener's temporary expression. */
-    public Mood speakingMood(Mood synced, int tick) {
-        if (tick >= pulseUntil) return null;
-        return synced == Mood.WORRIED || synced == Mood.COMBAT ? synced : mood;
+    public Mood speakingMood(Mood synced) {
+        if (speechMood == null) return null;
+        return synced == Mood.WORRIED || synced == Mood.COMBAT ? synced : speechMood;
     }
 }

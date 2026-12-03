@@ -6,7 +6,7 @@ import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.foundation.concurrent.CancelLink;
-import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.concurrent.CompletableFuture;
@@ -29,16 +29,16 @@ public final class CloudTtsEngine implements SpeechEngine {
 
     @Override
     public CompletableFuture<TtsClip> synthesize(String text) {
-        return synthesize(text, null);
+        return synthesize(SpeechUtterance.plain(text));
     }
 
     @Override
-    public CompletableFuture<TtsClip> synthesize(String text, SpeechEmotion emotion) {
+    public CompletableFuture<TtsClip> synthesize(SpeechUtterance utterance) {
         if (closed) {
             return CompletableFuture.failedFuture(
                     new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed")));
         }
-        CompletableFuture<PcmAudio> wire = client.synthesize(settings, text, emotion);
+        CompletableFuture<PcmAudio> wire = client.synthesize(settings, utterance);
         CompletableFuture<TtsClip> clip = wire.handle((audio, error) -> {
             if (error != null) {
                 throw synthesisFailure(error);

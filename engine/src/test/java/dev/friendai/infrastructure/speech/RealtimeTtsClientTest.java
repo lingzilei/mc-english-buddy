@@ -12,6 +12,8 @@ import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import java.io.BufferedInputStream;
@@ -80,6 +82,57 @@ class RealtimeTtsClientTest {
                 peer.send(true, 1, DONE);
                 assertArrayEquals(
                         new byte[] {1, 2}, legacyClip.get(5, TimeUnit.SECONDS).pcm16le());
+            }
+        }
+    }
+
+    @Test
+    void changesToneTwiceInOneVerbatimRealtimeRequest() throws Exception {
+        String line = "Just dirt again, wait, what is that above us, whoa, diamonds!";
+        var utterance = new SpeechUtterance(
+                line,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(line.indexOf("wait"), SpeechEmotion.CURIOUS),
+                        new Cue(line.indexOf("whoa"), SpeechEmotion.EXCITED)));
+        String instructions = OpenAiRealtimeTtsProtocol.INSTRUCTIONS
+                + " Follow these delivery changes within <say>. Quoted words identify where to switch."
+                + " Each delivery applies until the next change."
+                + " At the start, use this delivery. " + SpeechEmotion.CALM.instructions()
+                + " From \"wait, what is\" onward, switch delivery. " + SpeechEmotion.CURIOUS.instructions()
+                + " From \"whoa, diamonds\" onward, switch delivery. " + SpeechEmotion.EXCITED.instructions();
+        try (var server = new LoopbackSocket();
+                var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
+            var clip = engine.synthesize(utterance);
+            try (var peer = server.acceptSpeech(instructions, line)) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                peer.send(true, 1, DONE);
+                assertArrayEquals(
+                        new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+                assertEquals(-1, peer.input.read(), "the one completed request closes the session");
+            }
+        }
+    }
+
+    @Test
+    void identifiesTheSecondOccurrenceWhenAnAnchorRepeats() throws Exception {
+        String line = "Wait for me, then wait for me, no, wait for me!";
+        var utterance = new SpeechUtterance(
+                line, List.of(new Cue(0, SpeechEmotion.CALM), new Cue(line.lastIndexOf("wait"), SpeechEmotion.URGENT)));
+        String instructions = OpenAiRealtimeTtsProtocol.INSTRUCTIONS
+                + " Follow these delivery changes within <say>. Quoted words identify where to switch."
+                + " Each delivery applies until the next change."
+                + " At the start, use this delivery. " + SpeechEmotion.CALM.instructions()
+                + " From occurrence 2 of \"wait for me\" onward, switch delivery. "
+                + SpeechEmotion.URGENT.instructions();
+        try (var server = new LoopbackSocket();
+                var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
+            var clip = engine.synthesize(utterance);
+            try (var peer = server.acceptSpeech(instructions, line)) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                peer.send(true, 1, DONE);
+                assertArrayEquals(
+                        new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
             }
         }
     }
@@ -160,6 +213,11 @@ class RealtimeTtsClientTest {
         }
 
         Peer acceptSpeech(String expectedInstructions) throws IOException, NoSuchAlgorithmException {
+            return acceptSpeech(expectedInstructions, LINE);
+        }
+
+        Peer acceptSpeech(String expectedInstructions, String expectedText)
+                throws IOException, NoSuchAlgorithmException {
             Peer peer = new Peer(socket.accept());
             try {
                 assertEquals("GET /v1/realtime?model=gpt-realtime-2.1-mini HTTP/1.1", peer.line());
@@ -198,7 +256,7 @@ class RealtimeTtsClientTest {
                 var item = response.getAsJsonArray("input").get(0).getAsJsonObject();
                 assertEquals(expectedInstructions, response.get("instructions").getAsString());
                 assertEquals(
-                        "<say>" + LINE + "</say>",
+                        "<say>" + expectedText + "</say>",
                         item.getAsJsonArray("content")
                                 .get(0)
                                 .getAsJsonObject()
