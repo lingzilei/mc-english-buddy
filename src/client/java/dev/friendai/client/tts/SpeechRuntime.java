@@ -571,6 +571,8 @@ public final class SpeechRuntime {
                 }
                 QUEUE.playing(work, prefetch);
             }
+            long caption = dev.friendai.client.voice.SpeechCaption.show(
+                    chunk.segment().text(), System.currentTimeMillis());
             try {
                 OUTPUT.play(
                         clip,
@@ -586,6 +588,7 @@ public final class SpeechRuntime {
                                 () -> updateSpeakingMood(chunk, gen, true)),
                         permit);
             } finally {
+                dev.friendai.client.voice.SpeechCaption.finish(caption, System.currentTimeMillis());
                 updateSpeakingMood(chunk, gen, false);
             }
         } finally {

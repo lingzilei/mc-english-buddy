@@ -104,6 +104,7 @@ public class FriendaiClient implements ClientModInitializer {
         MenuScreens.register(FriendaiMenus.TYPE, CompanionInventoryScreen::new);
         clientConfig();
         VoiceHud.register();
+        dev.friendai.client.voice.SpeechCaptionHud.register();
         MovementDebugRenderer.register();
         SpeechKeybind.register();
         OutlineKeybind.register();
