@@ -8,7 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
-- Companion speech can switch between 19 speaking styles within a sentence in OpenAI Realtime. The mood mark briefly shows the sentence's final emotion as it plays. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
+- Companion speech can switch between 19 speaking styles within a sentence in OpenAI Realtime. Each change starts a new clip, with very short fragments joined to a neighboring clip. The mood mark follows the clip currently playing. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
 
 ### Fixed
 

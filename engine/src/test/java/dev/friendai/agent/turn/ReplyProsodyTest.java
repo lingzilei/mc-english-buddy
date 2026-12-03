@@ -37,7 +37,9 @@ class ReplyProsodyTest {
     void earlierTagsResolveToTheCurrentStyleOrTheSceneFallback(String tag, String expected) {
         var reply = ReplyProsody.parse("<emotion:" + tag + "> Come here.", SpeechEmotion.URGENT);
         assertEquals("Come here.", reply.utterance().text());
-        assertEquals(expected, reply.utterance().lastEmotion().name());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.valueOf(expected))),
+                reply.utterance().emotions());
     }
 
     @Test

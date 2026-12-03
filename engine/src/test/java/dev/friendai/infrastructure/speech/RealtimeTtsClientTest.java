@@ -10,6 +10,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.tts.SpeechEngine;
+import dev.friendai.features.speech.tts.SpeechText;
+import dev.friendai.features.speech.tts.SpeechText.Segment;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
@@ -87,7 +89,7 @@ class RealtimeTtsClientTest {
     }
 
     @Test
-    void changesToneTwiceInOneVerbatimRealtimeRequest() throws Exception {
+    void eachPartOfASentenceSendsOnlyItsOwnWordsAndOneDeliveryInstruction() throws Exception {
         String line = "Just dirt again, wait, what is that above us, whoa, diamonds!";
         var utterance = new SpeechUtterance(
                 line,
@@ -95,44 +97,31 @@ class RealtimeTtsClientTest {
                         new Cue(0, SpeechEmotion.CALM),
                         new Cue(line.indexOf("wait"), SpeechEmotion.CURIOUS),
                         new Cue(line.indexOf("whoa"), SpeechEmotion.EXCITED)));
-        String instructions = OpenAiRealtimeTtsProtocol.INSTRUCTIONS
-                + " Follow these delivery changes within <say>. Quoted words identify where to switch."
-                + " Each delivery applies until the next change."
-                + " At the start, use this delivery. " + SpeechEmotion.CALM.instructions()
-                + " From \"wait, what is\" onward, switch delivery. " + SpeechEmotion.CURIOUS.instructions()
-                + " From \"whoa, diamonds\" onward, switch delivery. " + SpeechEmotion.EXCITED.instructions();
-        try (var server = new LoopbackSocket();
-                var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
-            var clip = engine.synthesize(utterance);
-            try (var peer = server.acceptSpeech(instructions, line)) {
-                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
-                peer.send(true, 1, DONE);
-                assertArrayEquals(
-                        new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
-                assertEquals(-1, peer.input.read(), "the one completed request closes the session");
-            }
-        }
-    }
+        var segments = SpeechText.cleanAndSplit(utterance, 150, false, true).stream()
+                .flatMap(sentence -> SpeechText.splitByEmotion(sentence).stream())
+                .toList();
+        var expected = List.of(
+                new Segment("Just dirt again,", SpeechEmotion.CALM),
+                new Segment("wait, what is that above us,", SpeechEmotion.CURIOUS),
+                new Segment("whoa, diamonds!", SpeechEmotion.EXCITED));
+        assertEquals(expected.size(), segments.size());
 
-    @Test
-    void identifiesTheSecondOccurrenceWhenAnAnchorRepeats() throws Exception {
-        String line = "Wait for me, then wait for me, no, wait for me!";
-        var utterance = new SpeechUtterance(
-                line, List.of(new Cue(0, SpeechEmotion.CALM), new Cue(line.lastIndexOf("wait"), SpeechEmotion.URGENT)));
-        String instructions = OpenAiRealtimeTtsProtocol.INSTRUCTIONS
-                + " Follow these delivery changes within <say>. Quoted words identify where to switch."
-                + " Each delivery applies until the next change."
-                + " At the start, use this delivery. " + SpeechEmotion.CALM.instructions()
-                + " From occurrence 2 of \"wait for me\" onward, switch delivery. "
-                + SpeechEmotion.URGENT.instructions();
         try (var server = new LoopbackSocket();
                 var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
-            var clip = engine.synthesize(utterance);
-            try (var peer = server.acceptSpeech(instructions, line)) {
-                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
-                peer.send(true, 1, DONE);
-                assertArrayEquals(
-                        new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+            for (int i = 0; i < segments.size(); i++) {
+                var segment = segments.get(i);
+                var clip = engine.synthesize(segment.text(), segment.emotion());
+                var want = expected.get(i);
+                try (var peer = server.acceptSpeech(
+                        OpenAiRealtimeTtsProtocol.INSTRUCTIONS + " "
+                                + want.emotion().instructions(),
+                        want.text())) {
+                    peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                    peer.send(true, 1, DONE);
+                    assertArrayEquals(
+                            new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+                    assertEquals(-1, peer.input.read(), "each clip completes its own request");
+                }
             }
         }
     }

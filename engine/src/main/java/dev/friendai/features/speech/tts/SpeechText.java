@@ -3,8 +3,10 @@ package dev.friendai.features.speech.tts;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.speech.SpeechUtterance;
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Turns an LLM reply into clean utterances that a speech engine can say. */
@@ -18,6 +20,13 @@ public final class SpeechText {
     private static final Pattern MARKDOWN = Pattern.compile("[*_`~]");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern SENTENCE = Pattern.compile("(?<=[.!?…])\\s+");
+    // A one-word clip often sounds like a separate exclamation when it is synthesized on its own.
+    private static final int MIN_SEGMENT_WORDS = 2;
+    // The JDK groups adjacent Han characters into one token, even when they form a phrase.
+    private static final int MIN_HAN_PHRASE_LENGTH = 4;
+
+    /** The text and optional delivery style of one independently synthesized clip. */
+    public record Segment(String text, SpeechEmotion emotion) {}
 
     private SpeechText() {}
 
@@ -57,6 +66,55 @@ public final class SpeechText {
         }
         splitSentence(parts, clean, start, clean.text().length(), maxChars);
         return speechEmotions && !reply.emotions().isEmpty() ? parts : group(parts, maxChars, speechEmotions);
+    }
+
+    /** Applies the retained cues to a cleaned, length-bounded utterance in reading order. */
+    public static List<Segment> splitByEmotion(SpeechUtterance utterance) {
+        String text = utterance.text();
+        List<Cue> cues = utterance.emotions();
+        if (cues.size() < 2) {
+            return List.of(
+                    new Segment(text, cues.isEmpty() ? null : cues.getFirst().emotion()));
+        }
+
+        var words = BreakIterator.getWordInstance(Locale.ROOT);
+        List<Cue> starts = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i < cues.size(); i++) {
+            Cue cue = cues.get(i);
+            boolean last = i == cues.size() - 1;
+            int end = last ? text.length() : cues.get(i + 1).offset();
+            if (isShortSegment(text.substring(cue.offset(), end), words)) {
+                if (!last) continue;
+                if (!starts.isEmpty()) start = starts.removeLast().offset();
+            }
+            starts.add(new Cue(start, cue.emotion()));
+            start = end;
+        }
+
+        List<Segment> segments = new ArrayList<>(starts.size());
+        for (int i = 0; i < starts.size(); ) {
+            Cue cue = starts.get(i++);
+            // A short final fragment must take only its nearest neighbor before equal styles are joined.
+            while (i < starts.size() && starts.get(i).emotion() == cue.emotion()) i++;
+            int end = i < starts.size() ? starts.get(i).offset() : text.length();
+            segments.add(new Segment(text.substring(cue.offset(), end).strip(), cue.emotion()));
+        }
+        return segments;
+    }
+
+    private static boolean isShortSegment(String text, BreakIterator words) {
+        words.setText(text);
+        int count = 0;
+        for (int start = words.first(), end = words.next();
+                end != BreakIterator.DONE;
+                start = end, end = words.next()) {
+            int first = text.codePointAt(start);
+            if (Character.UnicodeScript.of(first) == Character.UnicodeScript.HAN
+                    && text.codePointCount(start, end) >= MIN_HAN_PHRASE_LENGTH) return false;
+            if (Character.isLetterOrDigit(first) && ++count == MIN_SEGMENT_WORDS) return false;
+        }
+        return true;
     }
 
     private static void splitSentence(

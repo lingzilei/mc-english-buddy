@@ -1,7 +1,6 @@
 package dev.friendai.features.social;
 
 import dev.friendai.foundation.speech.SpeechEmotion;
-import dev.friendai.foundation.speech.SpeechUtterance;
 
 /**
  * A bounded affect model: danger and combat override immediately, work focuses, a finished or failed job pulses a
@@ -85,9 +84,8 @@ public final class MoodModel {
         return dangerTicks > 0 || combat;
     }
 
-    /** The listener shows the final delivery of the utterance the audio backend has started. */
-    public void speechStarted(SpeechUtterance utterance) {
-        SpeechEmotion emotion = utterance.lastEmotion();
+    /** The listener shows the delivery style of the clip the audio backend has started. */
+    public void speechStarted(SpeechEmotion emotion) {
         speechMood = emotion == null
                 ? null
                 : switch (emotion) {

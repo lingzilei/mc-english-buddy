@@ -2,6 +2,7 @@ package dev.friendai.features.speech.tts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.friendai.features.speech.tts.SpeechText.Segment;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.speech.SpeechUtterance;
@@ -50,6 +51,96 @@ class SpeechTextTest {
                                 "cccc dddd",
                                 List.of(new Cue(0, SpeechEmotion.CALM), new Cue(5, SpeechEmotion.EXCITED)))),
                 SpeechText.cleanAndSplit(tagged, 9, false, true));
+    }
+
+    @Test
+    void splitsCleanedSentencesIntoClipsAtEmotionChanges() {
+        String text = "[先看] **Just dirt**, but [wait here](https://example.com), look again.";
+        var tagged = new SpeechUtterance(
+                text, List.of(new Cue(0, SpeechEmotion.CALM), new Cue(text.indexOf("wait"), SpeechEmotion.CURIOUS)));
+        assertEquals(
+                List.of(
+                        new Segment("Just dirt, but", SpeechEmotion.CALM),
+                        new Segment("wait here, look again.", SpeechEmotion.CURIOUS)),
+                segments(tagged));
+    }
+
+    @Test
+    void mergesShortFragmentsForwardAndKeepsTwoWordsAsAClip() {
+        String text = "Oh, wait, look there, gems, right behind you!";
+        var tagged = new SpeechUtterance(
+                text,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(text.indexOf("wait"), SpeechEmotion.URGENT),
+                        new Cue(text.indexOf("look"), SpeechEmotion.CURIOUS),
+                        new Cue(text.indexOf("gems"), SpeechEmotion.PROUD),
+                        new Cue(text.indexOf("right"), SpeechEmotion.EXCITED)));
+        assertEquals(
+                List.of(
+                        new Segment("Oh, wait, look there,", SpeechEmotion.CURIOUS),
+                        new Segment("gems, right behind you!", SpeechEmotion.EXCITED)),
+                segments(tagged));
+    }
+
+    @Test
+    void mergesAShortEndingIntoItsPredecessorWithTheLaterEmotion() {
+        String text = "Just dirt, look here, diamonds!";
+        var tagged = new SpeechUtterance(
+                text,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(text.indexOf("look"), SpeechEmotion.CURIOUS),
+                        new Cue(text.indexOf("diamonds"), SpeechEmotion.EXCITED)));
+        assertEquals(
+                List.of(
+                        new Segment("Just dirt,", SpeechEmotion.CALM),
+                        new Segment("look here, diamonds!", SpeechEmotion.EXCITED)),
+                segments(tagged));
+        assertEquals(
+                List.of(new Segment("Oh, diamonds!", SpeechEmotion.EXCITED)),
+                segments(new SpeechUtterance(
+                        "Oh, diamonds!", List.of(new Cue(0, SpeechEmotion.CALM), new Cue(4, SpeechEmotion.EXCITED)))));
+        assertEquals(
+                List.of(new Segment("Yes!", SpeechEmotion.FRIENDLY)),
+                segments(new SpeechUtterance("Yes!", List.of(new Cue(0, SpeechEmotion.FRIENDLY)))));
+    }
+
+    @Test
+    void keepsHanPhrasesWithNoSpacesAndJoinsAShortInterjection() {
+        String text = "都是泥土，哇，发现钻石！";
+        var tagged = new SpeechUtterance(
+                text,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(text.indexOf("哇"), SpeechEmotion.SURPRISED),
+                        new Cue(text.indexOf("发现"), SpeechEmotion.EXCITED)));
+        assertEquals(
+                List.of(new Segment("都是泥土，", SpeechEmotion.CALM), new Segment("哇，发现钻石！", SpeechEmotion.EXCITED)),
+                segments(tagged));
+    }
+
+    @Test
+    void aShortEndingTakesTheNearestClipBeforeEqualStylesAreJoined() {
+        String text = "Just dirt, huh, keep looking, diamonds!";
+        var tagged = new SpeechUtterance(
+                text,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(text.indexOf("huh"), SpeechEmotion.CURIOUS),
+                        new Cue(text.indexOf("keep"), SpeechEmotion.CALM),
+                        new Cue(text.indexOf("diamonds"), SpeechEmotion.EXCITED)));
+        assertEquals(
+                List.of(
+                        new Segment("Just dirt,", SpeechEmotion.CALM),
+                        new Segment("huh, keep looking, diamonds!", SpeechEmotion.EXCITED)),
+                segments(tagged));
+    }
+
+    private static List<Segment> segments(SpeechUtterance tagged) {
+        return SpeechText.cleanAndSplit(tagged, 150, true, true).stream()
+                .flatMap(sentence -> SpeechText.splitByEmotion(sentence).stream())
+                .toList();
     }
 
     @Test

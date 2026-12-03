@@ -16,10 +16,6 @@ public record SpeechUtterance(String text, List<Cue> emotions) {
         return new SpeechUtterance(text, List.of());
     }
 
-    public SpeechEmotion lastEmotion() {
-        return emotions.isEmpty() ? null : emotions.getLast().emotion();
-    }
-
     public SpeechUtterance strip() {
         String stripped = text.stripLeading();
         int start = text.length() - stripped.length();
