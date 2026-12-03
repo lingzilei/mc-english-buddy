@@ -6,6 +6,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 - [ ] In a disposable world configured for English practice, speak one English and one Chinese line using OpenAI recognition. Check the transcript and confirm the optional Chinese hint is visible in chat and silent in narration.
 - [ ] Select OpenAI Realtime with Cedar. Compare it to Cedar in live chat and confirm one full clip plays per utterance. Disconnect the test client's provider connection during separate recognition and synthesis attempts. Check for one retry hint per attempt, and that the original attempt produces no local speech or delayed playback.
+- [ ] Start Live voice in a disposable single-player world. Change from day to night or let a zombie come within eight blocks while staying outside the danger warning threshold. With the mic quiet, verify the changed snapshot alone triggers no speech. Then ask Max what just changed and check the spoken answer against the world.
 
 ## Providers — "Test connection" for each preset
 

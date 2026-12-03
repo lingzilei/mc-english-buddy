@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 
@@ -35,6 +37,8 @@ public final class PushToTalkHandler {
     private final LiveBridgeClient live = LiveBridgeClient.fromEnvironment();
     private final VoiceShortcut shortcut = new VoiceShortcut();
     private final LiveGameAlerts liveGameAlerts = new LiveGameAlerts();
+    private final LiveGameContext liveGameContext = new LiveGameContext();
+    private final LiveGameObservations liveGameObservations = new LiveGameObservations();
     private CompletableFuture<byte[]> micStopping = CompletableFuture.completedFuture(new byte[0]);
     private boolean waitingForLocal;
     private long liveSchedule;
@@ -69,6 +73,19 @@ public final class PushToTalkHandler {
         key = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.friendai.push_to_talk", InputConstants.KEY_V, ClientKeys.category()));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        if (live != null) {
+            ClientSendMessageEvents.CHAT.register(message -> {
+                Minecraft client = Minecraft.getInstance();
+                if (client.level != null && canUseLiveWorld(client))
+                    liveGameObservations.onPlayerChat(client.level, message);
+            });
+            ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+                Minecraft client = Minecraft.getInstance();
+                if (client.level != null && canUseLiveWorld(client)) {
+                    liveGameObservations.onGameMessage(client.level, client.player, message, overlay);
+                }
+            });
+        }
     }
 
     private void tick(Minecraft mc) {
@@ -87,11 +104,11 @@ public final class PushToTalkHandler {
     }
 
     private boolean canUseLive(Minecraft mc) {
-        return session.get() != null
-                && mc.player != null
-                && mc.gui.screen() == null
-                && mc.isWindowActive()
-                && mc.hasSingleplayerServer();
+        return canUseLiveWorld(mc) && mc.gui.screen() == null && mc.isWindowActive();
+    }
+
+    private boolean canUseLiveWorld(Minecraft mc) {
+        return session.get() != null && mc.player != null && mc.hasSingleplayerServer();
     }
 
     private void tickWithLive(Minecraft mc, boolean down) {
@@ -149,8 +166,14 @@ public final class PushToTalkHandler {
             }
         }
         live.tick(now);
-        String warning = liveGameAlerts.observe(mc.player, playable && live.isLive(), now);
+        boolean liveReady = playable && live.isLive();
+        String warning = liveGameAlerts.observe(mc.player, liveReady, now);
         if (warning != null) live.publishWarning(warning);
+        liveGameContext.update(
+                liveReady && mc.level != null && !mc.player.isSpectator(),
+                now,
+                () -> liveGameObservations.capture(mc.player, mc.level, now),
+                live::publishGameContext);
         if (waitingForLocal && playable && down && !live.audioMayStillBeActive()) {
             waitingForLocal = false;
             onPressed(mc);
@@ -390,6 +413,7 @@ public final class PushToTalkHandler {
             waitingForLocal = false;
             shortcut.reset(key != null && key.isDown());
             live.close();
+            liveGameObservations.clearChat();
         }
         captureHook.accept(false);
         if (sessionId.equals(recordingSession) || recordingSession == null) {

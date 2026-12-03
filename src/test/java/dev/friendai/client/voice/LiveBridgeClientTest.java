@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonParser;
 import dev.friendai.testutil.MockHttpServer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,59 @@ class LiveBridgeClientTest {
             }
             assertEquals(VoiceState.Kind.IDLE, VoiceState.current().kind());
             assertNull(VoiceState.current().partial());
+        }
+    }
+
+    @Test
+    void publishesGameplayContextOnlyDuringTheConfirmedLiveGeneration() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            client.publishGameContext("idle");
+            server.enqueue(200, """
+                    {"phase":"connecting","requested":true,"generation":7,"mic_released":false}
+                    """);
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":7,"mic_released":false}
+                    """);
+            client.open(0);
+            client.publishGameContext("connecting");
+            for (int attempt = 0; attempt < 120 && !client.isLive(); attempt++) {
+                client.tick(300);
+                Thread.sleep(10);
+            }
+            assertTrue(client.isLive());
+
+            server.enqueue(503, "unavailable");
+            client.publishGameContext("Health: 14/20.");
+            for (int attempt = 0; attempt < 120 && server.requests().size() < 3; attempt++) {
+                Thread.sleep(10);
+            }
+            assertEquals(3, server.requests().size(), "A live snapshot should reach the bridge");
+            var request = server.requests().get(2);
+            assertEquals("POST", request.method());
+            assertEquals("/game-context", request.path());
+            assertEquals("Bearer test-control-token", request.header("Authorization"));
+            var context = JsonParser.parseString(request.body()).getAsJsonObject();
+            assertEquals(7, context.get("generation").getAsInt());
+            assertEquals(1, context.get("sequence").getAsInt());
+            assertEquals("Health: 14/20.", context.get("summary").getAsString());
+            assertTrue(client.isLive(), "A failed context update must not stop voice");
+
+            server.enqueue(200, """
+                    {"phase":"idle","requested":false,"generation":7,"mic_released":true}
+                    """);
+            client.close();
+            client.publishGameContext("stopping");
+            for (int attempt = 0; attempt < 120 && client.audioMayStillBeActive(); attempt++) {
+                client.tick(300);
+                Thread.sleep(10);
+            }
+            assertFalse(client.audioMayStillBeActive());
+            assertEquals(
+                    1,
+                    server.requests().stream()
+                            .filter(r -> r.path().equals("/game-context"))
+                            .count());
         }
     }
 

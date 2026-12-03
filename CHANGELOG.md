@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+
+- Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
+
 ### Fixed
 
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.
