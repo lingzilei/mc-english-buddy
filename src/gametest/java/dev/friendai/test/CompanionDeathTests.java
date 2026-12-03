@@ -16,6 +16,7 @@ import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.entity.CompanionRenamer;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
@@ -39,8 +40,10 @@ import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.agent.CompanionPerception;
 import dev.friendai.server.agent.chat.ChatRouter;
+import dev.friendai.server.agent.chat.CompanionRouting;
 import dev.friendai.server.agent.perception.PerceptionContext;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
@@ -68,6 +71,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
@@ -595,6 +599,104 @@ public class CompanionDeathTests {
                 "chat and voice say the companion is coming back instead of asking for a summon");
         h.assertValueEqual(
                 gone, List.of("friendai.voice.need_companion"), "with no respawn coming, the summon path is shown");
+        h.succeed();
+    }
+
+    /**
+     * A companion the child renamed is called by its new name while its body is gone: the name kept in the owner's
+     * profile still addresses it, so the child hears that it is coming back rather than nothing at all.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120, environment = "friendai-gametest:respawn_name")
+    public void aRenamedCompanionCalledByNameWhileRespawningSaysItIsComingBack(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var runtime = GameTestSupport.runtime(h);
+        // Other batches can leave live companions in this world. Control guest routing in this batch's config.
+        runtime.config().chat.guestsEnabled = false;
+        var owner = GameTestSupport.onlinePlayer(h, "respawn-renamed", 2.5, 2, 2.5, true);
+        runtime.companionLife().setAutoRespawn(owner.id(), true);
+        CompanionEntity companion = runtime.companions().summon(owner.player());
+        var rename = CompanionRenamer.rename(runtime.profiles(), companion, "Pipkin");
+        h.assertValueEqual(rename.outcome(), CompanionRenamer.Outcome.RENAMED, "fixture: saved companion name");
+        kill(companion, h);
+        owner.drainSystemMessages();
+
+        var nearby = GameTestSupport.onlinePlayer(h, "nearby", 6.5, 2, 2.5, true);
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        runtime.companions().find(owner.id()).isEmpty(), "the dead body must finish unloading"))
+                .thenExecute(() -> {
+                    h.assertTrue(runtime.companions().awaitingRespawn(owner.id()), "replacement is still pending");
+                    h.assertValueEqual(
+                            runtime.companionName(owner.id()), "Pipkin", "the saved name remains after unload");
+                    h.assertTrue(runtime.config().chat.respondToName, "fixture: name addressing is enabled");
+                    h.assertTrue(CompanionRouting.route(runtime, owner.player()).isEmpty(), "fixture: no recipient");
+                    owner.drainSystemMessages();
+                    ChatRouter.onChat(runtime, owner.player(), "Pipkin, where are you?");
+                })
+                .thenWaitUntil(() -> assertNamedRespawnNotice(h, owner, "with no nearby recipient"))
+                .thenExecute(() -> {
+                    var other = runtime.companions().summon(nearby.player());
+                    CompanionRenamer.rename(runtime.profiles(), other, "Juniper");
+                    var sender = owner.player();
+                    other.teleportTo(sender.getX(), sender.getY(), sender.getZ());
+                    runtime.config().chat.guestsEnabled = true;
+                    h.assertValueEqual(
+                            CompanionRouting.route(runtime, owner.player()),
+                            Optional.of(nearby.id()),
+                            "fixture: a different nearby companion is available for guests");
+                    ChatRouter.onChat(runtime, owner.player(), "Pipkin, where are you?");
+                })
+                .thenWaitUntil(() -> assertNamedRespawnNotice(h, owner, "with a different nearby recipient"))
+                .thenExecute(() -> {
+                    runtime.companionLife().setAutoRespawn(owner.id(), false);
+                    runtime.companions().dismiss(nearby.player());
+                    h.getLevel().getServer().getPlayerList().remove(nearby.player());
+                    h.getLevel().getServer().getPlayerList().remove(owner.player());
+                })
+                .thenSucceed();
+    }
+
+    private static void assertNamedRespawnNotice(
+            GameTestHelper h, GameTestSupport.OnlinePlayer owner, String scenario) {
+        h.assertValueEqual(
+                translationKeys(owner.drainSystemMessages()),
+                List.of("friendai.companion.respawning"),
+                "the saved name reaches the respawn notice " + scenario);
+    }
+
+    /**
+     * The respawn search beside an owner at the edge of the loaded world. The loaded chunk offers no ground (the owner
+     * is high in the air), so every ring of the search reaches into chunks that are not loaded. Reading one of them
+     * would make the server load or generate it on the tick thread; the search must skip those columns and leave
+     * every neighbour unloaded.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void theRespawnSearchNeverLoadsAChunkBesideTheOwner(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        ServerConfig.CompanionSection settings = GameTestSupport.runtime(h).config().companion;
+        // Far from every test structure and player, so nothing else keeps these chunks loaded.
+        ChunkPos loaded = new ChunkPos(40_000, 40_000);
+        BlockPos feet = new BlockPos(loaded.getMaxBlockX(), level.getMaxY() - 8, loaded.getMiddleBlockZ());
+        int reach = Math.max(4, settings.respawnFallbackMaxRadius);
+        List<ChunkPos> neighbours = new ArrayList<>();
+        for (int x = (feet.getX() - reach) >> 4; x <= (feet.getX() + reach) >> 4; x++) {
+            for (int z = (feet.getZ() - reach) >> 4; z <= (feet.getZ() + reach) >> 4; z++) {
+                if (x != loaded.x() || z != loaded.z()) neighbours.add(new ChunkPos(x, z));
+            }
+        }
+        h.assertFalse(neighbours.isEmpty(), "the search must reach past the loaded chunk");
+        level.getChunk(loaded.x(), loaded.z());
+        h.assertTrue(level.hasChunkAt(feet), "fixture: the owner's chunk is loaded");
+        for (ChunkPos chunk : neighbours) {
+            h.assertFalse(level.hasChunk(chunk.x(), chunk.z()), "fixture: " + chunk + " must start unloaded");
+        }
+
+        BlockPos spot = CompanionManager.ownerSpawnSpot(level, feet, false, settings, true);
+
+        h.assertTrue(spot == null, "there is no ground anywhere in the loaded chunk, got " + spot);
+        for (ChunkPos chunk : neighbours) {
+            h.assertFalse(level.hasChunk(chunk.x(), chunk.z()), "the search loaded " + chunk);
+        }
         h.succeed();
     }
 

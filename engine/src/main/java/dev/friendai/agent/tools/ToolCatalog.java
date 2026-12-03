@@ -45,10 +45,17 @@ public final class ToolCatalog {
         return meta == null || meta.core() || groups.contains(meta.group());
     }
 
-    /** Hides the only spending tool on a chat turn while leaving remembered market facts queryable. */
-    public boolean visible(String tool, Set<ToolGroup> groups, boolean readOnlyTrading) {
-        return !(readOnlyTrading && tool.equals("trade_item")) && visible(tool, groups);
+    /**
+     * Hides the tools that spend or make something on a chat turn while leaving their group's look-ups reachable: a
+     * question may read remembered market facts and recipes, but "how do I make a torch?" must not craft one with the
+     * companion's materials.
+     */
+    public boolean visible(String tool, Set<ToolGroup> groups, boolean readOnly) {
+        return !(readOnly && ACTS_ON_A_QUESTION.contains(tool)) && visible(tool, groups);
     }
+
+    /** The tools in a group a question unlocks that would act rather than look: buying and crafting. */
+    private static final Set<String> ACTS_ON_A_QUESTION = Set.of("trade_item", "craft_item");
 
     /** Names of the cataloged tools shown when exactly these groups are unlocked, core tools included. */
     public Set<String> namesFor(Set<ToolGroup> groups) {
@@ -66,10 +73,10 @@ public final class ToolCatalog {
         return filter(specs, groups, false);
     }
 
-    public List<ToolSpec> filter(List<ToolSpec> specs, Set<ToolGroup> groups, boolean readOnlyTrading) {
+    public List<ToolSpec> filter(List<ToolSpec> specs, Set<ToolGroup> groups, boolean readOnly) {
         List<ToolSpec> kept = new ArrayList<>();
         for (ToolSpec spec : specs) {
-            if (visible(spec.name(), groups, readOnlyTrading)) {
+            if (visible(spec.name(), groups, readOnly)) {
                 kept.add(spec);
             }
         }
@@ -81,10 +88,10 @@ public final class ToolCatalog {
         return hints(groups, false);
     }
 
-    public List<String> hints(Set<ToolGroup> groups, boolean readOnlyTrading) {
+    public List<String> hints(Set<ToolGroup> groups, boolean readOnly) {
         List<String> lines = new ArrayList<>();
         for (ToolMeta meta : byName.values()) {
-            if (!meta.whenToUse().isBlank() && visible(meta.name(), groups, readOnlyTrading)) {
+            if (!meta.whenToUse().isBlank() && visible(meta.name(), groups, readOnly)) {
                 lines.add(meta.whenToUse());
             }
         }
@@ -113,7 +120,8 @@ public final class ToolCatalog {
 
     /**
      * The groups a question with no action in it starts with: read the world, memory and the inventory, and look up a
-     * recipe, because "how do I make a bed?" is a question a recipe answers better than memory does.
+     * recipe, because "how do I make a bed?" is a question a recipe answers better than memory does. A chat turn reads
+     * these groups through {@link #visible(String, Set, boolean)}, so {@code craft_item} stays hidden.
      */
     public static Set<ToolGroup> questionGroups() {
         return EnumSet.of(ToolGroup.INFO, ToolGroup.MEMORY, ToolGroup.INVENTORY, ToolGroup.CRAFTING);

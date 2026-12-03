@@ -34,13 +34,14 @@ public final class ChatRouter {
         }
         ServerConfig cfg = runtime.config();
         // Pick the recipient first: the name that counts is the one that is going to hear the line, not the
-        // sender's own companion's name. A renamed companion answers to its current name; the configured name
-        // stays the default for a summon and for the "too far" feedback when nobody is in hearing.
+        // sender's own companion's name. A renamed companion answers to its current name; with no body in the world
+        // (dead and waiting to respawn, or never summoned) the name kept in the owner's profile still counts, so a
+        // renamed companion called by name can say it is coming back.
         Optional<UUID> recipient = CompanionRouting.route(runtime, player);
         String name = recipient
                 .flatMap(owner -> nameOf(runtime, owner))
                 .or(() -> nameOf(runtime, player.getUUID()))
-                .orElse(cfg.companion.name);
+                .orElseGet(() -> runtime.companionName(player.getUUID()));
         Optional<String> addressed = addressed(text, name, cfg);
         // An explicit name can still address a nearby companion that a distant owner used to reach as a guest.
         if (addressed.isEmpty()
@@ -62,8 +63,7 @@ public final class ChatRouter {
             } else if (CompanionRouting.hasOwnCompanion(runtime, player)) {
                 player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
             } else if (runtime.companions().awaitingRespawn(player.getUUID())) {
-                // Summoning guidance would send the child to a menu while the companion is already on its way back.
-                player.sendSystemMessage(Component.translatable("friendai.companion.respawning"));
+                sendRespawning(player);
             } else if (cfg.chat.prefix != null
                     && !cfg.chat.prefix.isEmpty()
                     && text.stripLeading().startsWith(cfg.chat.prefix)) {
@@ -71,10 +71,22 @@ public final class ChatRouter {
             }
             return;
         }
+        // A nearby guest recipient with a different name did not match. An explicit call to the owner's own pending
+        // companion still gets its status, even though the normal recipient selection only sees living companions.
+        if (recipient.isPresent()
+                && runtime.companions().awaitingRespawn(player.getUUID())
+                && addressed(text, runtime.companionName(player.getUUID()), cfg).isPresent()) {
+            sendRespawning(player);
+            return;
+        }
         // The optional listen-all setting only targets the speaker's own companion.
         if (cfg.chat.listenAll && CompanionRouting.ownCanHear(runtime, player)) {
             CompanionRouting.deliver(runtime, player, player.getUUID(), text, BrainEvent.Source.CHAT);
         }
+    }
+
+    private static void sendRespawning(ServerPlayer player) {
+        player.sendSystemMessage(Component.translatable("friendai.companion.respawning"));
     }
 
     private static Optional<String> nameOf(ServerRuntime runtime, UUID owner) {

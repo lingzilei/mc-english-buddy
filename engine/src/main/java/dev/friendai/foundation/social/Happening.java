@@ -34,7 +34,12 @@ public record Happening(Kind kind, Importance importance, int tick, String key, 
         HUNGER,
         BIOME,
         STRUCTURE,
-        IDLE;
+        IDLE,
+        /**
+         * A place the companion wrote down on its own, such as the owner's home. It is told once and never stored in
+         * the journal; the kind gives it its own pace among proactive lines.
+         */
+        PLACE;
 
         public boolean situation() {
             return switch (this) {

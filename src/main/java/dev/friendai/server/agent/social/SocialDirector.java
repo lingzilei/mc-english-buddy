@@ -1,5 +1,6 @@
 package dev.friendai.server.agent.social;
 
+import dev.friendai.agent.perception.OwnerProgress;
 import dev.friendai.agent.turn.BrainEvent.SocialOpening;
 import dev.friendai.agent.turn.Persona;
 import dev.friendai.agent.verify.LoopMetrics;
@@ -7,6 +8,7 @@ import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.features.social.CoachRecheck;
 import dev.friendai.features.social.ConversationCadence;
 import dev.friendai.features.social.ProactiveChatFrequency;
 import dev.friendai.features.social.SocialActivity;
@@ -21,6 +23,7 @@ import dev.friendai.features.social.TopicTaste;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.social.Happening;
 import dev.friendai.foundation.social.Happening.Kind;
+import dev.friendai.server.agent.perception.OwnerFocusBuilder;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.world.targeting.Threats;
 import java.util.HashMap;
@@ -51,11 +54,16 @@ public final class SocialDirector {
 
     private record PendingTopic(String topic, long raisedAt) {}
 
+    /** A place the companion wrote down on its own, waiting to be told. */
+    private record PlaceNote(String fact, long noticedAt) {}
+
     private static final class State {
         private final ConversationCadence pace = new ConversationCadence();
         private final HappeningFeed.Observation observation = new HappeningFeed.Observation();
         private final SocialActivity activity = new SocialActivity();
         private final Set<String> attempted = new LinkedHashSet<>();
+        private CoachRecheck<OwnerProgress> coachRecheck;
+        private PlaceNote placeNote;
         private final TopicRing topics;
         private final TopicTaste taste;
         private final Set<String> visits;
@@ -102,6 +110,14 @@ public final class SocialDirector {
         state(owner).pace.workReported(gameTime);
     }
 
+    /**
+     * A place the companion wrote down on its own (the owner's home, a village) is told as one words-only line. Only
+     * the newest waits, so a child trying several beds in a row does not hear a backlog of notices.
+     */
+    public void placeRemembered(UUID owner, String fact, long gameTime) {
+        state(owner).placeNote = new PlaceNote(fact, gameTime);
+    }
+
     public void tick(ServerRuntime runtime) {
         long tick = runtime.server().getTickCount();
         if (tick % LOOK_EVERY_TICKS != 0) return;
@@ -112,7 +128,9 @@ public final class SocialDirector {
             UUID owner = companion.ownerUuid();
             if (owner == null) continue;
             if (tick > 0 && tick % REPORT_EVERY_TICKS == 0) report(runtime, companion, owner, ambient);
-            if (ambient) consider(runtime, companion, owner, frequency, now);
+            if (ambient && !tellPlace(runtime, companion, owner, frequency, now)) {
+                consider(runtime, companion, owner, frequency, now);
+            }
         }
     }
 
@@ -122,10 +140,7 @@ public final class SocialDirector {
         if (!canHear(runtime, companion, player)) return;
         State state = state(owner);
         state.observation.sample(runtime, player, (int) now, frequency, key -> firstVisit(owner, state, key));
-        String configured = runtime.config().companion.language;
-        String language = Persona.usesOwnerLanguage(configured)
-                ? runtime.memory().book(owner).ownerLanguage(owner).orElse("")
-                : configured;
+        String language = language(runtime, owner);
         if (language.isEmpty()) return;
         if (state.pending != null && now - state.pending.raisedAt() > ANSWER_WINDOW_TICKS) {
             state.taste.ignored(state.pending.topic());
@@ -157,7 +172,14 @@ public final class SocialDirector {
         } else if (activeJob || runtime.freeTime().state(owner).on()) {
             return;
         } else if (coachDue(runtime, state, frequency, now, dangerAround)) {
-            coach(runtime, companion, player, state, language, now);
+            OwnerProgress progress = OwnerFocusBuilder.progress(player.level(), player);
+            if (state.coachRecheck != null
+                    && state.coachRecheck.skip(progress, now, runtime.config().coach.unchangedRecheckSec * 20L)) {
+                // Nothing changed since a look the guide chose to stay silent on: skip the paid request, keep the pace.
+                state.pace.coachPassed(now);
+            } else {
+                coach(runtime, companion, player, state, language, now, progress);
+            }
         } else if (state.pace.maySpeak(frequency, now, null, dangerAround)) {
             openTopic(runtime, companion, player, owner, state, language, now);
         }
@@ -173,6 +195,7 @@ public final class SocialDirector {
     /**
      * One look at the owner's progress through the coaching profile: a short line or silence, never a task. A look
      * that cannot start (no model answers the guide) is put off one interval, so it never stands in small talk's way.
+     * The line is held back when free time began while the model was answering.
      */
     private void coach(
             ServerRuntime runtime,
@@ -180,23 +203,86 @@ public final class SocialDirector {
             ServerPlayer player,
             State state,
             String language,
-            long now) {
+            long now,
+            OwnerProgress progress) {
         int speechRevision = state.pace.speechRevision();
         var level = player.level();
+        // A gateway may already have answered by the time opening the turn returns.
+        var look = new CoachRecheck<>(progress, now);
         boolean started = runtime.sessions()
                 .trySocialOpening(
                         player.getUUID(),
                         SocialOpening.coaching(language, state.pace.mayAskQuestion()),
                         () -> runtime.config().coach.enabled
                                 && !ownerJobActive(companion)
+                                && !runtime.freeTime().state(player.getUUID()).on()
                                 && stillOpen(runtime, companion, player, level, state, speechRevision)
                                 && !dangerAround(companion, player),
                         spoken -> {
                             state.activity.line(false);
                             if (TopicBank.asks(spoken)) state.pace.questionDelivered();
-                        });
-        if (started) state.pace.recordCoach(now);
-        else state.pace.coachSkipped(now);
+                        },
+                        look::stayedSilent);
+        if (started) {
+            state.pace.recordCoach(now);
+            state.coachRecheck = look;
+        } else {
+            state.pace.coachSkipped(now);
+        }
+    }
+
+    /**
+     * Tells the owner about a place written down on their behalf, in words only and wherever they are: the line goes
+     * to the owner alone, so distance and dimension do not matter. It shares the proactive cadence and hourly cap, and
+     * a note nobody could tell within the news window is dropped. True when a line started this tick.
+     */
+    private boolean tellPlace(
+            ServerRuntime runtime, CompanionEntity companion, UUID owner, ProactiveChatFrequency frequency, long now) {
+        State state = owners.get(owner);
+        if (state == null || state.placeNote == null) return false;
+        PlaceNote note = state.placeNote;
+        if (now - note.noticedAt() > NEWS_WAIT_TICKS) {
+            state.placeNote = null;
+            return false;
+        }
+        ServerPlayer player = companion.owner().orElse(null);
+        if (player == null || player.getHealth() <= 0 || !companion.isAlive() || !available(player)) return false;
+        String language = language(runtime, owner);
+        if (language.isEmpty()
+                || runtime.sessions()
+                        .brainOf(owner)
+                        .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
+                        .orElse(false)
+                || !state.pace.maySpeak(frequency, now, Kind.PLACE, dangerAround(companion, player))) return false;
+        var opening = new SocialOpening(
+                SocialOpening.Urgency.HIGH,
+                List.of(runtime.sessions().redactor().apply(note.fact())),
+                "",
+                false,
+                language,
+                "",
+                false);
+        boolean started = runtime.sessions()
+                .tryPlaceNotice(
+                        owner,
+                        opening,
+                        () -> runtime.config().chat.ambientSpeech
+                                && companion.isAlive()
+                                && companion.owner().orElse(null) == player
+                                && available(player),
+                        spoken -> state.activity.line(true));
+        if (!started) return false;
+        state.pace.recordAttempt(now, Kind.PLACE);
+        state.placeNote = null;
+        return true;
+    }
+
+    /** The language proactive lines use: the configured one, or the owner's own once it is known; empty until then. */
+    private static String language(ServerRuntime runtime, UUID owner) {
+        String configured = runtime.config().companion.language;
+        return Persona.usesOwnerLanguage(configured)
+                ? runtime.memory().book(owner).ownerLanguage(owner).orElse("")
+                : configured;
     }
 
     /** The delivery checks every proactive line repeats on the server thread just before it is spoken. */

@@ -1,9 +1,11 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
@@ -14,8 +16,11 @@ import dev.friendai.features.interaction.minecraft.task.WaitTask;
 import dev.friendai.features.memory.CompanionDescription;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.OwnerProfile;
+import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.social.TopicBank;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.infrastructure.config.ServerConfig;
+import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.testutil.MockHttpServer;
 import java.util.ArrayList;
@@ -24,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -32,13 +38,17 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.phys.Vec3;
 
 /** The companion may start a line about what happened, with no tools and no invented work. */
 public class SocialOpeningTests {
+    private static final String DAYLIGHT = "friendai-gametest:social_daylight";
+
     private static final class Script implements LlmGateway {
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
         final List<Integer> toolCounts = Collections.synchronizedList(new ArrayList<>());
@@ -54,7 +64,7 @@ public class SocialOpeningTests {
         }
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = DAYLIGHT)
     public void aJournalEntryReachesTheOwnerAsOneToollessLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -90,7 +100,7 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(maxTicks = 300)
+    @GameTest(maxTicks = 300, environment = DAYLIGHT)
     public void anAdvancementLandsInTheJournal(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
         ServerPlayer owner =
@@ -130,7 +140,7 @@ public class SocialOpeningTests {
         book.setOwnerLanguage(owner, language);
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900, environment = DAYLIGHT)
     public void aDeathOpensOneToollessLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         h.setBlock(new BlockPos(8, 2, 8), Blocks.BED.red().defaultBlockState());
@@ -168,7 +178,7 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 3500, environment = DAYLIGHT)
     public void aJournaledCompanionDeathDoesNotRepeatFromCarryFallback(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -226,7 +236,7 @@ public class SocialOpeningTests {
                                 "you died"));
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600, environment = DAYLIGHT)
     public void anOwnerDeathSpeaksOnceOnlyInEarshot(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         GameTestSupport.platformAt(h, 200, 8);
@@ -278,7 +288,7 @@ public class SocialOpeningTests {
      * A threat keeps the line back: with a hostile mob holding the companion while the owner dies, nothing is said;
      * when the threat is gone the held death is spoken once.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = DAYLIGHT)
     public void noUrgentLineWhileAZombieIsOnTheOwner(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var level = h.getLevel();
@@ -341,7 +351,7 @@ public class SocialOpeningTests {
      * Finishing a task is not news: a short task that succeeds through the coordinator adds no journal happening and
      * raises no line about it. A self-raised subject may still arrive — the director's own opener, not a task report.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = DAYLIGHT)
     public void aNormalTaskFinishProducesNoSocialLine(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -381,7 +391,7 @@ public class SocialOpeningTests {
      * batch as the task's report, and a batch that carries an opening has no tools. The report now gets a turn of its
      * own, because no opening is posted for ten seconds after work was reported.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = DAYLIGHT)
     public void noOpeningLandsBesideAFreshWorkReport(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -404,7 +414,7 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1100)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1100, environment = DAYLIGHT)
     public void advancementFactWaitsUntilAnOwnerJobFinishes(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -518,7 +528,7 @@ public class SocialOpeningTests {
     }
 
     /** An empty book still allows a contextual opener, with no example wording or fabricated recollection. */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500, environment = DAYLIGHT)
     public void aFreshRussianOwnerGetsNoInventedMemory(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -695,7 +705,7 @@ public class SocialOpeningTests {
         checkOfflineTopicLanguage(h, "en");
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500, environment = DAYLIGHT)
     public void unavailableModelUsesTheLearnedLanguageInAutoMode(GameTestHelper h) {
         checkOfflineTopicLanguage(h, "zh");
     }
@@ -726,7 +736,7 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = DAYLIGHT)
     public void ordinarySmallTalkDoesNotCompeteWithFreeTimePlanning(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -755,7 +765,7 @@ public class SocialOpeningTests {
      * A fact the owner stated is said back with its source named. The companion may repeat what it was told; it may
      * not present that as something it witnessed.
      */
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500, environment = DAYLIGHT)
     public void anOwnerStatementIsAttributedNotWitnessed(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner =
@@ -799,7 +809,7 @@ public class SocialOpeningTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = DAYLIGHT)
     public void lowHealthStartsOnePrivateDangerTurnWithoutModelTools(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var online = GameTestSupport.onlinePlayer(h, "health", 2, 2, 2, true);
@@ -884,9 +894,7 @@ public class SocialOpeningTests {
 
     /**
      * The guide's periodic look reaches the owner through the active (work) profile, not the event or dialogue
-     * profile, with no game tools, and its prompt carries the owner's own backpack. It shares the reply-cooldown
-     * batch: its neighbours script their own gateways, and a new environment would reorder the batches so that the
-     * default batch starts at dusk.
+     * profile, with no game tools, and its prompt carries the owner's own backpack.
      */
     @GameTest(
             structure = GameTestArenas.ARENA_16,
@@ -1001,6 +1009,237 @@ public class SocialOpeningTests {
                 .thenSucceed();
     }
 
+    /** Answers every request with a line and a call it was never offered, recording what each request offered. */
+    private static final class ForgingScript implements LlmGateway {
+        final List<String> lastLines = Collections.synchronizedList(new ArrayList<>());
+        final List<Integer> toolCounts = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            lastLines.add(messages.isEmpty() ? "" : messages.getLast().text());
+            toolCounts.add(tools.size());
+            ToolCall forged = new ToolCall("forged", "follow", new JsonObject(), "{}", null);
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "I saved your bed as home.", List.of(forged), StopReason.TOOL_USE, new Usage(0, 0)));
+        }
+
+        int placeLines() {
+            synchronized (lastLines) {
+                return (int) lastLines.stream()
+                        .filter(line -> line.contains("[event] social") && line.contains("'home'"))
+                        .count();
+            }
+        }
+    }
+
+    /**
+     * The home the companion writes down on its own reaches a distant owner as one words-only line: no tool is
+     * offered, a call the model types anyway changes nothing, and three beds tried in a row are told once.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 900,
+            environment = "friendai-gametest:social_place_notice")
+    public void anAutomaticHomeIsToldOnceInWordsOnlyToADistantOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var online = GameTestSupport.onlinePlayer(h, "place-notice", 2, 2, 2, true);
+        var nearby = GameTestSupport.onlinePlayer(h, "place-nearby", 8, 2, 8, true);
+        ServerPlayer owner = online.player();
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        ForgingScript script = new ForgingScript();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionEntity companion = CompanionManager.get(runtime.server()).summon(owner);
+        Vec3 stand = h.absoluteVec(new Vec3(9.5, 2, 9.5));
+        companion.teleportTo(stand.x, stand.y, stand.z);
+        companion
+                .executionCoordinator()
+                .start(new StayTask(), "stay", null, false, ExecutionCoordinator.ORIGIN_COMMAND);
+        owner.setNoGravity(true);
+        var nether = runtime.server().getLevel(Level.NETHER);
+        owner.teleportTo(nether, 24.5, 140, 24.5, Set.of(), 0, 0, false);
+
+        boolean[] heard = {false};
+        h.startSequence()
+                .thenExecute(() -> sleepAt(h, owner, 3))
+                .thenWaitUntil(() -> {
+                    heard[0] |= heardLine(online, "I saved your bed as home.");
+                    h.assertTrue(heard[0], "the words reach the owner in another dimension");
+                })
+                // Model cooldown runs on wall-clock time; subsequent beds must be gated by the game-tick cadence.
+                .thenExecute(() -> runtime.config().brain.cooldownMs = 0)
+                .thenIdle(25)
+                .thenExecute(() -> sleepAt(h, owner, 5))
+                .thenIdle(25)
+                .thenExecute(() -> sleepAt(h, owner, 7))
+                .thenIdle(300)
+                .thenExecute(() -> {
+                    BlockPos lastBed = h.absolutePos(new BlockPos(7, 2, 3));
+                    var saved = runtime.placeService()
+                            .book(companion)
+                            .find("home", h.getLevel().dimension().identifier().toString())
+                            .orElseThrow();
+                    h.assertValueEqual(
+                            saved.anchor(),
+                            new Pos(lastBed.getX(), lastBed.getY(), lastBed.getZ()),
+                            "all bed changes were observed");
+                    h.assertValueEqual(script.placeLines(), 1, "three beds in a row are told once");
+                    h.assertFalse(heardLine(nearby, "I saved your bed as home."), "nearby guests do not get the line");
+                    synchronized (script.lastLines) {
+                        for (int i = 0; i < script.lastLines.size(); i++) {
+                            h.assertValueEqual(
+                                    script.toolCounts.get(i), 0, "no request offers a tool: " + script.lastLines);
+                        }
+                    }
+                    h.assertValueEqual(
+                            companion.executionCoordinator().currentToolName(),
+                            "stay",
+                            "a call the model was not offered changes nothing");
+                    runtime.server().getPlayerList().remove(owner);
+                    runtime.server().getPlayerList().remove(nearby.player());
+                })
+                .thenSucceed();
+    }
+
+    private static boolean heardLine(GameTestSupport.OnlinePlayer online, String words) {
+        return online.drainSystemMessages().stream()
+                .anyMatch(line -> line.getString().contains(words));
+    }
+
+    /** Puts a bed at relative (x, 2, 3) and makes it the owner's respawn point. */
+    private static void sleepAt(GameTestHelper h, ServerPlayer owner, int x) {
+        BlockPos bed = h.absolutePos(new BlockPos(x, 2, 3));
+        h.getLevel().setBlockAndUpdate(bed, Blocks.BED.red().defaultBlockState());
+        owner.setRespawnPosition(
+                new ServerPlayer.RespawnConfig(
+                        LevelData.RespawnData.of(h.getLevel().dimension(), bed, 0F, 0F), false),
+                false);
+    }
+
+    /**
+     * The guide does not pay for a look that would only repeat a silent one: with the owner's progress unchanged the
+     * next due looks are skipped, and new progress brings the next look.
+     */
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 6_000,
+            environment = "friendai-gametest:social_guide_recheck")
+    public void theGuideSkipsALookWhileNothingChangedSinceItStayedSilent(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        configureGuideRecheck(runtime);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "coach-unchanged", 2, 2, 2, true)
+                .player();
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        GuideScript script = new GuideScript(CompletableFuture.completedFuture(
+                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(runtime.server()).summon(owner);
+        keepWalking(h, owner);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertValueEqual(script.coachLooks(), 1, "the first look is asked"))
+                .thenExecuteAfter(
+                        1_300,
+                        () -> h.assertValueEqual(
+                                script.coachLooks(), 1, "two intervals later, nothing changed: no new request"))
+                .thenExecute(() -> owner.getInventory().setItem(9, new ItemStack(Items.OAK_LOG, 3)))
+                .thenWaitUntil(() -> h.assertValueEqual(script.coachLooks(), 2, "new progress brings a new look"))
+                .thenExecute(() -> runtime.server().getPlayerList().remove(owner))
+                .thenSucceed();
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 4_000,
+            environment = "friendai-gametest:social_guide_recheck")
+    public void aFailedGuideRequestRetriesAtTheRegularInterval(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        configureGuideRecheck(runtime);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "guide-retry", 2, 2, 2, true).player();
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        GuideScript script = new GuideScript(CompletableFuture.failedFuture(new IllegalStateException("test outage")));
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(runtime.server()).summon(owner);
+        keepWalking(h, owner);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertValueEqual(script.coachLooks(), 1, "the guide tried to look"))
+                .thenWaitUntil(() -> h.assertValueEqual(script.coachLooks(), 2, "a failed look is retried"))
+                .thenExecute(() -> runtime.server().getPlayerList().remove(owner))
+                .thenSucceed();
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 4_000,
+            environment = "friendai-gametest:social_guide_recheck")
+    public void aGuideLineDoesNotSpeakIfFreeTimeStartedDuringItsRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        configureGuideRecheck(runtime);
+        var online = GameTestSupport.onlinePlayer(h, "guide-free-time", 2, 2, 2, true);
+        var owner = online.player();
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        var reply = new CompletableFuture<LlmResponse>();
+        GuideScript script = new GuideScript(reply);
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(runtime.server()).summon(owner);
+        keepWalking(h, owner);
+        String words = "Your next step is a wooden pickaxe.";
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertValueEqual(script.coachLooks(), 1, "a guide reply is pending"))
+                .thenExecute(() -> {
+                    runtime.freeTime()
+                            .start(
+                                    owner.getUUID(),
+                                    dev.friendai.agent.autonomy.FreeTime.Origin.IDLE,
+                                    "",
+                                    System.currentTimeMillis());
+                    h.assertTrue(runtime.freeTime().state(owner.getUUID()).on(), "free time started");
+                    reply.complete(new LlmResponse(words, List.of(), StopReason.END, new Usage(0, 0)));
+                })
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    h.assertFalse(heardLine(online, words), "the guide line is withheld during free time");
+                    runtime.server().getPlayerList().remove(owner);
+                })
+                .thenSucceed();
+    }
+
+    private static void configureGuideRecheck(ServerRuntime runtime) {
+        runtime.config().coach.enabled = true;
+        runtime.config().coach.intervalSec = 30;
+        runtime.config().coach.maxPerHour = 24;
+        // These tests verify game-tick pacing on the sprinting test server.
+        runtime.config().brain.cooldownMs = 0;
+    }
+
+    /** Scripts the first guide reply; unrelated requests and subsequent looks receive silence. */
+    private record GuideScript(CompletableFuture<LlmResponse> first, AtomicInteger looks) implements LlmGateway {
+        GuideScript(CompletableFuture<LlmResponse> first) {
+            this(first, new AtomicInteger());
+        }
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            if (!messages.isEmpty()
+                    && messages.getLast().text().contains("[event] coach")
+                    && looks.incrementAndGet() == 1) {
+                return first;
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        }
+
+        int coachLooks() {
+            return looks.get();
+        }
+    }
+
     private static int coachLooks(Script script) {
         int looks = 0;
         synchronized (script.requests) {
@@ -1011,7 +1250,7 @@ public class SocialOpeningTests {
         return looks;
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500, environment = DAYLIGHT)
     public void standingStillEntersTheJournalAfterOneMinute(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.onlinePlayer(h, "idle", 2, 2, 2, true).player();
@@ -1054,7 +1293,7 @@ public class SocialOpeningTests {
                 "dusk must reach the model through the happenings journal"));
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = DAYLIGHT)
     public void anOwnerWithLowFoodGetsAHungerOpening(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.onlinePlayer(h, "hungry", 2, 2, 2, true).player();
@@ -1086,7 +1325,7 @@ public class SocialOpeningTests {
         return new OpeningFixture(owner, script);
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = DAYLIGHT)
     public void crossingIntoANewBiomeReportsTheActualBiome(GameTestHelper h) {
         var fixture = setupOpening(h, "biome");
         BlockPos target = h.absolutePos(new BlockPos(10, 2, 8));
@@ -1172,7 +1411,7 @@ public class SocialOpeningTests {
                 .thenSucceed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500, environment = DAYLIGHT)
     public void aClosedRouteReportsMovementInsteadOfStandingStill(GameTestHelper h) {
         var fixture = setupOpening(h, "circling");
         var points =

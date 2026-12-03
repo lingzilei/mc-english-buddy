@@ -92,6 +92,7 @@ public final class SpeechRuntime {
     private static volatile SpatialAudio.Mix sourceMix;
     private static ClientSessionId sessionId;
     private static boolean externalPlaybackActive;
+    private static boolean liveRemindersAllowed;
     private static boolean closed;
     private static final SpeechStreamBuffer STREAM = new SpeechStreamBuffer();
     private static long streamSession = -1;
@@ -153,7 +154,7 @@ public final class SpeechRuntime {
 
     /**
      * Speaks a Live bridge announcement while the bridge holds the audio output, in the current voice. It opens no
-     * microphone and shows no subtitle: the bridge captions it. The next hand-over to Live still stops it.
+     * microphone and shows no subtitle: the bridge captions it. Leaving Live cancels any unfinished reminder.
      */
     public static void speakDuringExternalPlayback(String text) {
         speakCentered(text, true);
@@ -162,14 +163,20 @@ public final class SpeechRuntime {
     private static void speakCentered(String text, boolean duringExternal) {
         if (!duringExternal && !allowsLocalPlayback()) return;
         ClientConfig.TtsSection cfg = section();
-        if (cfg == null || !cfg.enabled) {
-            return;
-        }
+        if (cfg == null || !cfg.enabled) return;
+        speakCentered(
+                text,
+                duringExternal,
+                cfg,
+                Minecraft.getInstance().getLanguageManager().getSelected());
+    }
+
+    static void speakCentered(String text, boolean duringExternal, ClientConfig.TtsSection cfg, String gameLanguage) {
         List<String> chunks = SpeechText.cleanAndSplit(text, cfg.maxChars);
         if (chunks.isEmpty()) {
             return;
         }
-        Plan plan = resolve(cfg, false, null, 0, false, SpatialAudio.CENTER);
+        Plan plan = resolve(cfg, gameLanguage, false, null, 0, false, SpatialAudio.CENTER);
         ClientSessionId session = currentSession();
         enqueue(
                 chunks.stream()
@@ -253,26 +260,37 @@ public final class SpeechRuntime {
         }
     }
 
-    /** Gives the real-time voice bridge exclusive playback until it confirms release. Called on the client thread. */
-    public static void setExternalPlaybackActive(boolean active) {
+    /** Called on the client thread. A closing Live request can still hold the microphone, but its reminders must stop. */
+    public static void setLivePlaybackState(boolean audioHeld, boolean live) {
         synchronized (LOCK) {
-            if (closed || sessionId == null || externalPlaybackActive == active) return;
-            externalPlaybackActive = active;
+            if (closed || sessionId == null || (externalPlaybackActive == audioHeld && liveRemindersAllowed == live))
+                return;
+            externalPlaybackActive = audioHeld;
+            liveRemindersAllowed = live;
+            stopPlaybackLocked();
         }
-        if (active) stop();
+        resetStream();
     }
 
     /** Drops what is queued and cuts off what is playing. */
     public static void stop() {
         synchronized (LOCK) {
-            generation++;
-            QUEUE.clear();
-            sourceMix = null;
-            currentPlan = null;
-            speakingEntity = null;
-            SpeechCaption.clear();
-            OUTPUT.stop();
+            stopPlaybackLocked();
         }
+        resetStream();
+    }
+
+    private static void stopPlaybackLocked() {
+        generation++;
+        QUEUE.clear();
+        sourceMix = null;
+        currentPlan = null;
+        speakingEntity = null;
+        SpeechCaption.clear();
+        OUTPUT.stop();
+    }
+
+    private static void resetStream() {
         reportIncompleteStream();
         STREAM.invalidate();
         streamSession = -1;
@@ -299,13 +317,8 @@ public final class SpeechRuntime {
             if (closed) return;
             sessionId = connectedSession;
             externalPlaybackActive = false;
-            generation++;
-            QUEUE.clear();
-            sourceMix = null;
-            currentPlan = null;
-            speakingEntity = null;
-            SpeechCaption.clear();
-            OUTPUT.stop();
+            liveRemindersAllowed = false;
+            stopPlaybackLocked();
         }
     }
 
@@ -314,6 +327,7 @@ public final class SpeechRuntime {
             if (!disconnectedSession.equals(sessionId)) return;
             sessionId = null;
             externalPlaybackActive = false;
+            liveRemindersAllowed = false;
         }
         reportIncompleteStream();
         STREAM.invalidate();
@@ -329,6 +343,7 @@ public final class SpeechRuntime {
             closed = true;
             sessionId = null;
             externalPlaybackActive = false;
+            liveRemindersAllowed = false;
         }
         invalidate();
         OUTPUT.close();
@@ -488,7 +503,7 @@ public final class SpeechRuntime {
     private static void enqueue(List<List<Chunk>> batches, ClientSessionId expectedSession, boolean duringExternal) {
         synchronized (LOCK) {
             if (closed
-                    || (externalPlaybackActive && !duringExternal)
+                    || !playbackAllowedLocked(duringExternal)
                     || expectedSession == null
                     || !expectedSession.equals(sessionId)) {
                 return;
@@ -754,8 +769,12 @@ public final class SpeechRuntime {
             int expectedGeneration, ClientSessionId expectedSession, boolean duringExternal) {
         return expectedGeneration == generation
                 && !closed
-                && (!externalPlaybackActive || duringExternal)
+                && playbackAllowedLocked(duringExternal)
                 && java.util.Objects.equals(expectedSession, sessionId);
+    }
+
+    private static boolean playbackAllowedLocked(boolean duringExternal) {
+        return duringExternal ? liveRemindersAllowed : !externalPlaybackActive;
     }
 
     static boolean allowsLocalPlayback() {
@@ -788,9 +807,26 @@ public final class SpeechRuntime {
             int range,
             boolean directOwner,
             SpatialAudio.Mix initialMix) {
+        return resolve(
+                cfg,
+                Minecraft.getInstance().getLanguageManager().getSelected(),
+                spatial,
+                companionId,
+                range,
+                directOwner,
+                initialMix);
+    }
+
+    private static Plan resolve(
+            ClientConfig.TtsSection cfg,
+            String gameLanguage,
+            boolean spatial,
+            UUID companionId,
+            int range,
+            boolean directOwner,
+            SpatialAudio.Mix initialMix) {
         return new Plan(
-                VoiceConfig.resolveTts(
-                        cfg, Minecraft.getInstance().getLanguageManager().getSelected(), System::getenv),
+                VoiceConfig.resolveTts(cfg, gameLanguage, System::getenv),
                 cfg.volume,
                 cfg.outputDevice,
                 cfg.playback,

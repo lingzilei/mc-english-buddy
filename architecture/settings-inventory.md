@@ -133,6 +133,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Coach | coach.intervalSec | int | 150 | 30..3600 | — | no |
 | Coach | coach.maxPerHour | int | 24 | 0..60 | — | no |
 | Coach | coach.profile | String | null | named profile | — | — |
+| Coach | coach.unchangedRecheckSec | int | 1200 | 30..86400 | — | — |
 | Companion | companion.chunkLoading.enabled | boolean | true |  | companion.chunk_loading | no |
 | Companion | companion.chunkLoading.radius | int | 1 | 0..4 | companion.chunk_radius | yes |
 

@@ -36,8 +36,10 @@ public final class TurnRouter {
      */
     private static final String HAN_ASK = "(?:请|能不能|能|可不可以|可以)";
 
+    private static final String HAN_CLAUSE_START = "(?:^|[，,。！？!?；;：:\\n])\\s*(?:[a-z][a-z0-9_]*[，,：:]?\\s*)?";
+
     private static final Pattern HAN_REQUEST = Pattern.compile(
-            "(?:^|[，,。！？!?；;：:\\n])\\s*(?:[a-z][a-z0-9_]*[，,：:]?\\s*)?(?:(?:你|我们|咱们)\\s*(?:一起\\s*)?)?"
+            HAN_CLAUSE_START + "(?:(?:你|我们|咱们)\\s*(?:一起\\s*)?)?"
                     + "(?:" + HAN_ASK + "\\s*(?:来|去|过来|过去)?\\s*" + HAN_ACTION
                     // A trip somewhere ("你能去下界吗？"), but not a question about where or what.
                     + "|" + HAN_ASK + "\\s*(?:去|到)(?!哪|什么|啥|吗|呢)\\p{IsHan}"
@@ -48,6 +50,28 @@ public final class TurnRouter {
                     + "|(?:来|到|回)(?:到)?\\s*我\\s*(?:这|那)\\s*(?:里|儿|边)|快(?:点)?\\s*(?:过来|回来|来)"
                     + "|(?:来|去|过来|过去)\\s*" + HAN_ACTION + "))",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern HAN_ACTION_WORD = Pattern.compile(HAN_ACTION);
+    /** Help with English itself ("帮我翻译成英语", "苹果英语怎么说") is a conversation, even when it starts with 帮我. */
+    private static final Pattern HAN_LANGUAGE_HELP = Pattern.compile("翻译|怎么说|怎么读|怎么念|怎么拼|什么意思|(?:学|练习)(?:英语|英文)");
+    /**
+     * A trip the child asks to be taken on, with or without a question tone or punctuation from speech recognition:
+     * "带我回家好吗？", "我们回家吧", "带我去矿洞". "你想回家吗？" asks about the companion and is not one.
+     */
+    private static final Pattern HAN_TRIP = Pattern.compile(
+            HAN_CLAUSE_START + "(?:(?:你\\s*)?(?:" + HAN_ASK + "\\s*)?(?:带|领|送|陪)\\s*我\\s*(?:去|回|到)"
+                    + "|(?:(?:我们|咱们)\\s*)?(?:(?:一起|快)\\s*)?回\\s*(?:家|去))",
+            Pattern.CASE_INSENSITIVE);
+    /** Question words that make a line a question without a question mark, as speech recognition writes it. */
+    private static final Pattern HAN_QUESTION = Pattern.compile("什么|啥|怎么|为什么|为啥|哪|谁|几[个点岁]|多少|吗|呢|是不是|有没有|好不好|行不行");
+    /** A remark about how the game is going or how the child feels ("今天真好玩"), which orders nothing. */
+    private static final Pattern HAN_REMARK = Pattern.compile("真|太|好(?:玩|开心|棒|厉害|漂亮|美|酷)|开心|有意思|有趣|喜欢|哈哈|谢谢");
+
+    /** "how do I make a torch?", "how make bed": a recipe question, answered by looking the recipe up, not crafting. */
+    private static final Pattern ENGLISH_RECIPE_QUESTION =
+            Pattern.compile("^how (?:(?:do|can|should|to) )?(?:(?:i|we|you) )?(?:make|craft)\\b");
+
+    private static final Pattern HAN_RECIPE_QUESTION = Pattern.compile("(?:怎么|如何)\\s*(?:制作|合成|做)");
+
     private static final Pattern ACTION_REQUEST = Pattern.compile("^(?:let['’]s|help me(?: to)?)\\s+");
     private static final Pattern ITEM_REQUEST =
             Pattern.compile("^i (?:want|need) (?:(?:you )?to |(?:a|an|some|the|\\d+) )");
@@ -99,8 +123,7 @@ public final class TurnRouter {
     public boolean explicitlyRequestsGameAction(String playerText) {
         if (playerText == null || playerText.isBlank()) return false;
         String text = playerText.length() > MAX_TEXT ? playerText.substring(0, MAX_TEXT) : playerText;
-        if (HAN.matcher(text).find())
-            return !TopicBank.asks(text) || HAN_REQUEST.matcher(text).find();
+        if (HAN.matcher(text).find()) return hanAsksForAction(text);
         text = ENGLISH_ADDRESS.matcher(text.strip().toLowerCase(Locale.ROOT)).replaceFirst("");
         if (vocabulary.isAdviceQuestion(text)) return false;
         var request = ENGLISH_REQUEST.matcher(text);
@@ -198,14 +221,30 @@ public final class TurnRouter {
                     plan(mode, TurnMode.CHAT, s, text, 0, false, false, false),
                     "a question about remembered market facts, not an order");
         }
-        if (question && verbs.isEmpty() && !HAN_REQUEST.matcher(lower).find()) {
+        // Chinese is decided by the same rule that picks the gateway, so the route and the gateway never disagree.
+        boolean han = HAN.matcher(lower).find();
+        boolean hanAction = han && hanAsksForAction(lower);
+        boolean recipeQuestion = han
+                ? !hanAction && HAN_RECIPE_QUESTION.matcher(lower).find()
+                : ENGLISH_RECIPE_QUESTION
+                        .matcher(ENGLISH_ADDRESS.matcher(lower).replaceFirst(""))
+                        .find();
+        if (recipeQuestion) {
+            return new RouteDecision(
+                    TurnMode.CHAT,
+                    EnumSet.of(ToolGroup.CRAFTING),
+                    PlanningDecision.none("recipe question"),
+                    "a recipe lookup",
+                    true);
+        }
+        if (han ? !hanAction : question && verbs.isEmpty()) {
             Set<ToolGroup> chatGroups = ToolCatalog.questionGroups();
             if (groups.contains(ToolGroup.TRADING)) chatGroups.add(ToolGroup.TRADING);
             return new RouteDecision(
                     TurnMode.CHAT,
                     chatGroups,
                     plan(mode, TurnMode.CHAT, s, text, 0, false, false, false),
-                    "a question with no action in it");
+                    han ? "Chinese words with no request for action" : "a question with no action in it");
         }
         int score = kinds + (complex ? 1 : 0) + (planRequest ? 1 : 0);
         if (!s.hasActiveGoal() && score >= GOAL_SCORE) {
@@ -237,6 +276,19 @@ public final class TurnRouter {
                 groups,
                 plan(mode, TurnMode.ACTION, s, text, kinds, complex, planRequest, proposeOnly),
                 "matched " + groups);
+    }
+
+    /**
+     * The one decision whether Chinese words ask the companion to act. Help with English is talk; a trip, a polite
+     * request or a come-here is an order even as a question; any other question, with or without its question mark,
+     * is talk; so is a remark with no action word in it. Everything else stays an order, so an unrecognized Chinese
+     * order keeps its tools.
+     */
+    private static boolean hanAsksForAction(String text) {
+        if (HAN_LANGUAGE_HELP.matcher(text).find()) return false;
+        if (HAN_TRIP.matcher(text).find() || HAN_REQUEST.matcher(text).find()) return true;
+        if (TopicBank.asks(text) || HAN_QUESTION.matcher(text).find()) return false;
+        return !HAN_REMARK.matcher(text).find() || HAN_ACTION_WORD.matcher(text).find();
     }
 
     private PlanningDecision plan(

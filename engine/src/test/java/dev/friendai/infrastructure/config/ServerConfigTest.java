@@ -209,10 +209,14 @@ class ServerConfigTest {
 
         assertEquals(30, config.coach.intervalSec);
         assertEquals(60, config.coach.maxPerHour);
-        assertNull(config.coach.profile);
+        assertEquals("missing", config.coach.profile, "the name is kept for a profile still to be added");
+        assertEquals("main", config.coachProfileName(), "the active profile answers meanwhile");
         assertTrue(
                 problems.contains("coach.profile missing is not a configured profile, using active profile"),
                 problems.toString());
+        config.coach.unchangedRecheckSec = 1;
+        config.validate();
+        assertEquals(30, config.coach.unchangedRecheckSec);
 
         config.coach = null;
         config.validate();

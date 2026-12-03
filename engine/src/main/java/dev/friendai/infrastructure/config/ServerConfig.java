@@ -62,8 +62,18 @@ public class ServerConfig {
         public int intervalSec = 150;
         /** Most looks in any hour; 24 is 3600 / 150, so by default the interval sets the pace and this is a backstop. */
         public int maxPerHour = 24;
-        /** Profile that answers the look; null uses the active (work) profile, because the look has to reason. */
+        /**
+         * Profile that answers the look; null uses the active (work) profile, because the look has to reason. A name
+         * that is not a configured profile is kept, so a profile added later takes over, and the active profile answers
+         * meanwhile.
+         */
         public String profile = null;
+        /**
+         * Seconds before the guide asks again about progress that has not changed since a look it stayed silent on;
+         * until then such a look is skipped without a request. 1,200 s is one in-game day (24,000 ticks): by then
+         * night has come and gone, so the same backpack can call for a different next step.
+         */
+        public int unchangedRecheckSec = 1_200;
     }
 
     /** What the durable log records and how much of it the server keeps. */
@@ -417,8 +427,14 @@ public class ServerConfig {
          */
         public int villageRadius = 80;
 
+        /**
+         * The automatic home and villages. {@code autoRemember} is the older switch that promises "only places added
+         * by hand" when it is off, so it overrides both newer switches: an owner who turned it off before they existed
+         * keeps that promise after the upgrade.
+         */
         public OwnerLandmarks.Settings landmarks() {
-            return new OwnerLandmarks.Settings(enabled && rememberHome, enabled && rememberVillages, villageRadius);
+            boolean automatic = enabled && autoRemember;
+            return new OwnerLandmarks.Settings(automatic && rememberHome, automatic && rememberVillages, villageRadius);
         }
     }
 
@@ -458,6 +474,59 @@ public class ServerConfig {
         ServerConfig c = new ServerConfig();
         c.profiles.put("main", new ProfileConfig());
         return c;
+    }
+
+    /**
+     * The profile that answers the guide's look: {@code coach.profile} when it names a configured profile, else the
+     * active profile. A name with no profile behind it (one still to be added) is kept in the file, not erased.
+     */
+    public String coachProfileName() {
+        String named = coach == null ? null : coach.profile;
+        return named != null && profiles.containsKey(named) ? named : activeProfile;
+    }
+
+    /**
+     * Renames profile {@code from} to {@code to}, keeping its place in the drop-down order, and points every reference
+     * to it at the new name: the active profile and the planner, dialogue, event and guide profiles. The caller has
+     * already checked that {@code from} exists and {@code to} is a free, valid name.
+     */
+    public void renameProfile(String from, String to) {
+        Map<String, ProfileConfig> renamed = new LinkedHashMap<>();
+        profiles.forEach((key, profile) -> renamed.put(key.equals(from) ? to : key, profile));
+        profiles = renamed;
+        if (from.equals(activeProfile)) activeProfile = to;
+        if (agent != null) {
+            if (from.equals(agent.planner)) agent.planner = to;
+            if (from.equals(agent.dialogue)) agent.dialogue = to;
+            if (from.equals(agent.events)) agent.events = to;
+        }
+        if (coach != null && from.equals(coach.profile)) coach.profile = to;
+    }
+
+    /**
+     * Replaces this draft's sections with those of an imported settings file, section by section; a section the file
+     * lacks keeps the draft's own. Profiles come with their active choice when the file names one of them.
+     */
+    public void adoptImported(ServerConfig imported) {
+        if (imported.profiles != null && !imported.profiles.isEmpty()) {
+            profiles = new LinkedHashMap<>(imported.profiles);
+            activeProfile = profiles.containsKey(imported.activeProfile)
+                    ? imported.activeProfile
+                    : profiles.keySet().iterator().next();
+        }
+        if (imported.companion != null) companion = imported.companion;
+        if (imported.chat != null) chat = imported.chat;
+        if (imported.brain != null) brain = imported.brain;
+        if (imported.tasks != null) tasks = imported.tasks;
+        if (imported.memory != null) memory = imported.memory;
+        if (imported.pathing != null) pathing = imported.pathing;
+        if (imported.mining != null) mining = imported.mining;
+        if (imported.places != null) places = imported.places;
+        if (imported.structures != null) structures = imported.structures;
+        if (imported.agent != null) agent = imported.agent;
+        if (imported.autonomy != null) autonomy = imported.autonomy;
+        if (imported.skills != null) skills = imported.skills;
+        if (imported.coach != null) coach = imported.coach;
     }
 
     /** Fills missing sections and clamps ranges. Returns English descriptions of what was fixed, for the log. */
@@ -712,13 +781,15 @@ public class ServerConfig {
         }
         coach.intervalSec = clamp(problems, "coach.intervalSec", coach.intervalSec, 30, 3_600);
         coach.maxPerHour = clamp(problems, "coach.maxPerHour", coach.maxPerHour, 0, 60);
+        coach.unchangedRecheckSec = clamp(problems, "coach.unchangedRecheckSec", coach.unchangedRecheckSec, 30, 86_400);
         if (coach.profile != null) {
             coach.profile = coach.profile.strip();
             if (coach.profile.isEmpty()) {
                 coach.profile = null;
             } else if (!profiles.containsKey(coach.profile)) {
+                // Kept as written: a profile that is still to be added (or was renamed by hand) must not be erased
+                // from the file. coachProfileName() answers with the active profile meanwhile.
                 problems.add("coach.profile " + coach.profile + " is not a configured profile, using active profile");
-                coach.profile = null;
             }
         }
         if (agent.promptBudget != 0) {

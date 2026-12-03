@@ -5,21 +5,29 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.stream.StreamingLlmGateway;
 import dev.friendai.agent.turn.ErrorMessages;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.infrastructure.config.ConfigStores;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.testutil.MockHttpServer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class AgentGatewayFactoryTest {
+    @TempDir
+    Path directory;
+
     @Test
     void eventGatewayUsesTheNamedModelsRequestAndDisappearsOnReload() throws Exception {
         try (var server = new MockHttpServer()) {
@@ -56,6 +64,71 @@ class AgentGatewayFactoryTest {
             factory.reload(config);
             assertNull(factory.events(session));
         }
+    }
+
+    @Test
+    void importedAndRenamedCoachProfileStillUsesItsOwnModel() throws Exception {
+        try (var server = new MockHttpServer()) {
+            var saved = ServerConfig.defaults();
+            saved.profiles.put("main", coachFixture(server, "work-model"));
+            saved.profiles.put("budget", coachFixture(server, "coach-model"));
+            saved.coach.profile = "budget";
+            var gson = new Gson();
+            var imported = ServerConfig.defaults();
+            imported.adoptImported(gson.fromJson(gson.toJson(saved), ServerConfig.class));
+            imported.validate();
+            assertCoachModel(server, imported, "coach-model");
+
+            imported.activeProfile = "budget";
+            imported.renameProfile("budget", "guide");
+            imported.activeProfile = "main";
+            imported.validate();
+            assertCoachModel(server, imported, "coach-model");
+        }
+    }
+
+    @Test
+    void migratedCoachProfileUsesWorkTemporarilyAndItsOwnModelOnceAdded() throws Exception {
+        try (var server = new MockHttpServer()) {
+            Path path = directory.resolve("server.json");
+            Files.writeString(path, """
+                    {"version":26,"activeProfile":"main","profiles":{"main":{}},"coach":{"profile":"budget"}}
+                    """);
+            var store = ConfigStores.server(path);
+            var migrated = store.load();
+            migrated.profiles.put("main", coachFixture(server, "work-model"));
+            assertCoachModel(server, migrated, "work-model");
+
+            migrated.profiles.put("budget", coachFixture(server, "coach-model"));
+            migrated.validate();
+            assertCoachModel(server, migrated, "coach-model");
+        }
+    }
+
+    private static ServerConfig.ProfileConfig coachFixture(MockHttpServer server, String model) {
+        var profile = new ServerConfig.ProfileConfig();
+        profile.provider = "openai_compat";
+        profile.baseUrl = server.baseUrl();
+        profile.model = model;
+        profile.apiKey = "synthetic";
+        return profile;
+    }
+
+    private static void assertCoachModel(MockHttpServer server, ServerConfig config, String expectedModel)
+            throws Exception {
+        var factory = new AgentGatewayFactory();
+        factory.reload(config);
+        server.enqueue(200, """
+                {"choices":[{"message":{"content":"Good work."},"finish_reason":"stop"}]}
+                """);
+        var session = new CompanionSession(UUID.randomUUID(), new MemoryBook());
+        var reply = factory.coach(session)
+                .complete("You are Max.", List.of(Message.user("Offer a tip about our progress.")), List.of())
+                .get(5, TimeUnit.SECONDS);
+
+        assertEquals("Good work.", reply.text());
+        var payload = JsonParser.parseString(server.requests().getLast().body()).getAsJsonObject();
+        assertEquals(expectedModel, payload.get("model").getAsString());
     }
 
     @Test

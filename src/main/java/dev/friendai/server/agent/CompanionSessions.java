@@ -659,6 +659,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             BrainEvent.SocialOpening opening,
             java.util.function.BooleanSupplier mayDeliver,
             java.util.function.Consumer<String> delivered) {
+        return trySocialOpening(owner, opening, mayDeliver, delivered, null);
+    }
+
+    public boolean trySocialOpening(
+            UUID owner,
+            BrainEvent.SocialOpening opening,
+            java.util.function.BooleanSupplier mayDeliver,
+            java.util.function.Consumer<String> delivered,
+            Runnable silent) {
         return entryFor(owner)
                 .map(session -> {
                     LlmGateway gateway = opening.coach()
@@ -668,6 +677,25 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                     : session.gatewayOverride();
                     // A look has no canned fallback line, so without a model it would only spend the cadence.
                     if (opening.coach() && gateway == null) return false;
+                    return session.brain().trySocialOpening(opening, gateway, mayDeliver, delivered, silent);
+                })
+                .orElse(false);
+    }
+
+    /**
+     * Tells the owner, in words only and privately, about a place the companion wrote down on its own. The dialogue
+     * profile answers when there is one; otherwise the work profile does, still without any tool, because the line is
+     * worded by a model and a server without a dialogue profile has no other. A scripted session keeps its script.
+     */
+    public boolean tryPlaceNotice(
+            UUID owner,
+            BrainEvent.SocialOpening opening,
+            java.util.function.BooleanSupplier mayDeliver,
+            java.util.function.Consumer<String> delivered) {
+        return entryFor(owner)
+                .map(session -> {
+                    LlmGateway gateway =
+                            Optional.ofNullable(gateways.dialogue(session)).orElseGet(() -> gateways.main(session));
                     return session.brain().trySocialOpening(opening, gateway, mayDeliver, delivered);
                 })
                 .orElse(false);

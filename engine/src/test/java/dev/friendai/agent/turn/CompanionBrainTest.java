@@ -37,7 +37,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CompanionBrainTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -223,6 +225,131 @@ class CompanionBrainTest {
         List<String> sent = toolNames(gateway.requests.get(0));
         assertFalse(sent.contains("mine_blocks"), sent.toString());
         assertTrue(sent.contains("stop") && sent.contains("request_tools"), sent.toString());
+    }
+
+    /** The tools a child's trip, question and order can reach: places, the recipe look-up and the craft. */
+    private void childToolbox() {
+        tools.available.clear();
+        for (String name : List.of(
+                "stop",
+                "stay",
+                "go_to_place",
+                "find_place",
+                "get_recipe",
+                "craft_item",
+                "give_items",
+                "request_tools")) {
+            tools.available.add(spec(name));
+        }
+        brain.setAgentSettings(() -> new AgentSettings(
+                true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
+    }
+
+    /**
+     * Chinese as a child says it, through the real brain with a dialogue profile configured: a request to go home,
+     * polite or not and with or without punctuation, keeps the work gateway with the place tools on its first request;
+     * a question, a remark or a request for help with English goes to the dialogue profile with no tools.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            work|带我回家好吗？
+            work|我们回家吧？
+            work|带我回家
+            work|我们回家吧
+            work|你能带我回家吗？
+            work|带我去矿洞
+            dialogue|你在做什么
+            dialogue|你在做什么？
+            dialogue|今天真好玩
+            dialogue|你能帮我翻译成英语吗？
+            dialogue|你想带我回家吗？
+            dialogue|你喜欢什么颜色？
+            """)
+    void chineseLinesReachTheGatewayTheirIntentNeeds(String expected, String line) {
+        childToolbox();
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        gateway.enqueue(text("OK."));
+        dialogue.enqueue(text("OK."));
+
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Owner", line, BrainEvent.Source.VOICE));
+
+        if (expected.equals("work")) {
+            assertEquals(1, gateway.requests.size(), line);
+            assertTrue(dialogue.requests.isEmpty(), line);
+            List<String> sent = toolNames(gateway.requests.getFirst());
+            assertTrue(sent.contains("go_to_place") && sent.contains("find_place"), line + ": " + sent);
+        } else {
+            assertEquals(1, dialogue.requests.size(), line);
+            assertTrue(gateway.requests.isEmpty(), line);
+            assertTrue(dialogue.requests.getFirst().tools().isEmpty(), line);
+        }
+    }
+
+    /**
+     * Without a dialogue profile the model can consult the recipe, even when routing is off. A forged craft,
+     * handover or group unlock must leave the tools and inventory unchanged.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            true|怎么做火把？
+            true|火把怎么做
+            true|how do I make a torch?
+            false|怎么做火把？
+            """)
+    void aRecipeQuestionOffersOnlyTheRecipeLookup(boolean routing, String question) {
+        childToolbox();
+        brain.setAgentSettings(() -> new AgentSettings(
+                routing, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
+        gateway.enqueue(calls(
+                "",
+                call("craft", "craft_item"),
+                call("give", "give_items"),
+                requestTools("unlock", "CRAFTING"),
+                call("recipe", "get_recipe")));
+        gateway.enqueue(text("Put coal on a stick."));
+
+        brain.post(said(question));
+
+        assertEquals(2, gateway.requests.size());
+        for (var request : gateway.requests) {
+            assertEquals(List.of("get_recipe"), toolNames(request));
+        }
+        assertEquals(List.of("get_recipe"), tools.executed);
+    }
+
+    /** With a dialogue profile the same question is answered from the model's knowledge, with no tools at all. */
+    @ParameterizedTest
+    @ValueSource(strings = {"怎么做火把？", "how do I make a torch?"})
+    void aRecipeQuestionWithADialogueProfileHasNoTools(String question) {
+        childToolbox();
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        dialogue.enqueue(text("Put coal on a stick."));
+
+        brain.post(said(question));
+
+        assertEquals(1, dialogue.requests.size());
+        assertTrue(dialogue.requests.getFirst().tools().isEmpty());
+        assertTrue(gateway.requests.isEmpty());
+    }
+
+    /** An explicit order to make something still reaches the craft on the work gateway, as before. */
+    @Test
+    void anExplicitOrderToMakeSomethingStillReachesTheCraft() {
+        childToolbox();
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        gateway.enqueue(calls("", requestTools("unlock", "CRAFTING")));
+        gateway.enqueue(calls("", call("make", "craft_item")));
+        gateway.enqueue(text("Here is your torch."));
+
+        brain.post(said("帮我做一个火把"));
+
+        assertTrue(dialogue.requests.isEmpty());
+        assertTrue(toolNames(gateway.requests.getFirst()).contains("request_tools"));
+        assertTrue(toolNames(gateway.requests.get(1)).contains("craft_item"));
+        assertEquals(List.of("craft_item"), tools.executed);
     }
 
     @Test

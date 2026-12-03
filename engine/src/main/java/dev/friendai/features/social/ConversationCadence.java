@@ -119,6 +119,15 @@ public final class ConversationCadence {
         coachFrom = tick;
     }
 
+    /**
+     * A due look skipped because nothing changed since a look the guide stayed silent on. It takes that look's place
+     * in the pacing (the next look waits a whole interval and news keeps its gap after it) but spends no request, so
+     * it counts toward neither hourly cap.
+     */
+    public void coachPassed(long tick) {
+        lastCoach = tick;
+    }
+
     /** A coaching turn started: it counts toward both the coaching cap and the shared proactive cap. */
     public void recordCoach(long tick) {
         attempts.addLast(tick);

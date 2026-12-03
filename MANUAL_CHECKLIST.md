@@ -16,9 +16,12 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] With a controller, open Pause → Companion control → Summon. Address Max at over 256 blocks and from a different dimension by chat, push-to-talk and Live.
 - [ ] With stereo headphones, walk to both sides of Max while a synthesized reply plays, and travel beyond the set range or into another dimension. Check that the reply comes to the centre and remains audible. Adjust subtitle linger and fade in advanced Voice settings and check the displayed durations.
 - [ ] Force sustained packet loss in a disposable Live session and check that the settings page and game HUD show only the network condition while Live remains connected.
+- [ ] With a slow cloud voice, start Live, stay silent until a quiet reminder starts synthesizing, and close Live before it plays: the reminder must not play after the Live indicator clears. Then stop the bridge process while a closing notice waits for the microphone: after about ten seconds the game's audio returns and the notice is not read.
 - [ ] On open speakers, start Live and stay silent until the first quiet reminder. Check that the game reads it once in the companion's voice while the reminder subtitle stays, and that Live does not show the reminder as your words or answer it; on a headset check the same. Stay silent until Live closes and check that the closing sentence plays once after the Live indicator clears.
 
 ## Providers — "Test connection" for each preset
+
+- [ ] In a disposable client profile, export and re-import settings with the guide disabled. Save and check that `coach.enabled` stays false in the saved server settings. Rename the guide's model profile, switch the active profile back to the work model, and check that `coach.profile` carries the new name.
 
 | Preset | Model | Date | Result |
 |---|---|---|---|

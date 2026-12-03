@@ -335,6 +335,79 @@ class ConfigStoresTest {
         assertTrue(json(path).getAsJsonObject("places").get("rememberHome").getAsBoolean());
     }
 
+    /**
+     * An owner who turned automatic places off on schema 26 was promised "only places you add yourself"; after the
+     * upgrade the old switch still keeps the new automatic home and villages off, while their own switches keep their
+     * defaults.
+     */
+    @Test
+    void schema26AutomaticPlacesOffAlsoKeepsHomeAndVillagesOff() throws IOException {
+        Path path = dir.resolve("server-26-places-off.json");
+        Files.writeString(path, "{\"version\":26,\"places\":{\"autoRemember\":false}}");
+        ServerConfig config = ConfigStores.server(path).load();
+
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertFalse(config.places.autoRemember, "the owner's switch survives the upgrade");
+        assertFalse(config.places.landmarks().home(), "no automatic home");
+        assertFalse(config.places.landmarks().villages(), "no automatic villages");
+        assertFalse(json(path).getAsJsonObject("places").get("autoRemember").getAsBoolean());
+    }
+
+    /** A guide profile written into a schema-26 file before that profile exists is kept, and takes over once added. */
+    @Test
+    void schema26KeepsAGuideProfileThatIsNotConfiguredYet() throws IOException {
+        Path path = dir.resolve("server-26-coach-profile.json");
+        Files.writeString(path, """
+                {"version":26,"activeProfile":"main","profiles":{"main":{}},"coach":{"profile":"cheap"}}
+                """);
+        var store = ConfigStores.server(path);
+        ServerConfig config = store.load();
+
+        assertEquals("cheap", config.coach.profile);
+        assertEquals("cheap", json(path).getAsJsonObject("coach").get("profile").getAsString(), "not saved as null");
+        assertEquals("main", config.coachProfileName(), "the work profile answers while it is missing");
+        config.profiles.put("cheap", new ServerConfig.ProfileConfig());
+        assertEquals("cheap", config.coachProfileName(), "the named profile answers once it exists");
+    }
+
+    /** Export then import keeps the guide's switch and profile, as the settings screen's transfer does. */
+    @Test
+    void anImportedSettingsFileCarriesTheGuide() {
+        ServerConfig exported = ServerConfig.defaults();
+        exported.profiles.put("cheap", new ServerConfig.ProfileConfig());
+        exported.coach.enabled = false;
+        exported.coach.profile = "cheap";
+        com.google.gson.Gson gson = new com.google.gson.Gson();
+        ServerConfig imported = gson.fromJson(gson.toJsonTree(exported), ServerConfig.class);
+
+        ServerConfig draft = ServerConfig.defaults();
+        draft.adoptImported(imported);
+
+        assertFalse(draft.coach.enabled, "the guide stays off after the import");
+        assertEquals("cheap", draft.coachProfileName(), "the guide keeps its profile");
+    }
+
+    /** Renaming the guide's profile follows it, so switching the work profile back leaves the guide where it was. */
+    @Test
+    void renamingAProfileKeepsEveryReferenceToIt() {
+        ServerConfig config = ServerConfig.defaults();
+        config.profiles.put("cheap", new ServerConfig.ProfileConfig());
+        config.activeProfile = "cheap";
+        config.coach.profile = "cheap";
+        config.agent.dialogue = "cheap";
+        config.agent.events = "cheap";
+        config.agent.planner = "cheap";
+
+        config.renameProfile("cheap", "budget");
+        config.activeProfile = "main";
+
+        assertEquals(List.of("main", "budget"), List.copyOf(config.profiles.keySet()), "the slot is kept");
+        assertEquals("budget", config.coachProfileName(), "the guide still answers through the renamed profile");
+        assertEquals("budget", config.agent.dialogue);
+        assertEquals("budget", config.agent.events);
+        assertEquals("budget", config.agent.planner);
+    }
+
     @Test
     void schema22GainsThePlannerModeAndKeepsAnOwnersTimeoutAndUnknownFields() throws IOException {
         Path path = dir.resolve("server-22-planner.json");

@@ -1,6 +1,5 @@
 package dev.friendai.server.runtime;
 
-import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.places.minecraft.OwnerLandmarkWatch;
 import dev.friendai.server.net.SkillsViewStream;
@@ -31,7 +30,10 @@ public final class ServerTickPipeline {
         this.landmarks = new OwnerLandmarkWatch(
                 services.placeService(),
                 () -> services.config().places.landmarks(),
-                (owner, text) -> services.sessions().post(owner, new BrainEvent.WorldNotice(text)));
+                // Told as a words-only proactive line under the shared cadence, never as an event a work turn acts on.
+                (owner, text) -> ServerRuntimeRegistry.find(server)
+                        .ifPresent(runtime -> runtime.socialDirector()
+                                .placeRemembered(owner, text, server.overworld().getGameTime())));
     }
 
     public void tick(ServerRuntime runtime) {

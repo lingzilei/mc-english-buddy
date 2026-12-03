@@ -160,6 +160,7 @@ public final class CompanionBrain {
 
     private java.util.function.BooleanSupplier socialDelivery;
     private java.util.function.Consumer<String> socialSpoken;
+    private Runnable socialSilent;
     private LlmGateway proactiveGateway;
 
     private boolean turnSpeechAllowed = true;
@@ -351,9 +352,20 @@ public final class CompanionBrain {
             LlmGateway dialogue,
             java.util.function.BooleanSupplier mayDeliver,
             java.util.function.Consumer<String> delivered) {
+        return trySocialOpening(opening, dialogue, mayDeliver, delivered, null);
+    }
+
+    /** Reports a deliberate silent answer separately from a failed or discarded opening. */
+    public boolean trySocialOpening(
+            BrainEvent.SocialOpening opening,
+            LlmGateway dialogue,
+            java.util.function.BooleanSupplier mayDeliver,
+            java.util.function.Consumer<String> delivered,
+            Runnable silent) {
         if (hasPendingWork() || turnCoolingDown()) return false;
         socialDelivery = mayDeliver;
         socialSpoken = delivered;
+        socialSilent = silent;
         proactiveGateway = dialogue;
         post(opening);
         return true;
@@ -362,6 +374,7 @@ public final class CompanionBrain {
     private void clearSocialOpening() {
         socialDelivery = null;
         socialSpoken = null;
+        socialSilent = null;
         proactiveGateway = null;
     }
 
@@ -831,7 +844,7 @@ public final class CompanionBrain {
                 decision.mode(),
                 goalSource.view(turnCaller),
                 agentSettings.get().promptBudget(),
-                turnSpeechGateway == null && socialDelivery == null
+                turnSpeechGateway == null && socialDelivery == null && !decision.recipeLookupOnly()
                         ? catalog.hints(promptGroups(), decision.mode() == TurnMode.CHAT)
                         : List.of(),
                 placeSource.describe(turnCaller),
@@ -1682,9 +1695,14 @@ public final class CompanionBrain {
                     .toList();
             Set<ToolGroup> groups = promptGroups();
             boolean wordsOnly = wordsOnly();
-            List<ToolSpec> sent = wordsOnly
-                    ? List.of()
-                    : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT));
+            List<ToolSpec> sent = List.of();
+            if (!wordsOnly) {
+                sent = decision.recipeLookupOnly()
+                        ? specs.stream()
+                                .filter(spec -> spec.name().equals("get_recipe"))
+                                .toList()
+                        : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT));
+            }
             // ReplyGuard sanitizes internal names across the full registry, even when routing hid a schema.
             turnToolNames = wordsOnly && !(turnEvent instanceof BrainEvent.BlockerNotice)
                     ? java.util.Set.of()
@@ -2102,6 +2120,9 @@ public final class CompanionBrain {
                     suppressed = filtered.silence() == null
                             ? "empty"
                             : filtered.silence().token();
+                    if (socialSilent != null && filtered.silence() == ReplyGuard.Silence.SENTINEL) {
+                        socialSilent.run();
+                    }
                 }
             }
         }
@@ -2391,6 +2412,9 @@ public final class CompanionBrain {
         String refusal = "The tool " + tool + " was not offered in this request, so nothing was done.";
         if (proposalTurn) {
             return ToolResult.error(refusal + " This turn only presents a plan to the owner, so no work may start.");
+        }
+        if (decision.recipeLookupOnly()) {
+            return ToolResult.error(refusal + " Only the recipe lookup is available for this question.");
         }
         Optional<dev.friendai.agent.tools.ToolMeta> meta = catalog.meta(tool);
         if (meta.isEmpty()) {

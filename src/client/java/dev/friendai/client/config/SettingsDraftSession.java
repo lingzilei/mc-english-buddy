@@ -66,6 +66,18 @@ final class SettingsDraftSession {
         return draftChanged;
     }
 
+    /** Keeps a button's draft edit when the next screen flushes the outgoing widgets. */
+    void syncEditedDraft() {
+        draftChanged = true;
+        boolean previous = applying;
+        applying = true;
+        try {
+            pendingOptions.forEach(Option::forgetPendingValue);
+        } finally {
+            applying = previous;
+        }
+    }
+
     boolean applying() {
         return applying;
     }

@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Speaks the sentence the Live bridge puts in its status {@code announcement}: a quiet reminder while Live still holds
- * the audio, and a closing notice once the game has its own speech back. Only {@code final} and {@code text} decide
+ * the audio, and a closing notice once the bridge confirms microphone release. Only {@code final} and {@code text} decide
  * what happens; {@code kind} is logged, so a kind the bridge adds later is spoken the same way.
  *
  * <p>The bridge numbers announcements upwards and never reuses a number while it runs, so each number is spoken at most
@@ -35,11 +35,10 @@ final class LiveAnnouncements {
     }
 
     /**
-     * Reads one valid bridge status. A closing notice waits for {@link #tick}; a reminder is spoken now, past Live's
-     * hold on the audio, while the game still wants the session. A malformed announcement is logged and ignored so it
-     * cannot end Live.
+     * Reads one valid bridge status. The caller separately confirms microphone release for any closing notice.
+     * A reminder can speak while Live owns the audio. A malformed announcement cannot end Live.
      */
-    void offer(JsonObject status, long now, boolean liveWanted, boolean audioHeld) {
+    void offer(JsonObject status, long now, boolean live) {
         Announcement next;
         try {
             next = read(status);
@@ -59,29 +58,41 @@ final class LiveAnnouncements {
         if (next.afterRelease()) {
             waiting = next;
             waitUntil = now + next.remainingMillis();
-            tick(now, audioHeld);
-        } else if (liveWanted) {
+        } else if (live) {
             voice.speak(next.text(), true);
         } else {
             LOGGER.info("Live announcement {} not spoken: the game already closed Live", next.sequence());
         }
     }
 
-    /** Speaks a waiting closing notice once the game has its audio back, or drops it when the bridge stops showing it. */
-    void tick(long now, boolean audioHeld) {
-        if (waiting == null) return;
-        if (now - waitUntil >= 0) {
-            LOGGER.info("Live announcement {} not spoken: the microphone was not released in time", waiting.sequence());
-            waiting = null;
-        } else if (!audioHeld) {
+    void microphoneReleased(long now) {
+        expire(now);
+        if (waiting != null) {
             Announcement due = waiting;
             waiting = null;
             voice.speak(due.text(), false);
         }
     }
 
+    void expire(long now) {
+        if (waiting != null && now - waitUntil >= 0) {
+            dropWaiting("the microphone was not released in time");
+        }
+    }
+
     /** A new Live request makes an earlier closing notice obsolete. */
     void cancelWaiting() {
+        waiting = null;
+    }
+
+    /**
+     * Drops a waiting closing notice because the bridge's own release signal can no longer arrive. Only a bridge status
+     * that reports the microphone released may let a notice speak; the client's local fallback after lost contact does
+     * not count, since the browser may still hold the microphone and would hear the notice as the child.
+     */
+    void dropWaiting(String reason) {
+        if (waiting == null) return;
+        LOGGER.info("Live announcement {} not spoken: {}", waiting.sequence(), reason);
         waiting = null;
     }
 

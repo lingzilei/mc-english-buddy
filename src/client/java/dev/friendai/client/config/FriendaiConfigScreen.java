@@ -50,7 +50,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -439,6 +438,7 @@ public final class FriendaiConfigScreen {
     }
 
     private static void renameProfile(ServerConfig server, Runnable reopen) {
+        applyPending();
         String from = server.activeProfile;
         String name = profileName.strip();
         if (name.isEmpty()) {
@@ -458,13 +458,9 @@ public final class FriendaiConfigScreen {
             toast(Component.translatable(problem, name));
             return;
         }
-        // Keep the drop-down order: the renamed profile takes the old slot instead of moving to the end.
-        Map<String, ServerConfig.ProfileConfig> renamed = new LinkedHashMap<>();
-        server.profiles.forEach((key, profile) -> renamed.put(key.equals(from) ? name : key, profile));
-        server.profiles = renamed;
-        server.activeProfile = name;
-        if (from.equals(server.agent.planner)) server.agent.planner = name;
+        server.renameProfile(from, name);
         profileName = "";
+        draft.syncEditedDraft();
         toast(Component.translatable("friendai.config.nav.profile_renamed", name));
         reopen.run();
     }
@@ -516,6 +512,7 @@ public final class FriendaiConfigScreen {
      * with every {@code apiKey} replaced by {@value #MASK}. No new dependency: plain Gson over the drafts.
      */
     private static void exportSettings(ClientConfig client, ServerConfig server) {
+        applyPending();
         Path file;
         try {
             file = transferFile();
@@ -548,6 +545,7 @@ public final class FriendaiConfigScreen {
      * without this build's envelope version, and refuses to write a masked key over a real one.
      */
     private static void importSettings(ClientConfig client, ServerConfig server, Runnable reopen) {
+        applyPending();
         Path file;
         try {
             file = transferFile();
@@ -603,11 +601,12 @@ public final class FriendaiConfigScreen {
             ServerConfig importedServer = GSON.fromJson(serverTree, ServerConfig.class);
             if (importedServer != null) {
                 restoreProfileKeys(importedServer, server);
-                applyServerDraft(server, importedServer);
+                server.adoptImported(importedServer);
                 problems.addAll(server.validate());
             }
         }
         draft.lastSaveProblem(problems.isEmpty() ? null : problems.getFirst());
+        draft.syncEditedDraft();
         toast(Component.translatable("friendai.config.nav.imported", file.toString()));
         reopen.run();
     }
@@ -662,28 +661,6 @@ public final class FriendaiConfigScreen {
             ServerConfig.ProfileConfig existing = current.profiles.get(id);
             profile.apiKey = existing == null ? null : existing.apiKey;
         });
-    }
-
-    /** Replaces each section of the live draft; the widgets read the same objects after the rebuild. */
-    private static void applyServerDraft(ServerConfig draft, ServerConfig imported) {
-        if (imported.profiles != null && !imported.profiles.isEmpty()) {
-            draft.profiles = new LinkedHashMap<>(imported.profiles);
-            draft.activeProfile = draft.profiles.containsKey(imported.activeProfile)
-                    ? imported.activeProfile
-                    : draft.profiles.keySet().iterator().next();
-        }
-        if (imported.companion != null) draft.companion = imported.companion;
-        if (imported.chat != null) draft.chat = imported.chat;
-        if (imported.brain != null) draft.brain = imported.brain;
-        if (imported.tasks != null) draft.tasks = imported.tasks;
-        if (imported.memory != null) draft.memory = imported.memory;
-        if (imported.pathing != null) draft.pathing = imported.pathing;
-        if (imported.mining != null) draft.mining = imported.mining;
-        if (imported.places != null) draft.places = imported.places;
-        if (imported.structures != null) draft.structures = imported.structures;
-        if (imported.agent != null) draft.agent = imported.agent;
-        if (imported.autonomy != null) draft.autonomy = imported.autonomy;
-        if (imported.skills != null) draft.skills = imported.skills;
     }
 
     private static String message(Throwable error) {

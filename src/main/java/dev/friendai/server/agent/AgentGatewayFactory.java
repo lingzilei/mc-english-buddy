@@ -113,10 +113,7 @@ public final class AgentGatewayFactory {
      */
     private LlmGateway coachGateway(
             ServerConfig cfg, HttpTransport transport, StreamingHttpTransport streaming, Duration timeout) {
-        // Validation already dropped an unknown coach profile, so null here means the active profile.
-        String name = cfg.coach.profile != null && cfg.profiles.containsKey(cfg.coach.profile)
-                ? cfg.coach.profile
-                : cfg.activeProfile;
+        String name = cfg.coachProfileName();
         dev.friendai.agent.llm.provider.LlmProfile profile;
         try {
             profile = cfg.toLlmProfile(name, System::getenv);

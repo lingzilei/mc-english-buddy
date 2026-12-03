@@ -473,6 +473,56 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                     option("friendai.config.model").pendingValue().equals("edited-main"),
                     "leaving a profile lost its edits"));
         });
+        check(context, "coach settings survive export and import", c -> {
+            c.runOnClient(mc -> {
+                var configuration = FriendaiClient.runtime().configuration();
+                ServerConfig config = server();
+                config.coach.enabled = false;
+                config.coach.profile = "secondary";
+                configuration.saveServer(config);
+                mc.setScreenAndShow(FriendaiConfigScreen.create(new TitleScreen()));
+                set("friendai.config.nav.transfer_path", "coach-settings-test-" + UUID.randomUUID() + ".json");
+                button("friendai.config.nav.export");
+
+                config.coach.enabled = true;
+                config.coach.profile = null;
+                configuration.saveServer(config);
+                mc.setScreenAndShow(FriendaiConfigScreen.create(new TitleScreen()));
+                button("friendai.config.nav.import");
+                require(server().coach.enabled, "import wrote settings before Save");
+            });
+            c.waitTicks(2);
+            c.runOnClient(mc -> {
+                require(screen().pendingChanges(), "the imported settings could not be saved");
+                screen().finishOrSave();
+                require(!server().coach.enabled, "the imported coach switch was lost");
+                require("secondary".equals(server().coach.profile), "the imported coach profile was lost");
+            });
+        });
+        check(context, "renaming the coach profile keeps it independent of the active model", c -> {
+            c.runOnClient(mc -> {
+                ServerConfig config = server();
+                config.coach.profile = "secondary";
+                config.activeProfile = "secondary";
+                FriendaiClient.runtime().configuration().saveServer(config);
+                mc.setScreenAndShow(FriendaiConfigScreen.create(new TitleScreen()));
+                set("friendai.config.nav.profile_name", "guide");
+                button("friendai.config.nav.profile_rename");
+            });
+            c.waitTicks(2);
+            c.runOnClient(mc -> {
+                require(screen().pendingChanges(), "the renamed profile could not be saved");
+                set("friendai.config.profile", "main");
+            });
+            c.waitTicks(2);
+            c.runOnClient(mc -> {
+                screen().finishOrSave();
+                ServerConfig config = server();
+                require("main".equals(config.activeProfile), "the work model did not switch back");
+                require("guide".equals(config.coach.profile), "the coach did not keep its renamed profile");
+                require("secondary-model".equals(config.profiles.get("guide").model), "the renamed model changed");
+            });
+        });
         check(context, "documentation returns to editable settings", c -> {
             c.runOnClient(mc -> set("friendai.config.voice.tts.provider", "elevenlabs"));
             c.waitTicks(2);

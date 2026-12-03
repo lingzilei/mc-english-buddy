@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import org.slf4j.Logger;
@@ -48,7 +49,7 @@ final class LiveBridgeClient {
     private final URI endpoint;
     private final String token;
     private final MicCapture mic;
-    private final Consumer<Boolean> suppressLocalPlayback;
+    private final BiConsumer<Boolean, Boolean> livePlaybackState;
     private final IntSupplier captionFadeMillis;
     private final LiveAnnouncements announcements;
     private CompletableFuture<Void> localRelease;
@@ -72,7 +73,7 @@ final class LiveBridgeClient {
                 endpoint,
                 token,
                 mic,
-                suppressLocalPlayback,
+                (audioHeld, live) -> suppressLocalPlayback.accept(audioHeld),
                 () -> TtsSection.DEFAULT_CAPTION_FADE_MILLIS,
                 (text, duringLive) -> {});
     }
@@ -81,13 +82,13 @@ final class LiveBridgeClient {
             URI endpoint,
             String token,
             MicCapture mic,
-            Consumer<Boolean> suppressLocalPlayback,
+            BiConsumer<Boolean, Boolean> livePlaybackState,
             IntSupplier captionFadeMillis,
             LiveAnnouncements.Voice voice) {
         this.endpoint = endpoint;
         this.token = token;
         this.mic = mic;
-        this.suppressLocalPlayback = suppressLocalPlayback;
+        this.livePlaybackState = livePlaybackState;
         this.captionFadeMillis = captionFadeMillis;
         this.announcements = new LiveAnnouncements(voice);
     }
@@ -116,7 +117,7 @@ final class LiveBridgeClient {
                 uri,
                 token,
                 mic,
-                SpeechRuntime::setExternalPlaybackActive,
+                SpeechRuntime::setLivePlaybackState,
                 () -> FriendaiClient.clientConfig().voice.tts.captionFadeMillis,
                 (text, duringLive) -> {
                     if (duringLive) SpeechRuntime.speakDuringExternalPlayback(text);
@@ -280,6 +281,7 @@ final class LiveBridgeClient {
                 fail();
                 if (failedSince == Long.MIN_VALUE) failedSince = now;
                 if (!micReleased && now - failedSince >= FAILED_POLL_LIMIT * POLL_MS) {
+                    announcements.dropWaiting("the bridge stopped answering before it released the microphone");
                     micReleased = true;
                     generation = 0;
                     show(Phase.ERROR);
@@ -287,7 +289,7 @@ final class LiveBridgeClient {
                 }
             }
         }
-        announcements.tick(now, audioMayStillBeActive());
+        announcements.expire(now);
         if (pending != null || !(engaged() || audioMayStillBeActive()) || now < nextPoll) return;
         nextPoll = now + POLL_MS;
         if (openRequested && now - renewAt >= 0) {
@@ -343,6 +345,7 @@ final class LiveBridgeClient {
             if (requiredString(status, "error").isBlank()) return false;
             micReleased = released;
             fail();
+            if (released) announcements.microphoneReleased(now);
             return true;
         }
         Phase actual = Phase.valueOf(requiredString(status, "phase").toUpperCase(java.util.Locale.ROOT));
@@ -369,7 +372,8 @@ final class LiveBridgeClient {
         } else {
             show(actual, caption, childCaption);
         }
-        announcements.offer(status, now, openRequested, audioMayStillBeActive());
+        announcements.offer(status, now, isLive());
+        if (micReleased) announcements.microphoneReleased(now);
         return true;
     }
 
@@ -413,7 +417,7 @@ final class LiveBridgeClient {
             nextSupervisorPoll = 0;
         }
         boolean occupied = audioMayStillBeActive();
-        suppressLocalPlayback.accept(occupied);
+        livePlaybackState.accept(occupied, isLive());
         if (occupied) {
             VoiceState.Kind kind = isLive()
                     ? VoiceState.Kind.LIVE

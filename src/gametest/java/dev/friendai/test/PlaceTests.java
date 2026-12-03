@@ -13,6 +13,7 @@ import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.places.PlaceCandidate;
+import dev.friendai.features.places.PlaceSettings;
 import dev.friendai.features.places.minecraft.OwnerLandmarkWatch;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.places.Place;
@@ -20,11 +21,20 @@ import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.infrastructure.config.ConfigStores;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -33,15 +43,36 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
 import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.phys.Vec3;
 
 public class PlaceTests {
     private static final class Result implements TaskEventSink {
@@ -678,5 +709,287 @@ public class PlaceTests {
         h.assertTrue(villages.size() == 1 && villages.getFirst().name().equals("village"), "one village: " + villages);
         h.assertTrue(notices.size() == 1 && notices.getFirst().contains("'village'"), "told once: " + notices);
         h.succeed();
+    }
+
+    /** A manual home seen beside an old bed: the same bed used again with another facing is not a new home. */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aManualHomeSurvivesTheOldBedUsedAgainWithAnotherFacing(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        PlaceService places = placeService(companion);
+        String dimension = overworld(h);
+        BlockPos told = h.absolutePos(new BlockPos(10, 2, 10));
+        places.rememberAsOwner(companion, manual("home", dimension, told, owner), 1);
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, new ServerConfig.PlacesSection(), notices);
+
+        sleepIn(h, owner, 4, 4, 0F);
+        // The first look after a start: an old bed only fills in a missing home.
+        watch.observe(owner, companion);
+        sleepIn(h, owner, 4, 4, 90F);
+        watch.observe(owner, companion);
+
+        Place home = places.find(companion, "home", dimension);
+        h.assertTrue(home.anchor().equals(pos(told)), "the home the child placed stays: " + home);
+        h.assertTrue(notices.isEmpty(), "nothing moved, nothing to tell: " + notices);
+        h.succeed();
+    }
+
+    /**
+     * An owner who turned automatic places off before home and villages existed: after the real upgrade from schema
+     * 26 the old switch still keeps the bed and the village out of the book.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void automaticPlacesTurnedOffBeforeTheUpgradeKeepHomeAndVillagesOut(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        ServerConfig migrated = migratedFromSchema26("{\"version\":26,\"places\":{\"autoRemember\":false}}");
+        h.assertFalse(migrated.places.autoRemember, "the owner's choice survives the upgrade");
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, migrated.places, notices);
+        BlockPos corner = h.absolutePos(new BlockPos(0, 1, 0));
+        Runnable undo = fakeVillage(
+                h.getLevel(),
+                owner.blockPosition(),
+                new BoundingBox(
+                        corner.getX(),
+                        corner.getY(),
+                        corner.getZ(),
+                        corner.getX() + 6,
+                        corner.getY() + 6,
+                        corner.getZ() + 6));
+        try {
+            sleepIn(h, owner, 4, 4, 0F);
+            watch.observe(owner, companion);
+            watch.observe(owner, companion);
+        } finally {
+            undo.run();
+        }
+
+        h.assertTrue(
+                placeService(companion).book(companion).all().isEmpty(),
+                "no automatic home or village: "
+                        + placeService(companion).book(companion).all());
+        h.assertTrue(notices.isEmpty(), "nothing to tell: " + notices);
+        h.succeed();
+    }
+
+    /**
+     * Freeing a slot can retry a previously refused village. Leaving and coming back clears a completed visit too.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aVillageCanBeRememberedAfterAFullBookOrAnotherVisit(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        // The owner's real book behind a one-place limit, so the server's shared settings stay untouched.
+        PlaceService places = new PlaceService(
+                GameTestSupport.runtime(h).places()::book, () -> new PlaceSettings(true, true, 1, 16, 6, 1_200));
+        String dimension = overworld(h);
+        Place camp = places.rememberAsOwner(
+                companion, manual("camp", dimension, h.absolutePos(new BlockPos(10, 2, 10)), owner), 1);
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = new OwnerLandmarkWatch(
+                places, new ServerConfig.PlacesSection()::landmarks, (id, text) -> notices.add(text));
+        BlockPos corner = h.absolutePos(new BlockPos(0, 1, 0));
+        Runnable undo = fakeVillage(
+                h.getLevel(),
+                owner.blockPosition(),
+                new BoundingBox(
+                        corner.getX(),
+                        corner.getY(),
+                        corner.getZ(),
+                        corner.getX() + 6,
+                        corner.getY() + 6,
+                        corner.getZ() + 6));
+        try {
+            watch.observe(owner, companion);
+            h.assertTrue(villages(places, companion).isEmpty(), "a full book refuses the village");
+
+            places.forget(places.book(companion), camp.id());
+            watch.observe(owner, companion);
+            List<Place> firstVisit = villages(places, companion);
+            h.assertValueEqual(firstVisit.size(), 1, "freeing a slot while still here lets the village be recorded");
+            h.assertValueEqual(notices.size(), 1, "the first successful recording is announced");
+            places.forget(places.book(companion), firstVisit.getFirst().id());
+
+            Vec3 away = h.absoluteVec(new Vec3(10.5, 2, 10.5));
+            owner.teleportTo(away.x, away.y, away.z);
+            watch.observe(owner, companion);
+            h.assertTrue(villages(places, companion).isEmpty(), "the owner has left the village's pieces");
+            Vec3 back = h.absoluteVec(new Vec3(2.5, 2, 2.5));
+            owner.teleportTo(back.x, back.y, back.z);
+            watch.observe(owner, companion);
+        } finally {
+            undo.run();
+        }
+
+        List<Place> villages = villages(places, companion);
+        h.assertTrue(villages.size() == 1, "the next visit remembers the village: " + villages);
+        h.assertTrue(
+                notices.size() == 2 && notices.getLast().contains("'village'"),
+                "told again on the next visit: " + notices);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void villageVisitsDistinguishDimensionAndStartChunk(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerLevel overworld = h.getLevel();
+        ServerLevel nether = overworld.getServer().getLevel(Level.NETHER);
+        var online = GameTestSupport.onlinePlayer(h, "village-visit", 2.5, 2, 2.5, true);
+        ServerPlayer owner = online.player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        var settings = new ServerConfig.PlacesSection();
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, settings, notices);
+        try {
+            BlockPos here = owner.blockPosition();
+            visitVillage(watch, owner, companion, overworld, here);
+            h.assertValueEqual(notices.size(), 1, "the village in the Overworld is recorded");
+
+            BlockPos inNether = new BlockPos(here.getX(), 80, here.getZ());
+            visitVillage(watch, owner, companion, nether, inNether);
+            h.assertValueEqual(notices.size(), 2, "the same start coordinates in the Nether are a separate village");
+
+            BlockPos farther = inNether.offset(settings.villageRadius + 16, 0, 0);
+            visitVillage(watch, owner, companion, nether, farther);
+            h.assertValueEqual(notices.size(), 3, "another start in the same dimension is a separate village");
+        } finally {
+            overworld.getServer().getPlayerList().remove(owner);
+        }
+        h.succeed();
+    }
+
+    private static void visitVillage(
+            OwnerLandmarkWatch watch, ServerPlayer owner, CompanionEntity companion, ServerLevel level, BlockPos at) {
+        Runnable undo = fakeVillage(level, at, BoundingBox.fromCorners(at.offset(-3, -1, -3), at.offset(3, 1, 3)));
+        try {
+            owner.teleportTo(level, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, Set.of(), 0, 0, false);
+            watch.observe(owner, companion);
+        } finally {
+            undo.run();
+        }
+    }
+
+    /**
+     * With a low view distance the chunk a village starts in can be unloaded while the owner stands in one of its
+     * streets. The look skips that village instead of loading the start chunk every second.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aVillageLookNeverLoadsTheChunkTheVillageStartsIn(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2.5, 2, 2.5);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 7);
+        companion.setOwner(owner.getUUID());
+        List<String> notices = new ArrayList<>();
+        OwnerLandmarkWatch watch = landmarks(companion, new ServerConfig.PlacesSection(), notices);
+        ServerLevel level = h.getLevel();
+        ChunkPos start = new ChunkPos(-40_000, 40_000);
+        h.assertTrue(structureStarts(level, start) == null, "fixture: the start chunk must not be ready");
+        LevelChunk here = level.getChunkAt(owner.blockPosition());
+        Map<Structure, LongSet> references = copyReferences(here);
+        here.addReferenceForStructure(plainsVillage(level), start.pack());
+        try {
+            watch.observe(owner, companion);
+            h.assertTrue(structureStarts(level, start) == null, "the look loaded the village's start chunk");
+        } finally {
+            here.setAllReferences(references);
+        }
+
+        h.assertTrue(villages(placeService(companion), companion).isEmpty(), "an unread village is not remembered");
+        h.assertTrue(notices.isEmpty(), "nothing to tell: " + notices);
+        h.succeed();
+    }
+
+    private static PlaceValues manual(String name, String dimension, BlockPos at, ServerPlayer owner) {
+        return new PlaceValues(
+                name, PlaceKind.HOUSE, "", dimension, pos(at), 8, Set.of(), PlaceSource.MANUAL, owner.getUUID(), "");
+    }
+
+    private static Pos pos(BlockPos block) {
+        return new Pos(block.getX(), block.getY(), block.getZ());
+    }
+
+    private static List<Place> villages(PlaceService places, CompanionEntity companion) {
+        return places.all(companion).stream()
+                .filter(place -> place.kind() == PlaceKind.TRADE)
+                .toList();
+    }
+
+    /** Loads a schema-26 server file through the production store, in a temporary folder removed afterwards. */
+    private static ServerConfig migratedFromSchema26(String json) {
+        try {
+            Path folder = Files.createTempDirectory("friendai-schema26");
+            try {
+                Path file = folder.resolve("friendai-server.json");
+                Files.writeString(file, json);
+                return ConfigStores.server(file).load();
+            } finally {
+                try (var files = Files.walk(folder)) {
+                    for (Path path :
+                            files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        Files.delete(path);
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static Structure plainsVillage(ServerLevel level) {
+        return level.registryAccess()
+                .lookupOrThrow(Registries.STRUCTURE)
+                .getValueOrThrow(BuiltinStructures.VILLAGE_PLAINS);
+    }
+
+    /** The chunk status a vanilla structure lookup requests, queried without loading it. */
+    private static ChunkAccess structureStarts(ServerLevel level, ChunkPos chunk) {
+        return level.getChunkSource().getChunk(chunk.x(), chunk.z(), ChunkStatus.STRUCTURE_STARTS, false);
+    }
+
+    private static Map<Structure, LongSet> copyReferences(LevelChunk chunk) {
+        Map<Structure, LongSet> copy = new HashMap<>();
+        chunk.getAllReferences().forEach((structure, set) -> copy.put(structure, new LongOpenHashSet(set)));
+        return copy;
+    }
+
+    /**
+     * A plains village started in the chunk at {@code at}, with one piece covering {@code box}, so the watch's real
+     * structure lookup finds the owner inside it without generating a village. Returns how to take it away again.
+     */
+    private static Runnable fakeVillage(ServerLevel level, BlockPos at, BoundingBox box) {
+        Structure village = plainsVillage(level);
+        LevelChunk chunk = level.getChunkAt(at);
+        Map<Structure, StructureStart> starts = new HashMap<>(chunk.getAllStarts());
+        Map<Structure, LongSet> references = copyReferences(chunk);
+        StructurePiece piece = new StructurePiece(StructurePieceType.JIGSAW, 0, box) {
+            @Override
+            protected void addAdditionalSaveData(StructurePieceSerializationContext context, CompoundTag tag) {}
+
+            @Override
+            public void postProcess(
+                    WorldGenLevel world,
+                    StructureManager structures,
+                    ChunkGenerator generator,
+                    RandomSource random,
+                    BoundingBox chunkBox,
+                    ChunkPos chunkPos,
+                    BlockPos origin) {}
+        };
+        chunk.setStartForStructure(
+                village, new StructureStart(village, chunk.getPos(), 0, new PiecesContainer(List.of(piece))));
+        chunk.addReferenceForStructure(village, chunk.getPos().pack());
+        return () -> {
+            chunk.setAllStarts(starts);
+            chunk.setAllReferences(references);
+        };
     }
 }

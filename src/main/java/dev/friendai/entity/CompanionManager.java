@@ -281,7 +281,7 @@ public final class CompanionManager {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player != null && player.isAlive()) {
             ServerLevel ownerLevel = player.level();
-            spawn = ownerSpawnSpot(ownerLevel, player, settings, deadline);
+            spawn = ownerSpawnSpot(ownerLevel, player.blockPosition(), player.onGround(), settings, deadline);
             if (spawn != null) {
                 level = ownerLevel;
             } else if (!deadline) {
@@ -333,11 +333,16 @@ public final class CompanionManager {
      * do. At the deadline the owner is usually still in the fight that killed the companion, and the bed or the world
      * spawn can be hundreds of blocks away (a live session: a respawn there, then seven "too far" replies in a row), so
      * the search widens to the configured ring with the relaxed threat radius and then takes the nearest standing cell.
+     * Only loaded columns are read, so a search at the edge of the loaded world never loads or generates a chunk on the
+     * server thread. Public so a GameTest can search beside an unloaded chunk without an owner standing there.
      */
     @Nullable
-    private static BlockPos ownerSpawnSpot(
-            ServerLevel level, ServerPlayer owner, ServerConfig.CompanionSection settings, boolean deadline) {
-        BlockPos feet = owner.blockPosition();
+    public static BlockPos ownerSpawnSpot(
+            ServerLevel level,
+            BlockPos feet,
+            boolean ownerOnGround,
+            ServerConfig.CompanionSection settings,
+            boolean deadline) {
         BlockPos spot = standingSpot(level, feet, 1, OWNER_RESPAWN_RADIUS, settings.respawnThreatRadius);
         if (spot != null || !deadline) return spot;
         spot = standingSpot(
@@ -349,7 +354,7 @@ public final class CompanionManager {
         if (spot == null) spot = standingSpot(level, feet, 1, settings.respawnFallbackMaxRadius, 0);
         if (spot != null) return spot;
         // On a one-block pillar the owner's own cell is the only ground; sharing it still beats a distant bed.
-        return owner.onGround() && standingGround(level, feet) && withinWorld(level, feet) ? feet : null;
+        return ownerOnGround && standingGround(level, feet) && withinWorld(level, feet) ? feet : null;
     }
 
     /**
@@ -379,8 +384,13 @@ public final class CompanionManager {
         return null;
     }
 
+    /**
+     * A loaded column inside the build height and the world border over a harmless floor. The load check comes first:
+     * reading a block of a column that is not loaded makes the server load or generate its chunk and wait for it.
+     */
     private static boolean withinWorld(ServerLevel level, BlockPos pos) {
-        return !level.isOutsideBuildHeight(pos.below())
+        return level.hasChunkAt(pos)
+                && !level.isOutsideBuildHeight(pos.below())
                 && !level.isOutsideBuildHeight(pos.above())
                 && level.getWorldBorder().isWithinBounds(new AABB(pos))
                 && !LevelCellView.hazardous(level.getBlockState(pos.below()));

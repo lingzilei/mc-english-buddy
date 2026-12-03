@@ -99,7 +99,7 @@ public final class OwnerFocusBuilder {
      * The owner's backpack summed per item, and the beginner route steps they reached. Reads only the player's own
      * inventory, advancements and statistics, so it costs a few lookups per prompt. Server thread only.
      */
-    static OwnerProgress progress(ServerLevel level, ServerPlayer player) {
+    public static OwnerProgress progress(ServerLevel level, ServerPlayer player) {
         Map<String, Integer> totals = new HashMap<>();
         for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
             if (!stack.isEmpty()) {

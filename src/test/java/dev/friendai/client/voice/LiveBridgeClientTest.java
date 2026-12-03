@@ -93,7 +93,12 @@ class LiveBridgeClientTest {
     void playerAndCompanionCaptionsUpdateIndependentlyAndEndWithLive() throws InterruptedException {
         try (var server = new MockHttpServer()) {
             var client = new LiveBridgeClient(
-                    server.baseUri(), "test-control-token", mic, ignored -> {}, () -> 600, (text, duringLive) -> {});
+                    server.baseUri(),
+                    "test-control-token",
+                    mic,
+                    (held, live) -> {},
+                    () -> 600,
+                    (text, duringLive) -> {});
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false,
                     "caption":"Ready?","child_caption":"Let's build a house."}
@@ -347,13 +352,41 @@ class LiveBridgeClientTest {
 
     private record Said(String text, boolean duringLive, boolean liveHeldAudio) {}
 
+    @Test
+    void closingLiveRevokesRemindersWhileTheBrowserStillHoldsTheMicrophone() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            record PlaybackState(boolean audioHeld, boolean live) {}
+            var states = new ArrayList<PlaybackState>();
+            var client = new LiveBridgeClient(
+                    server.baseUri(),
+                    "test-control-token",
+                    mic,
+                    (audioHeld, live) -> states.add(new PlaybackState(audioHeld, live)),
+                    () -> 600,
+                    (text, duringLive) -> {});
+            server.enqueue(200, liveStatus("null"));
+            client.open(0);
+            await(() -> {
+                client.tick(0);
+                return client.isLive();
+            });
+            assertEquals(new PlaybackState(true, true), states.getLast());
+
+            server.enqueue(200, closingStatus(false, "null"));
+            client.close();
+
+            assertEquals(new PlaybackState(true, false), states.getLast());
+            assertTrue(client.audioMayStillBeActive());
+        }
+    }
+
     private LiveBridgeClient announcingClient(MockHttpServer server, AtomicBoolean muted, List<Said> said)
             throws InterruptedException {
         var client = new LiveBridgeClient(
                 server.baseUri(),
                 "test-control-token",
                 mic,
-                muted::set,
+                (audioHeld, live) -> muted.set(audioHeld),
                 () -> 600,
                 (text, duringLive) -> said.add(new Said(text, duringLive, muted.get())));
         server.enqueue(200, liveStatus("null"));
@@ -498,6 +531,35 @@ class LiveBridgeClientTest {
             });
             client.tick(2_000);
             assertEquals(List.of(), said, "a notice the bridge no longer shows is not read late");
+        }
+    }
+
+    /**
+     * A bridge that stops answering while a closing notice waits: after about ten seconds the client gives the game
+     * its audio back on its own, but that is not the bridge releasing the browser's microphone, so the notice is
+     * dropped. {@link #aClosingNoticeWaitsForTheReleasedMicrophone} is the explicit-release control.
+     */
+    @Test
+    void aClosingNoticeIsDroppedWhenTheBridgeIsLostBeforeReleasingTheMicrophone() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var muted = new AtomicBoolean();
+            var said = new ArrayList<Said>();
+            var client = announcingClient(server, muted, said);
+            String notice = announcement(9, "closed_quiet", "Live is off now.", true, 20_000);
+            answerNextPoll(server, client, 300, closingStatus(false, notice), closingStatus(false, notice));
+            for (int failure = 0; failure < 100; failure++) server.enqueue(503, "unavailable");
+            long now = 600;
+            for (int step = 0; step < 80 && client.audioMayStillBeActive(); step++, now += 300) {
+                client.tick(now);
+                Thread.sleep(12);
+            }
+            assertFalse(client.audioMayStillBeActive(), "the local fallback gives the game its audio back");
+            for (int step = 0; step < 5; step++, now += 300) {
+                client.tick(now);
+                Thread.sleep(12);
+            }
+            assertTrue(now < 20_300, "the notice's own deadline has not passed, so only the fix can drop it");
+            assertEquals(List.of(), said, "a lost bridge is not a released microphone");
         }
     }
 
