@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
@@ -9,6 +10,12 @@ import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LiveVoiceTurn;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.PlanOptions;
+import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.protocol.DecodeResult;
 import dev.friendai.protocol.ProtocolAccept;
 import dev.friendai.protocol.ProtocolBootstrapCodec;
@@ -39,6 +46,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.level.block.Blocks;
 
 /** Exact owner orders run through the tool registry even when the model is unavailable. */
 public class LocalOrderTests {
@@ -97,15 +105,111 @@ public class LocalOrderTests {
         h.assertTrue(companion.executionCoordinator().stoppedByOrder(), "the owner stop enters the stopped state");
         h.assertTrue(companion.executionCoordinator().currentId() != followOrder, "stop ends the explicit follow task");
         assertMessage(h, owner, "friendai.local_order.stop");
-        ChatRouter.onChat(runtime, owner.player(), "@ 请，过来。");
-        h.assertValueEqual(currentTask(companion), "go_to", "the Chinese come order starts walking to the owner");
-        assertMessage(h, owner, "friendai.local_order.come");
         ChatRouter.onChat(runtime, owner.player(), "@ 等一下。");
         h.assertValueEqual(currentTask(companion), "stay", "the Chinese wait order starts waiting");
         assertMessage(h, owner, "friendai.local_order.stay");
+        ChatRouter.onChat(runtime, owner.player(), "@ 请，过来。");
+        h.assertValueEqual(currentTask(companion), "go_to", "the Chinese come order starts walking to the owner");
+        assertMessage(h, owner, "friendai.local_order.come");
 
         h.runAfterDelay(10, () -> {
             h.assertTrue(requests.isEmpty(), "the movement orders must not send a model request");
+            h.succeed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void waitWhileMiningReachesTheModelWithoutInterrupting(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 76, 16);
+        h.setBlock(5, 77, 2, Blocks.CHERRY_LOG);
+        var owner = GameTestSupport.onlinePlayer(h, "local-mining", 2, 77, 2, true);
+        var runtime = GameTestSupport.runtime(h);
+        var requests = recordRequests(h, owner);
+        var companion = runtime.companions().summon(owner.player());
+        var runner = companion.executionCoordinator();
+        var started = runtime.sessions().runTool(owner.id(), "mine_blocks", "{\"block\":\"cherry_log\",\"count\":1}");
+        h.assertFalse(started.error(), "mining starts: " + started.content());
+        h.assertValueEqual(runner.currentToolName(), "mine_blocks", "mining is active when the owner speaks");
+        int miningTask = runner.currentId();
+
+        ChatRouter.onChat(runtime, owner.player(), "@ 等一下。");
+        h.assertValueEqual(runner.currentId(), miningTask, "a casual wait must keep the running mining task");
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    h.assertValueEqual(requests.size(), 1, "the owner line goes to the model once");
+                    h.assertTrue(
+                            requests.getFirst().getLast().text().contains("等一下。"), "the model sees the original line");
+                })
+                .thenExecute(() -> {
+                    h.assertValueEqual(runner.currentId(), miningTask, "the mining task continues after the wait");
+                    ChatRouter.onChat(runtime, owner.player(), "@ 别动！");
+                    h.assertTrue(runner.stoppedByOrder(), "an explicit stop takes effect immediately");
+                    h.assertTrue(runner.currentId() != miningTask, "the explicit stop ends mining");
+                    assertMessage(h, owner, "friendai.local_order.stop");
+                    h.assertValueEqual(requests.size(), 1, "the explicit stop needs no model request");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void spokenWaitReachesTheModelWhileAPlanWaitsForItsNextAction(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 78, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "local-plan", 2, 79, 2, true);
+        var runtime = GameTestSupport.runtime(h);
+        var requests = recordRequests(h, owner);
+        var companion = runtime.companions().summon(owner.player());
+        var runner = companion.executionCoordinator();
+        ChatRouter.onChat(runtime, owner.player(), "@ follow me");
+        int follow = runner.currentId();
+        var guarded = new QueuedStep(
+                "stay",
+                new JsonObject(),
+                null,
+                List.of(new Guard.HasItem("minecraft:diamond", 64)),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of(),
+                owner.id(),
+                false);
+        long plan = runner.enqueuePlan(
+                "Wait for supplies",
+                List.of(guarded),
+                List.of(context -> new StayTask(200)),
+                new PlanOptions(0, FailurePolicy.ASK, 0, false));
+        h.assertValueEqual(runner.currentId(), follow, "the plan is between actions and only follow is running");
+
+        TestMenuRequests.voice(owner.player(), "Wait a second!");
+        h.assertValueEqual(runner.currentId(), follow, "a casual wait must not start a local stay during the plan");
+        h.succeedWhen(() -> {
+            h.assertTrue(runner.queue().plan(plan).isPresent(), "the pending plan is kept");
+            h.assertValueEqual(requests.size(), 1, "the spoken wait goes to the model once");
+            h.assertTrue(
+                    requests.getFirst().getLast().text().contains("Wait a second!"), "the model sees the transcript");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void idleAndFollowingCompanionsWaitLocally(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 80, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "local-wait", 2, 81, 2, true);
+        var runtime = GameTestSupport.runtime(h);
+        var requests = recordRequests(h, owner);
+        var companion = runtime.companions().summon(owner.player());
+        companion.setFollowMode(false);
+        h.assertTrue(companion.executionCoordinator().current().isEmpty(), "the companion starts idle");
+
+        ChatRouter.onChat(runtime, owner.player(), "@ 等我一下。");
+        h.assertValueEqual(currentTask(companion), "stay", "the idle companion waits");
+        assertMessage(h, owner, "friendai.local_order.stay");
+        ChatRouter.onChat(runtime, owner.player(), "@ follow me");
+        h.assertValueEqual(currentTask(companion), "follow", "the companion is only following");
+        TestMenuRequests.voice(owner.player(), "wait a moment");
+        h.assertValueEqual(currentTask(companion), "stay", "the following companion waits");
+        assertMessage(h, owner, "friendai.local_order.stay");
+
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(requests.isEmpty(), "both wait orders stay local");
             h.succeed();
         });
     }
