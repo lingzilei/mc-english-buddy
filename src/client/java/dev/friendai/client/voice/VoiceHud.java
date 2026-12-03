@@ -155,7 +155,8 @@ public final class VoiceHud {
                 contentX + INDICATOR_WIDTH + INDICATOR_GAP,
                 y + (HEIGHT - font.lineHeight) / 2,
                 withAlpha(textColor, visibility),
-                true);
+                // Vanilla light-grey windows draw dark text without a shadow; a shadow doubles thin glyphs.
+                false);
     }
 
     /** The vanilla window body: a black outline, a light top-left bevel, a grey fill and a dark bottom-right bevel. */
