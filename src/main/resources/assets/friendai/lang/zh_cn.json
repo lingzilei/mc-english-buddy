@@ -362,6 +362,8 @@
   "friendai.config.voice.tts.speak_guests": "朗读发给其他玩家的回复",
   "friendai.config.voice.tts.speech_emotions": "说话带情绪",
   "friendai.config.voice.tts.speech_emotions.tooltip": "伙伴说话时显示相应表情，使用 OpenAI Realtime 朗读时还会改变语气。默认开启，保存后生效。",
+  "friendai.config.voice.tts.captions": "显示字幕",
+  "friendai.config.voice.tts.captions.tooltip": "伙伴说话时在画面下方显示说的内容，实时语音也一样。默认开启，保存后生效。",
   "friendai.config.voice.tts.spatial": "声音来自伙伴所在位置",
   "friendai.config.voice.tts.spatial.tooltip": "从伙伴的位置播放回复，带有左右声道定位，音量随距离衰减。关闭后所有回复都会以满音量居中播放。",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

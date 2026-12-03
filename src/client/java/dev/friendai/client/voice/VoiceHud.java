@@ -71,7 +71,7 @@ public final class VoiceHud {
         }
         Font font = Minecraft.getInstance().font;
         draw(graphics, font, shownText, shownKind, fade);
-        if (state.kind() == VoiceState.Kind.LIVE && state.partial() != null) {
+        if (state.kind() == VoiceState.Kind.LIVE && state.partial() != null && SpeechCaptionHud.enabled()) {
             drawCaption(graphics, font, state.partial(), fade);
         }
     }

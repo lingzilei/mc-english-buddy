@@ -362,6 +362,8 @@
   "friendai.config.voice.tts.speak_guests": "Озвучивать ответы другим игрокам",
   "friendai.config.voice.tts.speech_emotions": "Эмоции в речи",
   "friendai.config.voice.tts.speech_emotions.tooltip": "Показывает эмоции, пока компаньон говорит, и добавляет выразительные интонации с OpenAI Realtime. Включено по умолчанию. Применяется при сохранении.",
+  "friendai.config.voice.tts.captions": "Subtitles",
+  "friendai.config.voice.tts.captions.tooltip": "Show what the companion says at the bottom of the screen while it speaks, also in Live conversations. On by default. Takes effect on save.",
   "friendai.config.voice.tts.spatial": "Голос идёт от компаньона",
   "friendai.config.voice.tts.spatial.tooltip": "Проигрывать реплики из позиции компаньона: панорама слева/справа и затухание с расстоянием. Выключено — все реплики звучат по центру на полной громкости.",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

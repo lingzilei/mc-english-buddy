@@ -184,6 +184,12 @@ final class VoiceSettingsCategory {
                 () -> tts.speechEmotions,
                 value -> tts.speechEmotions = value));
         synthesis.add(booleanOption(
+                "friendai.config.voice.tts.captions",
+                "friendai.config.voice.tts.captions.tooltip",
+                true,
+                () -> tts.captions,
+                value -> tts.captions = value));
+        synthesis.add(booleanOption(
                 "friendai.config.voice.tts.stream",
                 "friendai.config.voice.tts.stream.tooltip",
                 true,

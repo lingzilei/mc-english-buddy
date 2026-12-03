@@ -571,8 +571,10 @@ public final class SpeechRuntime {
                 }
                 QUEUE.playing(work, prefetch);
             }
-            long caption = dev.friendai.client.voice.SpeechCaption.show(
-                    chunk.segment().text(), System.currentTimeMillis());
+            ClientConfig.TtsSection settings = section();
+            long caption = settings != null && settings.captions
+                    ? dev.friendai.client.voice.SpeechCaption.show(chunk.segment().text(), System.currentTimeMillis())
+                    : 0L;
             try {
                 OUTPUT.play(
                         clip,

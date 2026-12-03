@@ -92,6 +92,8 @@ public class ClientConfig {
         public int maxChars = 300;
         public boolean speakGuests = false;
         public boolean speechEmotions = true;
+        /** Subtitles above the hotbar for what the companion says aloud, including Live conversations. */
+        public boolean captions = true;
         /** Replies come from the companion's position; off plays them centred at full volume. */
         public boolean spatial = true;
         /**

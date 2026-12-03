@@ -394,6 +394,7 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.voice.tts.enabled", "voice", "speech", "tts", "speak", "talk"));
         entries.add(
                 basic("friendai.config.voice.tts.speech_emotions", "voice", "expressive", "tone", "expression", "tts"));
+        entries.add(basic("friendai.config.voice.tts.captions", "voice", "subtitles", "captions", "text", "tts"));
         entries.add(basic("friendai.config.voice.tts.provider", "voice", "provider", "tts", "speech"));
         entries.add(basic("friendai.config.voice.tts.local.voice", "voice", "voice", "speaker", "tts"));
         entries.add(basic("friendai.config.voice.tts.volume", "voice", "volume", "loudness"));

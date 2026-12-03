@@ -62,6 +62,14 @@ class SettingsModelTest {
     }
 
     @Test
+    void subtitlesAreABasicVoiceSettingFoundBySearch() {
+        String key = "friendai.config.voice.tts.captions";
+        assertEquals("voice", SettingsModel.entry(key).orElseThrow().category());
+        assertTrue(SettingsModel.show(key, false));
+        assertTrue(SettingsModel.search("subtitles").contains(key));
+    }
+
+    @Test
     void labelWordsMatch() {
         assertTrue(SettingsModel.matches("hearing", HEARING));
         assertTrue(SettingsModel.matches("radius", HEARING));

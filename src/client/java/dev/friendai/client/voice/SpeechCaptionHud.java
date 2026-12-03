@@ -1,6 +1,7 @@
 package dev.friendai.client.voice;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.client.FriendaiClient;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -20,7 +21,14 @@ public final class SpeechCaptionHud {
         HudElementRegistry.addLast(FriendaiMod.id("speech_caption"), SpeechCaptionHud::render);
     }
 
+    /** The player's subtitle switch; Live captions in {@link VoiceHud} follow it too. */
+    static boolean enabled() {
+        var config = FriendaiClient.clientConfig();
+        return config == null || config.voice.tts.captions;
+    }
+
     private static void render(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+        if (!enabled()) return;
         VoiceState.Snapshot live = VoiceState.current();
         if (live.kind() == VoiceState.Kind.LIVE && live.partial() != null) return;
         SpeechCaption.Visible line = SpeechCaption.visible(System.currentTimeMillis());
