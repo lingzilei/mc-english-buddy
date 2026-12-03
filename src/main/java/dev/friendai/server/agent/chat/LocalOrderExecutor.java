@@ -1,5 +1,6 @@
 package dev.friendai.server.agent.chat;
 
+import com.google.gson.JsonObject;
 import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.turn.BrainEvent;
@@ -34,7 +35,12 @@ public final class LocalOrderExecutor {
             runtime.sessions().stopByOwner(companion, "stopped by owner order");
             result = ToolResult.ok("stopped");
         } else {
-            result = runtime.sessions().runTool(owner, order, caller, line.source());
+            ToolCall action = runtime.config().chat.ownerRemote
+                            && owner.equals(sender.getUUID())
+                            && companion.level() != sender.level()
+                    ? crossingOrder(order)
+                    : order;
+            result = runtime.sessions().runTool(owner, action, caller, line.source());
         }
         String confirmationKey = confirmationKey(order, caller.access(), result.error());
         Component confirmation = confirmationKey == null
@@ -62,6 +68,19 @@ public final class LocalOrderExecutor {
             line.liveVoice().fail("The game provided no result. Check the game chat before repeating that request.");
         }
         return true;
+    }
+
+    private static ToolCall crossingOrder(ToolCall order) {
+        String arrival = switch (order.name()) {
+            case "go_to" -> "come";
+            case "follow_player" -> "follow";
+            default -> null;
+        };
+        if (arrival == null) return order;
+        JsonObject arguments = new JsonObject();
+        arguments.addProperty("dimension", "owner");
+        arguments.addProperty("arrival", arrival);
+        return new ToolCall(order.id(), "travel_through_portal", arguments, arguments.toString(), null);
     }
 
     private static String confirmationKey(ToolCall order, AccessLevel access, boolean failed) {

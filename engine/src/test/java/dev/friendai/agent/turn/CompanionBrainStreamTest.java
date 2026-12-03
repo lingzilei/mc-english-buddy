@@ -679,7 +679,7 @@ class CompanionBrainStreamTest {
         CompanionBrain brain = brain(gateway, new FakeToolExecutor(), speaker);
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "hi", BrainEvent.Source.CHAT));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
         assertEquals(1, speaker.streamed.size());
         assertFalse(speaker.streamed.getFirst().last());
         assertFalse(brain.isThinking());

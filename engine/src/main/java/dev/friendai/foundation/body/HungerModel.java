@@ -70,10 +70,20 @@ public final class HungerModel {
      * The caller applies the heal and damage; the model only computes them.
      */
     public TickResult tick(Difficulty difficulty, boolean naturalRegeneration, float health, float maxHealth) {
+        return tick(difficulty, naturalRegeneration, health, maxHealth, true);
+    }
+
+    /** An always-fed companion still follows the world rule for regular natural healing. */
+    public TickResult tick(
+            Difficulty difficulty, boolean naturalRegeneration, float health, float maxHealth, boolean hungerEnabled) {
         float heal = 0.0f;
         float damage = 0.0f;
 
-        if (exhaustion > 4.0f) {
+        if (!hungerEnabled) {
+            food = MAX_FOOD;
+            saturation = 0.0f;
+            exhaustion = 0.0f;
+        } else if (exhaustion > 4.0f) {
             exhaustion -= 4.0f;
             if (saturation > 0.0f) {
                 saturation = clamp(saturation - 1.0f, 0.0f, food);
@@ -110,7 +120,7 @@ public final class HungerModel {
             tickTimer++;
             if (tickTimer >= SLOW_REGEN_INTERVAL) {
                 heal = 1.0f;
-                addExhaustion(6.0f);
+                if (hungerEnabled) addExhaustion(6.0f);
                 tickTimer = 0;
             }
         } else if (food <= 0) {

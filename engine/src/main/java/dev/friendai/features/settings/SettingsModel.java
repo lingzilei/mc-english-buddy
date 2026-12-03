@@ -239,6 +239,7 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.companion.name", "companion", "name", "nickname"));
         entries.add(basic("friendai.config.companion.description", "companion", "description", "personality"));
         entries.add(basic("friendai.config.companion.language", "companion", "language", "locale"));
+        entries.add(advanced("friendai.config.companion.hunger_enabled", "companion", "hunger", "food"));
         entries.add(advanced("friendai.config.companion.hint_language", "companion", "hint", "chinese", "language"));
         entries.add(advanced("friendai.config.companion.respawn_delay", "companion", "respawn", "revive", "wait"));
         entries.add(advanced("friendai.config.companion.respawn_timeout", "companion", "respawn", "revive", "bed"));
@@ -277,6 +278,7 @@ public final class SettingsModel {
                 "quiet",
                 "normal",
                 "chatty"));
+        entries.add(advanced("friendai.config.chat.owner_remote", "chat", "owner", "distance", "dimension"));
         entries.add(advanced("friendai.config.chat.hearing_radius", "chat", "radius", "hearing", "distance", "range"));
         entries.add(advanced("friendai.config.chat.max_reply_chars", "chat", "reply", "length", "chars"));
         entries.add(advanced("friendai.config.chat.guest_cooldown_seconds", "chat", "cooldown", "delay", "guests"));
@@ -395,10 +397,15 @@ public final class SettingsModel {
         entries.add(
                 basic("friendai.config.voice.tts.speech_emotions", "voice", "expressive", "tone", "expression", "tts"));
         entries.add(basic("friendai.config.voice.tts.captions", "voice", "subtitles", "captions", "text", "tts"));
+        entries.add(
+                advanced("friendai.config.voice.tts.caption_linger_ms", "voice", "subtitles", "linger", "duration"));
+        entries.add(advanced("friendai.config.voice.tts.caption_fade_ms", "voice", "subtitles", "fade", "duration"));
         entries.add(basic("friendai.config.voice.tts.provider", "voice", "provider", "tts", "speech"));
         entries.add(basic("friendai.config.voice.tts.local.voice", "voice", "voice", "speaker", "tts"));
         entries.add(basic("friendai.config.voice.tts.volume", "voice", "volume", "loudness"));
         entries.add(basic("friendai.config.voice.tts.spatial", "voice", "spatial", "position", "3d"));
+        entries.add(advanced("friendai.config.voice.tts.spatial_range", "voice", "direction", "distance", "blocks"));
+        entries.add(advanced("friendai.config.voice.tts.spatial_min_volume", "voice", "direction", "audio", "volume"));
         entries.add(basic(
                 "friendai.config.voice.tts.playback", "voice", "playback", "output", "voicechat", "reverb", "physics"));
         entries.add(basic("friendai.config.voice.tts.speak_guests", "voice", "guests", "speak", "tts"));

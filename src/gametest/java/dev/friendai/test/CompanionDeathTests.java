@@ -59,6 +59,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntityTypes;
@@ -66,9 +67,11 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
@@ -396,6 +399,31 @@ public class CompanionDeathTests {
                     h.getLevel().getServer().getPlayerList().remove(owner);
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 260)
+    public void autoRespawnChoosesSafeGroundNearTheOwnerAcrossDimensions(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "respawn-other-world", 2.5, 2, 2.5, true)
+                .player();
+        setRespawnBed(h, owner);
+        CompanionManager manager = GameTestSupport.runtime(h).companions();
+        CompanionEntity companion = manager.summon(owner);
+        ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+        h.assertTrue(nether != null, "a real death in a different dimension is required");
+        var moved = (CompanionEntity) companion.teleport(new TeleportTransition(
+                nether, new Vec3(72.5, 80, 72.5), Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING));
+        h.assertTrue(moved != null && moved.level() == nether, "companion must die in the other dimension");
+        UUID dead = moved.getUUID();
+        moved.hurtServer(nether, nether.damageSources().genericKill(), 1000.0f);
+
+        h.succeedWhen(() -> {
+            var revived = replacement(manager, owner.getUUID(), dead).orElse(null);
+            h.assertTrue(revived != null, "waiting for auto-respawn");
+            h.assertTrue(
+                    revived.level() == owner.level() && revived.distanceTo(owner) < 5,
+                    "the replacement should spawn next to its owner in their current dimension");
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 260)

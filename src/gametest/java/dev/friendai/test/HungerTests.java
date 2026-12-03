@@ -163,6 +163,27 @@ public class HungerTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240, environment = "friendai-gametest:hunger_disabled")
+    public void disablingHungerFeedsAnExistingCompanionWithoutDamageImmunity(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.companion.hungerEnabled = false;
+        runtime.applyConfig(config);
+
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hunger().load(0, 0.0f, 24.0f);
+        c.inventory().setItem(0, new ItemStack(Items.BREAD));
+        c.hurtServer(h.getLevel(), h.getLevel().damageSources().generic(), 4.0f);
+        assertClose(h, c.getHealth(), 16.0f, "damage with hunger disabled");
+        h.runAfterDelay(170, () -> {
+            h.assertValueEqual(c.syncedFood(), HungerModel.MAX_FOOD, "an existing hungry companion stays fed");
+            h.assertValueEqual(c.inventory().countItem(Items.BREAD), 1, "ordinary food was consumed");
+            h.assertTrue(c.getHealth() >= 16.0f, "the companion starved with hunger disabled");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
     public void noPassiveRegenAnyMore(GameTestHelper h) {
         GameTestSupport.platform(h, 10);

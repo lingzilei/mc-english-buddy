@@ -81,6 +81,7 @@ public final class TravelThroughPortalTask implements Task {
     }
 
     private final String targetDimension;
+    private final String arrival;
     private final MoveHelper mover = new MoveHelper(1.0, ARRIVE_IN_PORTAL, false);
     private final MoveHelper outbound = new MoveHelper(1.0, ARRIVE_IN_PORTAL, false);
     private Phase phase = Phase.PREPARE;
@@ -94,7 +95,12 @@ public final class TravelThroughPortalTask implements Task {
     private String outboundName = "";
 
     public TravelThroughPortalTask(String targetDimension) {
+        this(targetDimension, "");
+    }
+
+    public TravelThroughPortalTask(String targetDimension, String arrival) {
         this.targetDimension = targetDimension == null ? "" : targetDimension.strip();
+        this.arrival = arrival;
     }
 
     @Override
@@ -450,8 +456,34 @@ public final class TravelThroughPortalTask implements Task {
             return TaskStatus.FAILED;
         }
         mover.stop(c);
-        summary = "arrived in " + normalize(targetDimension);
+        summary = "arrived in " + where;
         return TaskStatus.SUCCESS;
+    }
+
+    /** Vanilla can replace the body before this runner gets another tick in the portal. */
+    public void continueAfterCrossing(CompanionEntity previous, CompanionEntity body) {
+        if (arrival.isEmpty()
+                || (phase != Phase.ENTER && phase != Phase.TRANSIT)
+                || !dimension(body).equals(normalize(targetDimension))
+                || !(body.level() instanceof ServerLevel level)
+                || !safeLanding(level, body.blockPosition())) {
+            return;
+        }
+        AABB bounds = previous.getBoundingBox();
+        boolean touchedPortal = BlockPos.betweenClosedStream(
+                        BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+                        BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ))
+                .anyMatch(pos -> previous.level().getBlockState(pos).is(Blocks.NETHER_PORTAL));
+        if (!touchedPortal) return;
+        var owner = body.owner().filter(player -> player.level() == level).orElse(null);
+        if (owner == null) return;
+
+        if ("follow".equals(arrival)) {
+            body.setFollowMode(true);
+            body.taskExecution().start(new FollowTask(false), "follow_player");
+        } else {
+            body.taskExecution().start(new GoToTask(owner.position(), false, dimension(body)), "go_to");
+        }
     }
 
     private TaskStatus land(TaskContext c) {
@@ -757,7 +789,11 @@ public final class TravelThroughPortalTask implements Task {
     }
 
     private static String dimension(TaskContext c) {
-        return c.level().dimension().identifier().toString();
+        return dimension(c.companion());
+    }
+
+    private static String dimension(CompanionEntity companion) {
+        return companion.level().dimension().identifier().toString();
     }
 
     private static String normalize(String dimension) {
@@ -809,6 +845,6 @@ public final class TravelThroughPortalTask implements Task {
 
     @Override
     public String saveData() {
-        return targetDimension;
+        return arrival.isEmpty() ? targetDimension : targetDimension + "," + arrival;
     }
 }

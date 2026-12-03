@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.friendai.features.speech.SpatialAudio;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -49,15 +48,10 @@ class PlaybackBackendsTest {
     }
 
     @Test
-    void aPrivateReplyUsesTheConfiguredBackendWhenTheCompanionIsAudible() {
-        var nearby = SpatialAudio.mix(0, 0, 0, 0, 8, 0, 0, 16);
-        var outOfRange = SpatialAudio.mix(0, 0, 0, 0, 20, 0, 0, 16);
-        assertEquals(PlaybackBackends.VOICECHAT, PlaybackBackends.choose("auto", true, true, true, nearby));
-        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("builtin", true, true, true, nearby));
-        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", false, true, true, nearby));
-        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", true, false, true, nearby));
-        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", true, true, true, outOfRange));
-        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", true, true, true, null));
+    void aDirectOwnerReplyUsesTheBackendThatCanKeepPlayingWhenTheEntityLeaves() {
+        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", true, true, true));
+        assertEquals(PlaybackBackends.BUILTIN, PlaybackBackends.choose("auto", true, false, true));
+        assertEquals(PlaybackBackends.VOICECHAT, PlaybackBackends.choose("auto", true, true, false));
     }
 
     @Test

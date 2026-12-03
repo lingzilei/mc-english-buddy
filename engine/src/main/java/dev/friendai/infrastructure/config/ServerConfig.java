@@ -28,7 +28,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 26;
+    public static final int VERSION = 27;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -139,6 +139,8 @@ public class ServerConfig {
         /** concise, balanced or expressive: how the companion talks, never what it may say or do. */
         public String interactionStyle = InteractionStyle.BALANCED.configValue();
 
+        public boolean hungerEnabled = true;
+
         public ChunkLoadingSection chunkLoading = new ChunkLoadingSection();
         public int respawnDelaySec = DEFAULT_RESPAWN_DELAY_SEC;
         public int respawnTimeoutSec = DEFAULT_RESPAWN_TIMEOUT_SEC;
@@ -195,6 +197,7 @@ public class ServerConfig {
         public String prefix = "@";
         public boolean respondToName = true;
         public boolean listenAll = false;
+        public boolean ownerRemote = true;
         public int maxReplyChars = 256;
         public boolean guestsEnabled = true;
         public int hearingRadius = CompanionPicker.MAX_NEARBY_RADIUS;

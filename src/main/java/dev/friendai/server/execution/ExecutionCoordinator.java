@@ -1007,6 +1007,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         queueDriver.addFactory(jobId, factory);
     }
     /** Starts a direct task, freezing an active queue job so it can resume afterwards. */
+    @Override
     public int start(Task task, String toolName) {
         return start(task, toolName, null, false);
     }

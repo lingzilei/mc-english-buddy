@@ -17,7 +17,6 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,7 +28,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -55,7 +53,7 @@ public final class CompanionManager {
             List<dev.friendai.features.crafting.StationLease.Kept> leases,
             ExecutionCoordinator.DeliveryDeathCarry delivery) {}
 
-    private record PendingDeath(UUID entity, ResourceKey<Level> dimension, long tick) {}
+    private record PendingDeath(UUID entity, long tick) {}
 
     private final MinecraftServer server;
     private ServerRuntime runtime;
@@ -167,11 +165,7 @@ public final class CompanionManager {
                                         .filter(java.util.Objects::nonNull)
                                         .collect(java.util.stream.Collectors.toUnmodifiableSet()))));
         pendingDeaths.put(
-                owner,
-                new PendingDeath(
-                        companion.getUUID(),
-                        level.dimension(),
-                        server.overworld().getGameTime()));
+                owner, new PendingDeath(companion.getUUID(), server.overworld().getGameTime()));
         String notice = canAutoRespawn(owner, runtime().companionLife())
                 ? "friendai.companion.died.auto_respawn"
                 : "friendai.companion.died";
@@ -263,7 +257,7 @@ public final class CompanionManager {
             if (elapsed < delay || (elapsed != timeout && (elapsed - delay) % SharedConstants.TICKS_PER_SECOND != 0)) {
                 continue;
             }
-            if (tryRespawn(owner, life, death.dimension(), settings.respawnThreatRadius, elapsed >= timeout)) {
+            if (tryRespawn(owner, life, settings.respawnThreatRadius, elapsed >= timeout)) {
                 pendingDeaths.remove(owner);
             }
         }
@@ -273,12 +267,11 @@ public final class CompanionManager {
         return !server.isHardcore() && life.autoRespawn(owner);
     }
 
-    private boolean tryRespawn(
-            UUID owner, CompanionLifeData life, ResourceKey<Level> deathDimension, int threatRadius, boolean deadline) {
+    private boolean tryRespawn(UUID owner, CompanionLifeData life, int threatRadius, boolean deadline) {
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
-        if (player != null && player.isAlive() && player.level().dimension().equals(deathDimension)) {
+        if (player != null && player.isAlive()) {
             ServerLevel ownerLevel = player.level();
             spawn = nearbySpawnSpot(ownerLevel, player.blockPosition(), threatRadius);
             if (spawn != null) {

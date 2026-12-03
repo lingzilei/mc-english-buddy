@@ -13,6 +13,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] In the same Live session, ask Max to follow you and verify that the companion actually follows. Ask what the companion is carrying and compare the answer with its inventory. Check that each answer appears in game chat and plays once. Close Live and hold the voice key to confirm that the regular voice reply is audible again.
 - [ ] In a disposable world with a Simplified Chinese interface and an English companion, give an exact follow order by voice. The system line is Chinese and the spoken confirmation is English. Leave a plan waiting for a decision and check that its spoken and written notices use plain words, with at most one follow-up.
 
+- [ ] With a controller, open Pause → Companion control → Summon. Address Max at over 256 blocks and from a different dimension by chat, push-to-talk and Live.
+- [ ] With stereo headphones, walk to both sides of Max while a synthesized reply plays, and travel beyond the set range or into another dimension. Check that the reply comes to the centre and remains audible. Adjust subtitle linger and fade in advanced Voice settings and check the displayed durations.
+- [ ] Force sustained packet loss in a disposable Live session and check that the settings page and game HUD show only the network condition while Live remains connected.
+
 ## Providers — "Test connection" for each preset
 
 | Preset | Model | Date | Result |

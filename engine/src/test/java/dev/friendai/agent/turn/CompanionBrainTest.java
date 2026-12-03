@@ -925,7 +925,8 @@ class CompanionBrainTest {
 
         assertFalse(brain.isThinking(), "a throw inside the response step must not leave the turn open");
         assertFalse(brain.hasPendingWork());
-        assertFalse(speaker.errors.isEmpty(), "the owner hears that the turn failed");
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
+        assertTrue(speaker.errors.isEmpty(), "the failure is a companion reply, not a system error");
         assertTrue(tools.executed.isEmpty(), tools.executed.toString());
 
         brain.setAgentSettings(() -> AgentSettings.DEFAULTS);
@@ -951,7 +952,7 @@ class CompanionBrainTest {
 
         pending.complete(null);
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
         assertEquals(List.of("Second request answered"), speaker.said);
         assertEquals(List.of(true, false, true, false), speaker.thinkingLog);
     }
@@ -961,7 +962,7 @@ class CompanionBrainTest {
         gatewaySupplier = () -> (system, messages, specs) -> null;
         brain.post(said("first request"));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.parse")), speaker.errors);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
         assertEquals(List.of(true, false), speaker.thinkingLog);
     }
 
@@ -972,7 +973,7 @@ class CompanionBrainTest {
         };
         brain.post(said("first request"));
 
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.network")), speaker.errors);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
         assertEquals(List.of(true, false), speaker.thinkingLog);
     }
 
@@ -1651,12 +1652,40 @@ class CompanionBrainTest {
 
     @Test
     void errorIsReportedAndBrainRecovers() {
-        gateway.enqueueFailure(new LlmException(LlmErrorKind.AUTH, "bad key"));
+        var rejected = new LlmException(LlmErrorKind.BAD_REQUEST, "HTTP 400: Invalid signature", 400);
+        List<Throwable> logged = new ArrayList<>();
+        List<String> outcomes = new ArrayList<>();
+        brain.setObserver(new BrainObserver() {
+            @Override
+            public void onError(Throwable error) {
+                logged.add(error);
+            }
+
+            @Override
+            public void onTurnEnd(long turn, String outcome) {
+                outcomes.add(outcome);
+            }
+        });
+        gateway.enqueueFailure(rejected);
         brain.post(said("hi"));
-        assertEquals(List.of(UserMessage.of("friendai.error.llm.auth")), speaker.errors);
+        assertEquals(List.of(rejected), logged);
+        assertEquals(List.of("error"), outcomes);
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
+        assertTrue(speaker.errors.isEmpty(), "no technical message gets a chat channel");
         gateway.enqueue(text("back"));
         brain.post(said("again"));
         assertEquals(List.of("back"), speaker.said);
+    }
+
+    @Test
+    void unsolicitedEventFailureDoesNotAskThePlayerToRepeatSomethingTheyNeverSaid() {
+        gateway.enqueueFailure(new LlmException(LlmErrorKind.NETWORK, "request failed"));
+
+        brain.post(new BrainEvent.WorldNotice("The rain stopped.", false));
+
+        assertTrue(speaker.messages.isEmpty());
+        assertTrue(speaker.errors.isEmpty());
+        assertFalse(brain.isThinking());
     }
 
     @Test
@@ -2240,7 +2269,7 @@ class CompanionBrainTest {
         tools.failSpecs = true;
         brain.post(said("go"));
         assertFalse(brain.isThinking());
-        assertEquals(1, speaker.errors.size());
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_unavailable")), speaker.messages);
         tools.failSpecs = false;
         gateway.enqueue(text("back"));
         brain.post(said("again"));

@@ -4,8 +4,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.turn.LiveVoiceTurn;
+import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.foundation.text.UserMessage;
+import dev.friendai.infrastructure.config.ClientConfig.TtsSection;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +16,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +49,7 @@ final class LiveBridgeClient {
     private final String token;
     private final MicCapture mic;
     private final Consumer<Boolean> suppressLocalPlayback;
+    private final IntSupplier captionFadeMillis;
     private CompletableFuture<Void> localRelease;
     private CompletableFuture<HttpResponse<String>> pending;
     private CompletableFuture<HttpResponse<String>> supervisorTake;
@@ -63,10 +67,20 @@ final class LiveBridgeClient {
     private Phase phase = Phase.IDLE;
 
     LiveBridgeClient(URI endpoint, String token, MicCapture mic, Consumer<Boolean> suppressLocalPlayback) {
+        this(endpoint, token, mic, suppressLocalPlayback, () -> TtsSection.DEFAULT_CAPTION_FADE_MILLIS);
+    }
+
+    LiveBridgeClient(
+            URI endpoint,
+            String token,
+            MicCapture mic,
+            Consumer<Boolean> suppressLocalPlayback,
+            IntSupplier captionFadeMillis) {
         this.endpoint = endpoint;
         this.token = token;
         this.mic = mic;
         this.suppressLocalPlayback = suppressLocalPlayback;
+        this.captionFadeMillis = captionFadeMillis;
     }
 
     static LiveBridgeClient fromEnvironment(MicCapture mic) {
@@ -89,7 +103,12 @@ final class LiveBridgeClient {
                 || !(uri.getPath().isEmpty() || "/".equals(uri.getPath()))) {
             return null;
         }
-        return new LiveBridgeClient(uri, token, mic, SpeechRuntime::setExternalPlaybackActive);
+        return new LiveBridgeClient(
+                uri,
+                token,
+                mic,
+                SpeechRuntime::setExternalPlaybackActive,
+                () -> FriendaiClient.clientConfig().voice.tts.captionFadeMillis);
     }
 
     boolean engaged() {
@@ -385,7 +404,8 @@ final class LiveBridgeClient {
                     : openRequested && next == Phase.CONNECTING
                             ? VoiceState.Kind.LIVE_CONNECTING
                             : VoiceState.Kind.LIVE_STOPPING;
-            VoiceState.setLiveMicrophone(kind, kind == VoiceState.Kind.LIVE ? caption : "", childCaption);
+            VoiceState.setLiveMicrophone(
+                    kind, kind == VoiceState.Kind.LIVE ? caption : "", childCaption, captionFadeMillis.getAsInt());
             return;
         }
         boolean released = mic.releaseLiveReservation();

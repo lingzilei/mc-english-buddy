@@ -76,6 +76,12 @@ final class SettingsCategorySections {
                                         .configValue())
                         .controller(StringControllerBuilder::create)
                         .build())
+                .option(booleanOption(
+                        "friendai.config.companion.hunger_enabled",
+                        "friendai.config.companion.hunger_enabled.tooltip",
+                        true,
+                        () -> c.hungerEnabled,
+                        v -> c.hungerEnabled = v))
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.companion.respawn_delay"))
                         .description(OptionDescription.of(Component.translatable(
@@ -227,6 +233,12 @@ final class SettingsCategorySections {
                         false,
                         () -> c.listenAll,
                         v -> c.listenAll = v))
+                .option(booleanOption(
+                        "friendai.config.chat.owner_remote",
+                        "friendai.config.chat.owner_remote.tooltip",
+                        true,
+                        () -> c.ownerRemote,
+                        v -> c.ownerRemote = v))
                 .option(booleanOption(
                         "friendai.config.chat.guests_enabled",
                         "friendai.config.chat.guests_enabled.tooltip",

@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.foundation.session.ClientSessionId;
+import dev.friendai.infrastructure.config.ClientConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class SpeechCaptionTest {
+    private static final ClientConfig.TtsSection DEFAULT_TTS = ClientConfig.defaults().voice.tts;
+
     @AfterEach
     void reset() {
         SpeechCaption.clear();
@@ -16,7 +19,7 @@ class SpeechCaptionTest {
 
     @Test
     void aSpokenLineStaysWhilePlayingAndFadesAfterTheLinger() {
-        SpeechCaption caption = new SpeechCaption(" Good job, Dots! ");
+        SpeechCaption caption = defaultCaption(" Good job, Dots! ");
         assertNull(visible(999));
         caption.started();
         assertEquals("Good job, Dots!", visible(1_000).text());
@@ -29,11 +32,40 @@ class SpeechCaptionTest {
     }
 
     @Test
+    void aCustomLingerAndFadeChangeWhenTheLineDisappears() {
+        SpeechCaption caption = new SpeechCaption("A longer caption", 4_000, 800);
+        caption.started();
+        caption.finished(1_000);
+        assertEquals(1f, visible(4_200).alpha());
+        assertEquals(0.5f, visible(4_600).alpha());
+        assertNull(visible(5_000));
+    }
+
+    @Test
+    void aFadeLongerThanTheLingerStartsAtFullOpacity() {
+        SpeechCaption caption = new SpeechCaption("A quick caption", 100, 400);
+        caption.started();
+        caption.finished(1_000);
+        assertEquals(1f, visible(1_000).alpha());
+        assertEquals(0.5f, visible(1_050).alpha());
+        assertNull(visible(1_100));
+    }
+
+    @Test
+    void aZeroFadeKeepsTheLineFullyVisibleUntilItDisappears() {
+        SpeechCaption caption = new SpeechCaption("No fade", 100, 0);
+        caption.started();
+        caption.finished(1_000);
+        assertEquals(1f, visible(1_099).alpha());
+        assertNull(visible(1_100));
+    }
+
+    @Test
     void playbackThatNeverStartsLeavesThePreviousLineAlone() {
-        SpeechCaption first = new SpeechCaption("First");
+        SpeechCaption first = defaultCaption("First");
         first.started();
         first.finished(2_000);
-        SpeechCaption rejected = new SpeechCaption("Device lost before start");
+        SpeechCaption rejected = defaultCaption("Device lost before start");
         rejected.finished(2_300);
         assertEquals("First", visible(2_301).text());
         assertNull(visible(3_500));
@@ -41,8 +73,8 @@ class SpeechCaptionTest {
 
     @Test
     void anOlderLineFinishingDoesNotHideTheNewerOne() {
-        SpeechCaption older = new SpeechCaption("first");
-        SpeechCaption newer = new SpeechCaption("second");
+        SpeechCaption older = defaultCaption("first");
+        SpeechCaption newer = defaultCaption("second");
         older.started();
         newer.started();
         older.finished(200);
@@ -51,7 +83,7 @@ class SpeechCaptionTest {
 
     @Test
     void stoppingClearsACaptionImmediatelyAndLateCompletionCannotRestoreIt() {
-        SpeechCaption stopped = new SpeechCaption("Do not carry this into another world");
+        SpeechCaption stopped = defaultCaption("Do not carry this into another world");
         stopped.started();
         SpeechRuntime.stop();
         assertNull(visible(1_001));
@@ -63,7 +95,7 @@ class SpeechCaptionTest {
     void connectingToAnotherWorldClearsThePreviousWorldsCaption() {
         ClientSessionId session = ClientSessionId.create();
         try {
-            new SpeechCaption("Previous world").started();
+            defaultCaption("Previous world").started();
             SpeechRuntime.onConnect(session);
             assertNull(visible(1_001));
         } finally {
@@ -73,7 +105,7 @@ class SpeechCaptionTest {
 
     @Test
     void theSameSwitchHidesLiveAndLocalCaptions() {
-        SpeechCaption local = new SpeechCaption("Local reply");
+        SpeechCaption local = defaultCaption("Local reply");
         local.started();
         assertNull(SpeechCaption.visible(false, null, 1f, 2_000));
         assertNull(SpeechCaption.visible(false, "Live reply", 0.8f, 2_000));
@@ -85,11 +117,15 @@ class SpeechCaptionTest {
 
     @Test
     void blankLinesShowNothing() {
-        new SpeechCaption("  ").started();
+        defaultCaption("  ").started();
         assertNull(visible(10));
     }
 
     private static SpeechCaption.Visible visible(long nowMillis) {
         return SpeechCaption.visible(true, null, 1f, nowMillis);
+    }
+
+    private static SpeechCaption defaultCaption(String text) {
+        return new SpeechCaption(text, DEFAULT_TTS.captionLingerMillis, DEFAULT_TTS.captionFadeMillis);
     }
 }

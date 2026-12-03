@@ -92,7 +92,7 @@ class LiveBridgeClientTest {
     @Test
     void playerAndCompanionCaptionsUpdateIndependentlyAndEndWithLive() throws InterruptedException {
         try (var server = new MockHttpServer()) {
-            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {}, () -> 600);
             server.enqueue(200, """
                     {"phase":"live","requested":true,"generation":3,"mic_released":false,
                     "caption":"Ready?","child_caption":"Let's build a house."}
@@ -128,9 +128,9 @@ class LiveBridgeClientTest {
             var fading = VoiceState.current().childCaption();
             assertEquals(
                     0.5f,
-                    SpeechCaption.visibleLiveChild(true, fading, 1f, fading.hideAtMillis() - 125)
+                    SpeechCaption.visibleLiveChild(true, fading, 1f, fading.hideAtMillis() - 300)
                             .alpha());
-            assertNull(SpeechCaption.visibleLiveChild(false, fading, 1f, fading.hideAtMillis() - 125));
+            assertNull(SpeechCaption.visibleLiveChild(false, fading, 1f, fading.hideAtMillis() - 300));
             assertNull(SpeechCaption.visibleLiveChild(true, fading, 1f, fading.hideAtMillis()));
             assertEquals("Good idea!", VoiceState.current().partial());
 

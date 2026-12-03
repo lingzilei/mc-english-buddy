@@ -8,6 +8,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Reach your companion across distances and dimensions by default. Direct spoken replies retain directional sound nearby and play centred at full volume farther away.
+- Configure subtitle timings, directional speech range, minimum directional volume and survival hunger.
+
 - Show subtitles for synthesized companion speech. One setting controls synthesized and Live subtitles and is on by default.
 - In Live voice, see what you just said in a dimmer line above the companion’s reply.
 - Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
@@ -22,6 +25,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Exact English and Chinese movement orders, routine progress and repeated goal checks use local handling. Automatic recovery stops when it reaches its configured failure limit.
 
 ### Fixed
+
+- Let polite Chinese requests with question marks start work, and show a short companion reply when a model request fails.
+- Respawn near the living owner when there is safe ground in their current dimension, and point controller players to Summon in the pause menu.
+- Show only the network condition in Live weak-network captions.
 
 - Recognize Chinese question marks, keep direct orders on the action route and answer a silent player turn that started no work.
 - Use the companion's configured language for short movement and accepted-work replies.

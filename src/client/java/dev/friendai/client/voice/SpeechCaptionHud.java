@@ -24,7 +24,7 @@ final class SpeechCaptionHud {
             top = draw(
                     graphics,
                     font,
-                    Component.literal(line.text()),
+                    companionCaption(line.text(), liveText != null),
                     top,
                     liveText != null ? LIVE_LINES : SPOKEN_LINES,
                     true,
@@ -43,6 +43,14 @@ final class SpeechCaptionHud {
                     0xFFD0D0D0,
                     child.alpha());
         }
+    }
+
+    static Component companionCaption(String text, boolean live) {
+        // Installed bridges carry the warning in the caption text. Accept the old and updated wire text.
+        if (live && (text.equals("Network is weak. Hold V to talk to Max.（网络不好，按住 V 说话）") || text.equals("网络较差"))) {
+            return Component.translatable("friendai.voice.hud.live_weak_network");
+        }
+        return Component.literal(text);
     }
 
     private static int draw(

@@ -21,7 +21,7 @@ class ErrorMessagesTest {
     @Test
     void badRequestCarriesProviderMessage() {
         assertEquals(
-                UserMessage.of("friendai.error.llm.bad_request", "m"),
+                UserMessage.of("friendai.error.llm.bad_request"),
                 ErrorMessages.forUser(new LlmException(LlmErrorKind.BAD_REQUEST, "m")));
     }
 

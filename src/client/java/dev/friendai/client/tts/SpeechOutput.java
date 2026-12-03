@@ -1,7 +1,6 @@
 package dev.friendai.client.tts;
 
 import dev.friendai.client.voicechat.VoiceChatPlayback;
-import dev.friendai.features.speech.SpatialAudio;
 import dev.friendai.features.speech.tts.PlaybackBackends;
 import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.TtsClip;
@@ -35,11 +34,10 @@ final class SpeechOutput {
     void play(
             TtsClip clip,
             String configured,
-            boolean ownerPrivate,
-            SpatialAudio.Mix sourceMix,
+            boolean directOwner,
             SpeechBackend.Request request,
             PlaybackGate.Permit permit) {
-        if (!viaVoiceChat(clip, configured, ownerPrivate, sourceMix, request, permit)) {
+        if (!viaVoiceChat(clip, configured, directOwner, request, permit)) {
             builtin.play(clip, request, permit);
         }
     }
@@ -57,8 +55,7 @@ final class SpeechOutput {
     private boolean viaVoiceChat(
             TtsClip clip,
             String configured,
-            boolean ownerPrivate,
-            SpatialAudio.Mix sourceMix,
+            boolean directOwner,
             SpeechBackend.Request request,
             PlaybackGate.Permit permit) {
         if (voiceChat == null || voiceChatFailed) {
@@ -66,7 +63,7 @@ final class SpeechOutput {
         }
         try {
             boolean positional = request.spatial() != null && request.companionId() != null;
-            String chosen = PlaybackBackends.choose(configured, voiceChat.ready(), positional, ownerPrivate, sourceMix);
+            String chosen = PlaybackBackends.choose(configured, voiceChat.ready(), positional, directOwner);
             return PlaybackBackends.VOICECHAT.equals(chosen) && voiceChat.play(clip, request, permit);
         } catch (RuntimeException | LinkageError e) {
             // An incompatible build of the optional mod must cost the voice-chat path, never the reply.

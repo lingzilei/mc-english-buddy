@@ -39,8 +39,12 @@ public final class NavigationCheckpoints {
 
     public static Optional<Task> travelThroughPortal(TaskState state, TaskContext context) {
         // An empty or garbled destination must not restore: the task would only fail its first tick.
-        return TravelThroughPortalTask.isSupportedDestination(state.data())
-                ? Optional.of(new TravelThroughPortalTask(state.data()))
-                : Optional.empty();
+        String[] parts = state.data().split(",", -1);
+        if (!TravelThroughPortalTask.isSupportedDestination(parts[0])) return Optional.empty();
+        if (parts.length == 1) return Optional.of(new TravelThroughPortalTask(parts[0]));
+        if (parts.length != 2 || (!"come".equals(parts[1]) && !"follow".equals(parts[1]))) {
+            return Optional.empty();
+        }
+        return Optional.of(new TravelThroughPortalTask(parts[0], parts[1]));
     }
 }

@@ -21,11 +21,18 @@ public final class CompanionRouting {
 
     /** The owner of the companion that should hear the sender, if any. */
     public static Optional<UUID> route(ServerRuntime runtime, ServerPlayer sender) {
+        if (runtime.config().chat.ownerRemote && hasOwnCompanion(runtime, sender)) {
+            return Optional.of(sender.getUUID());
+        }
+        return routeNearby(runtime, sender);
+    }
+
+    static Optional<UUID> routeNearby(ServerRuntime runtime, ServerPlayer sender) {
         ServerConfig cfg = runtime.config();
         List<CompanionPicker.Candidate> candidates = new ArrayList<>();
         for (CompanionEntity companion : runtime.companions().all()) {
             UUID owner = companion.ownerUuid();
-            if (owner == null) {
+            if (owner == null || !companion.isAlive()) {
                 continue;
             }
             boolean sameDimension = companion.level() == sender.level();
@@ -36,12 +43,24 @@ public final class CompanionRouting {
         return CompanionPicker.pick(sender.getUUID(), candidates, cfg.chat.hearingRadius, cfg.chat.guestsEnabled);
     }
 
-    /** True when the sender's own companion is loaded, in the same dimension and within hearing. */
+    /** Whether the sender can address their own loaded companion on the chosen channel. */
+    public static boolean ownCanHear(ServerRuntime runtime, ServerPlayer sender) {
+        return runtime.config().chat.ownerRemote ? hasOwnCompanion(runtime, sender) : ownWithinHearing(runtime, sender);
+    }
+
+    public static boolean hasOwnCompanion(ServerRuntime runtime, ServerPlayer sender) {
+        return runtime.companions()
+                .find(sender.getUUID())
+                .filter(CompanionEntity::isAlive)
+                .isPresent();
+    }
+
+    /** Physical earshot remains the admission rule for trust confirmations. */
     public static boolean ownWithinHearing(ServerRuntime runtime, ServerPlayer sender) {
         ServerConfig cfg = runtime.config();
         return runtime.companions()
                 .find(sender.getUUID())
-                .filter(companion -> companion.level() == sender.level())
+                .filter(companion -> companion.isAlive() && companion.level() == sender.level())
                 .map(companion -> companion.position().distanceTo(sender.position()) <= cfg.chat.hearingRadius)
                 .orElse(false);
     }

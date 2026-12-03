@@ -25,9 +25,10 @@ public final class SpatialAudio {
             double sourceY,
             double sourceZ,
             double range) {
-        return mix(listenerX, listenerY, listenerZ, yawDegrees, sourceX, sourceY, sourceZ, range, false);
+        return mix(listenerX, listenerY, listenerZ, yawDegrees, sourceX, sourceY, sourceZ, range, 0.0);
     }
 
+    /** A positive minimum keeps a direct owner's reply audible after it leaves the directional range. */
     public static Mix mix(
             double listenerX,
             double listenerY,
@@ -37,16 +38,17 @@ public final class SpatialAudio {
             double sourceY,
             double sourceZ,
             double range,
-            boolean privateOwner) {
+            double minimumLevel) {
         double dx = sourceX - listenerX;
         double dy = sourceY - listenerY;
         double dz = sourceZ - listenerZ;
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double level = range <= 0 ? 1.0 : Math.max(0.0, Math.min(1.0, 1.0 - distance / range));
         if (level <= 0) {
-            if (privateOwner) return CENTER;
+            if (minimumLevel > 0.0) return CENTER;
             return new Mix(0.0, 0.0, 0.0, distance);
         }
+        level = Math.max(level, minimumLevel);
         double horizontal = Math.hypot(dx, dz);
         double pan = 0.0;
         if (horizontal > EPSILON) {

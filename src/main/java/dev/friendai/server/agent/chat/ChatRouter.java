@@ -26,9 +26,9 @@ public final class ChatRouter {
     }
 
     public static void onChat(ServerRuntime runtime, ServerPlayer player, String text) {
-        boolean ownNear = CompanionRouting.ownWithinHearing(runtime, player);
         // A yes/no answer to a pending trust request is handled before any companion sees the line,
         // but only when the companion is close enough to have heard it.
+        boolean ownNear = CompanionRouting.ownWithinHearing(runtime, player);
         if (ownNear && runtime.trust().answer(player, text)) {
             return;
         }
@@ -38,28 +38,50 @@ public final class ChatRouter {
         // stays the default for a summon and for the "too far" feedback when nobody is in hearing.
         Optional<UUID> recipient = CompanionRouting.route(runtime, player);
         String name = recipient
-                .flatMap(owner -> runtime.companions().find(owner))
-                .map(companion -> companion.getName().getString())
-                .filter(current -> !current.isBlank())
-                .orElseGet(() -> runtime.companions()
-                        .find(player.getUUID())
-                        .map(companion -> companion.getName().getString())
-                        .filter(current -> !current.isBlank())
-                        .orElse(cfg.companion.name));
-        AddressDetector detector = new AddressDetector(name, cfg.chat.prefix, cfg.chat.respondToName, false);
-        Optional<String> addressed = detector.match(text);
+                .flatMap(owner -> nameOf(runtime, owner))
+                .or(() -> nameOf(runtime, player.getUUID()))
+                .orElse(cfg.companion.name);
+        Optional<String> addressed = addressed(text, name, cfg);
+        // An explicit name can still address a nearby companion that a distant owner used to reach as a guest.
+        if (addressed.isEmpty()
+                && cfg.chat.ownerRemote
+                && !ownNear
+                && recipient.filter(player.getUUID()::equals).isPresent()) {
+            Optional<UUID> nearby = CompanionRouting.routeNearby(runtime, player);
+            Optional<String> guestLine =
+                    nearby.flatMap(owner -> nameOf(runtime, owner)).flatMap(other -> addressed(text, other, cfg));
+            if (guestLine.isPresent()) {
+                CompanionRouting.deliver(
+                        runtime, player, nearby.orElseThrow(), guestLine.get(), BrainEvent.Source.CHAT);
+                return;
+            }
+        }
         if (addressed.isPresent()) {
             if (recipient.isPresent()) {
                 CompanionRouting.deliver(runtime, player, recipient.get(), addressed.get(), BrainEvent.Source.CHAT);
-            } else if (runtime.companions().find(player.getUUID()).isPresent()) {
+            } else if (CompanionRouting.hasOwnCompanion(runtime, player)) {
                 player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
+            } else if (cfg.chat.prefix != null
+                    && !cfg.chat.prefix.isEmpty()
+                    && text.stripLeading().startsWith(cfg.chat.prefix)) {
+                player.sendSystemMessage(Component.translatable("friendai.voice.need_companion"));
             }
             return;
         }
-        // Unaddressed lines only reach the speaker's own companion, never someone else's,
-        // and only when that companion is close enough to hear them.
-        if (cfg.chat.listenAll && ownNear) {
+        // The optional listen-all setting only targets the speaker's own companion.
+        if (cfg.chat.listenAll && CompanionRouting.ownCanHear(runtime, player)) {
             CompanionRouting.deliver(runtime, player, player.getUUID(), text, BrainEvent.Source.CHAT);
         }
+    }
+
+    private static Optional<String> nameOf(ServerRuntime runtime, UUID owner) {
+        return runtime.companions()
+                .find(owner)
+                .map(companion -> companion.getName().getString())
+                .filter(current -> !current.isBlank());
+    }
+
+    private static Optional<String> addressed(String text, String name, ServerConfig cfg) {
+        return new AddressDetector(name, cfg.chat.prefix, cfg.chat.respondToName, false).match(text);
     }
 }

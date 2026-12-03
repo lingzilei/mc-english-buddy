@@ -19,12 +19,14 @@ import dev.friendai.features.places.PlaceRegistry;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceLimits;
+import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.structure.StructureIndex;
 import dev.friendai.task.structure.StructureSite;
 import dev.friendai.task.structure.StructureSnapshotBuilder;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -32,6 +34,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 
@@ -505,6 +508,35 @@ public class StructureTests {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
             h.assertTrue(h.getBlockState(new BlockPos(4, 3, 3)).is(Blocks.NETHER_PORTAL), "the portal should be lit");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1800)
+    public void remoteComeCrossesARealPortalAndStartsTheWalkToTheOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var owner = GameTestSupport.onlinePlayer(h, "portal-order-owner", 10, 2, 10, true);
+        CompanionEntity companion = runtime.companions().summon(owner.player());
+        companion.setFollowMode(false);
+        clearStrayPortals(h, companion);
+        litPortalAt(h, 4, 2, 8);
+
+        var nether = h.getLevel().getServer().getLevel(Level.NETHER);
+        h.assertTrue(nether != null, "a real second dimension is required");
+        owner.player().teleportTo(nether, companion.getX() / 8 + 40, 80, companion.getZ() / 8, Set.of(), 0, 0, false);
+        owner.player().setNoGravity(true);
+        ChatRouter.onChat(runtime, owner.player(), "@ come here");
+
+        h.assertValueEqual(
+                companion.executionCoordinator().currentToolName(),
+                "travel_through_portal",
+                "the native order must start the portal trip");
+        var trace = TaskTrace.of(h, companion.executionCoordinator(), companion);
+        trace.succeedWhen(() -> {
+            CompanionEntity body = runtime.companions().find(owner.id()).orElse(null);
+            h.assertTrue(body != null && body.level() == nether, "waiting for the real portal crossing");
+            h.assertValueEqual(body.executionCoordinator().currentToolName(), "go_to", "one-shot walk after arrival");
+            h.assertFalse(body.followMode(), "coming once must not turn on following");
         });
     }
 

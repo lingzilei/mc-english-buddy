@@ -14,6 +14,7 @@ import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.fire.minecraft.FireReflex;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
+import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
 import dev.friendai.features.survival.ExperienceModel;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
 import dev.friendai.features.survival.minecraft.selfcare.SelfCareReflex;
@@ -644,10 +645,26 @@ public class CompanionEntity extends PathfinderMob {
     }
     /** Vanilla player hunger: movement, effects, then the model; heal and starve come back from it. */
     private void tickHunger(ServerLevel level) {
-        if (creativeMode()) {
-            entityData.set(DATA_FOOD, hunger.food());
-            return;
+        boolean hungerEnabled =
+                ServerRuntimeRegistry.getOrCreate(level.getServer()).config().companion.hungerEnabled;
+        if (hungerEnabled) addMovementExhaustion();
+        HungerModel.TickResult result = hunger.tick(
+                survivalDifficulty(level.getDifficulty()),
+                level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
+                getHealth(),
+                getMaxHealth(),
+                hungerEnabled);
+        if (result.heal() > 0.0f) {
+            heal(result.heal());
         }
+        if (result.damage() > 0.0f) {
+            hurtServer(level, damageSources().starve(), result.damage());
+        }
+        if (hungerEnabled) applyHungerEffects();
+        entityData.set(DATA_FOOD, hunger.food());
+    }
+
+    private void addMovementExhaustion() {
         double dx = getX() - xo;
         double dy = getY() - yo;
         double dz = getZ() - zo;
@@ -661,17 +678,9 @@ public class CompanionEntity extends PathfinderMob {
             // Vanilla charges sprinting on land ten times the swimming rate; walking and crouching are free.
             hunger.addExhaustion(EXHAUSTION_SPRINT_PER_METER * (float) horizontal);
         }
-        HungerModel.TickResult result = hunger.tick(
-                survivalDifficulty(level.getDifficulty()),
-                level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
-                getHealth(),
-                getMaxHealth());
-        if (result.heal() > 0.0f) {
-            heal(result.heal());
-        }
-        if (result.damage() > 0.0f) {
-            hurtServer(level, damageSources().starve(), result.damage());
-        }
+    }
+
+    private void applyHungerEffects() {
         MobEffectInstance saturation = getEffect(MobEffects.SATURATION);
         if (saturation != null) {
             hunger.eat(saturation.getAmplifier() + 1, 1.0f);
@@ -680,7 +689,6 @@ public class CompanionEntity extends PathfinderMob {
         if (hungerEffect != null) {
             hunger.addExhaustion(0.005f * (hungerEffect.getAmplifier() + 1));
         }
-        entityData.set(DATA_FOOD, hunger.food());
     }
 
     private static Difficulty survivalDifficulty(net.minecraft.world.Difficulty difficulty) {
@@ -1550,6 +1558,7 @@ public class CompanionEntity extends PathfinderMob {
      */
     @Override
     public Entity teleport(net.minecraft.world.level.portal.TeleportTransition transition) {
+        var previousTask = executionCoordinator.current().orElse(null);
         Entity moved = super.teleport(transition);
         if (moved instanceof CompanionEntity next
                 && next != this
@@ -1558,6 +1567,9 @@ public class CompanionEntity extends PathfinderMob {
             ServerRuntimeRegistry.find(serverLevel.getServer())
                     .ifPresent(runtime ->
                             CompanionManager.get(serverLevel.getServer()).register(next));
+            if (!next.isRemoved() && previousTask instanceof TravelThroughPortalTask portal) {
+                portal.continueAfterCrossing(this, next);
+            }
         }
         return moved;
     }

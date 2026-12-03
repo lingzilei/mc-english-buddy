@@ -250,4 +250,18 @@ class ClientConfigTest {
         assertFalse(c.voice.tts.enabled);
         assertTrue(c.voice.tts.captions);
     }
+
+    @Test
+    void boundsDirectionalVoiceAndCaptionTimingOnLoad() throws IOException {
+        Path file = dir.resolve("client.json");
+        Files.writeString(file, """
+                {"version":%d,"voice":{"tts":{"spatialRange":10000,"spatialMinVolume":-1,
+                "captionLingerMillis":-50,"captionFadeMillis":5000}}}
+                """.formatted(ClientConfig.CURRENT_VERSION));
+        var tts = ConfigStores.client(file).load().voice.tts;
+        assertEquals(128, tts.spatialRange);
+        assertEquals(0.01, tts.spatialMinVolume);
+        assertEquals(0, tts.captionLingerMillis);
+        assertEquals(2000, tts.captionFadeMillis);
+    }
 }

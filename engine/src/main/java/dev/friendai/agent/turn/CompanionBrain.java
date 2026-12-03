@@ -1808,17 +1808,13 @@ public final class CompanionBrain {
                 return; // a superseded turn threw while the owner's newer one is already running
             }
             LOGGER.warn("A response step failed outside its handler", e);
-            // endTurn owns every internal flag and the next turn; this path repairs history, reports and speaks.
-            reportTurnEnd("error");
             dropUnansweredCallsFromHistory();
             if (socialDelivery != null) {
+                reportTurnEnd("error");
                 endTurn();
                 return;
             }
-            UserMessage message = ErrorMessages.forUser(e);
-            speakSafely("error", () -> speaker.error(message));
-            observe(o -> o.onDirectLine(message.key()));
-            endTurn();
+            endFailedTurn();
         }
     }
 
@@ -2068,15 +2064,12 @@ public final class CompanionBrain {
             Throwable failure = error != null ? error : missingProviderResponse();
             LOGGER.debug("LLM request failed: {}", failure.getClass().getSimpleName());
             observe(o -> o.onError(failure));
-            reportTurnEnd("error");
             if (socialDelivery != null) {
+                reportTurnEnd("error");
                 finishUnavailableOpening();
                 return;
             }
-            UserMessage message = ErrorMessages.forUser(failure);
-            speakSafely("error", () -> speaker.error(message));
-            observe(o -> o.onDirectLine(message.key()));
-            endTurn();
+            endFailedTurn();
             return;
         }
         SpeechEmotion fallback = speechFallback();
@@ -2271,6 +2264,15 @@ public final class CompanionBrain {
                 }));
         observe(o -> o.onDirectLine(key));
         turnReplyDelivered = true;
+    }
+
+    private void endFailedTurn() {
+        if (turnKind == TurnKind.PLAYER) {
+            deliverComposedReply("friendai.agent.reply_unavailable");
+        }
+        // A Live delegation settles with the rendered reply even though the model turn failed.
+        reportTurnEnd("error");
+        endTurn();
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
@@ -2551,6 +2553,10 @@ public final class CompanionBrain {
         liveVoiceReply = null;
         if (reply != null && outcome.equals("delivered")) {
             speakSafely("live voice result", () -> settled.answer(reply));
+            return;
+        }
+        if (reply != null && outcome.equals("error")) {
+            speakSafely("live voice result", () -> settled.fail(reply));
             return;
         }
         String failure = switch (outcome) {

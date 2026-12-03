@@ -27,13 +27,31 @@ class TurnRouterTest {
 
     @Test
     void chineseQuestionMarksOpenConversationEvenBeforeTheEndOfTheMessage() {
-        for (String text : List.of("你不进来吗？外面很危险。", "Max，Max，我们晚上应该干什么？", "外面危险吗﹖")) {
+        for (String text :
+                List.of("你不进来吗？外面很危险。", "Max，Max，我们晚上应该干什么？", "外面危险吗﹖", "你在哪？", "我们晚上应该干什么？", "你会不会游泳？", "你能看到我吗？")) {
             assertEquals(TurnMode.CHAT, player(text, false).mode(), text);
             assertFalse(router.explicitlyRequestsGameAction(text), text);
         }
         assertEquals(TurnMode.ACTION, player("帮我砍点树", false).mode());
         assertTrue(router.explicitlyRequestsGameAction("帮我砍点树"));
         assertEquals(TurnMode.ACTION, player("你能给我一把剑吗？", false).mode());
+    }
+
+    @Test
+    void chinesePoliteGameRequestsKeepToolsEvenWithQuestionMarks() {
+        for (String text : List.of(
+                "你能不能去砍点树？",
+                "可以跟我来吗？",
+                "Max你在哪？过来帮我砍树",
+                "Max可以跟我来吗？",
+                "你会不会过来帮忙？",
+                "可不可以给我一把剑？",
+                "你能砍点树吗？",
+                "来帮我一下，好吗？",
+                "你能来一下吗？")) {
+            assertEquals(TurnMode.ACTION, player(text, false).mode(), text);
+            assertTrue(router.explicitlyRequestsGameAction(text), text);
+        }
     }
 
     @Test

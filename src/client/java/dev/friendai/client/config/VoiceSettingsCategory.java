@@ -46,7 +46,6 @@ import dev.isxander.yacl3.api.LabelOption;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
-import dev.isxander.yacl3.api.controller.BooleanControllerBuilder;
 import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
 import dev.isxander.yacl3.api.controller.DoubleSliderControllerBuilder;
 import dev.isxander.yacl3.api.controller.DropdownStringControllerBuilder;
@@ -183,12 +182,7 @@ final class VoiceSettingsCategory {
                 true,
                 () -> tts.speechEmotions,
                 value -> tts.speechEmotions = value));
-        synthesis.add(booleanOption(
-                "friendai.config.voice.tts.captions",
-                "friendai.config.voice.tts.captions.tooltip",
-                true,
-                () -> tts.captions,
-                value -> tts.captions = value));
+        synthesis.addAll(VoiceOutputSettings.captions(tts));
         synthesis.add(booleanOption(
                 "friendai.config.voice.tts.stream",
                 "friendai.config.voice.tts.stream.tooltip",
@@ -245,12 +239,6 @@ final class VoiceSettingsCategory {
                     SpeechRuntime.test(tts);
                 })
                 .build();
-        Option<Boolean> spatial = Option.<Boolean>createBuilder()
-                .name(tr("friendai.config.voice.tts.spatial"))
-                .description(OptionDescription.of(tr("friendai.config.voice.tts.spatial.tooltip")))
-                .binding(true, () -> tts.spatial, value -> tts.spatial = value)
-                .controller(BooleanControllerBuilder::create)
-                .build();
         Option<String> playback = Option.<String>createBuilder()
                 .name(tr("friendai.config.voice.tts.playback"))
                 .description(OptionDescription.of(tr("friendai.config.voice.tts.playback.tooltip")))
@@ -265,7 +253,7 @@ final class VoiceSettingsCategory {
         synthesis.add(volume);
         synthesis.add(maxChars);
         synthesis.add(outputDeviceOption(tts));
-        synthesis.add(spatial);
+        synthesis.addAll(VoiceOutputSettings.spatial(tts));
         synthesis.add(playback);
         synthesis.add(speakGuests);
         synthesis.add(testVoice);

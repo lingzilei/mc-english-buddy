@@ -1,6 +1,8 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
@@ -31,6 +33,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.fabric.impl.networking.RegistrationPayload;
 import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -42,11 +45,13 @@ public class VoiceTests {
     private static final class Recorder implements LlmGateway {
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
         LlmResponse beforeReply;
+        LlmException failure;
         String reply = "ok";
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             requests.add(new ArrayList<>(messages));
+            if (failure != null) return CompletableFuture.failedFuture(failure);
             LlmResponse next = beforeReply;
             beforeReply = null;
             return CompletableFuture.completedFuture(
@@ -203,6 +208,74 @@ public class VoiceTests {
                     "the private answer did not reach the bystander");
             assertNoDelegatedSpeech(h, requester);
         });
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 150,
+            environment = "friendai-gametest:voice_provider_failure")
+    public void aRejectedProviderRequestSoundsLikeTheCompanionOnBothVoicePaths(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 87, 16);
+        var requester = GameTestSupport.onlinePlayer(h, "voice-failed-owner", 2, 88, 2);
+        var player = requester.player();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.brain.cooldownMs = 0;
+        runtime.applyConfig(config);
+        var recorder = setUp(h, player);
+        enableSpeech(h, player);
+        String diagnostic = "HTTP 400: Invalid signature";
+        recorder.failure = new LlmException(LlmErrorKind.BAD_REQUEST, diagnostic, 400);
+        String expected =
+                Component.translatable("friendai.agent.reply_unavailable").getString();
+        String spoken = "Sorry, I didn't catch that. Say it again?";
+        var live = new ArrayList<LiveVoiceTurn.Result>();
+
+        TestMenuRequests.voice(player, "How are you?");
+
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    h.assertTrue(
+                            requester.channel().outboundMessages().stream()
+                                    .anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                                            && custom.payload() instanceof ProtocolViewS2CPayload view
+                                            && CompanionSpeechProtocolViewCodec.decode(view.data())
+                                                    instanceof DecodeResult.Valid<?>),
+                            "waiting for the companion's failure reply");
+                })
+                .thenExecute(() -> {
+                    assertFriendlyFailureInChat(h, requester, expected, diagnostic);
+                    h.assertValueEqual(drainSpeech(requester), List.of(spoken), "one in-game reply");
+                    player.setNoGravity(true);
+                    player.setPos(player.getX(), player.getY() + 300, player.getZ());
+                    runtime.protocolConnections().voiceLimiter().forget(player.getUUID());
+                    VoiceTranscriptHandler.handleDelegated(
+                            runtime, player, "How are you today?", new LiveVoiceTurn(List.of(), live::add));
+                })
+                .thenWaitUntil(() -> h.assertFalse(live.isEmpty(), "waiting for the delegated failure reply"))
+                .thenExecute(() -> {
+                    h.assertValueEqual(recorder.requests.size(), 2, "both requests reached the provider");
+                    h.assertValueEqual(live, List.of(new LiveVoiceTurn.Result(false, spoken)), "browser reply");
+                    assertFriendlyFailureInChat(h, requester, expected, diagnostic);
+                    assertNoDelegatedSpeech(h, requester);
+                })
+                .thenSucceed();
+    }
+
+    private static void assertFriendlyFailureInChat(
+            GameTestHelper h, GameTestSupport.OnlinePlayer requester, String expected, String diagnostic) {
+        var chat = requester.channel().outboundMessages().stream()
+                .filter(net.minecraft.network.protocol.game.ClientboundSystemChatPacket.class::isInstance)
+                .map(net.minecraft.network.protocol.game.ClientboundSystemChatPacket.class::cast)
+                .map(packet -> packet.content().getString())
+                .toList();
+        h.assertValueEqual(
+                chat.stream()
+                        .filter(line -> line.startsWith("<") && line.endsWith("> " + expected))
+                        .count(),
+                1L,
+                "one companion chat reply");
+        h.assertTrue(chat.stream().noneMatch(line -> line.contains(diagnostic)), "provider detail is private to logs");
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
@@ -503,7 +576,8 @@ public class VoiceTests {
         var speaker = new dev.friendai.server.agent.chat.CompanionSpeaker(
                 server, owner.getUUID(), () -> "Max", () -> 100, ignored -> {}, companion::getUUID, () -> 64);
         speaker.say("Can you hear me?", dev.friendai.foundation.conversation.Audience.PRIVATE, owner.getUUID());
-        speaker.say("Nearby only.", dev.friendai.foundation.conversation.Audience.PUBLIC, owner.getUUID());
+        speaker.say("Public answer.", dev.friendai.foundation.conversation.Audience.PUBLIC, owner.getUUID());
+        speaker.say("Nearby only.", dev.friendai.foundation.conversation.Audience.NEARBY, owner.getUUID());
 
         var spoken = new ArrayList<dev.friendai.protocol.speech.CompanionSpeechView>();
         Object packet;
@@ -514,7 +588,12 @@ public class VoiceTests {
                 spoken.add(result.value());
             }
         }
-        h.assertValueEqual(spoken.size(), 1, "only the private reply travels beyond the nearby range");
+        h.assertValueEqual(
+                spoken.stream().map(reply -> reply.text()).toList(),
+                List.of("Can you hear me?", "Public answer."),
+                "only addressed owner replies travel beyond the nearby range");
+        h.assertTrue(
+                spoken.stream().allMatch(reply -> reply.privateOwner()), "both packets select direct-owner playback");
         var reply = spoken.getFirst();
         var mix = dev.friendai.features.speech.SpatialAudio.mix(
                 owner.getX(),
@@ -525,7 +604,9 @@ public class VoiceTests {
                 companion.getY(),
                 companion.getZ(),
                 reply.audibleRange(),
-                reply.privateOwner());
+                reply.privateOwner()
+                        ? dev.friendai.infrastructure.config.ClientConfig.defaults().voice.tts.spatialMinVolume
+                        : 0.0);
         h.assertValueEqual(mix.level(), 1d, "the private reply is audible at 100 blocks");
         h.assertValueEqual(reply.text(), "Can you hear me?", "the owner's reply");
         h.succeed();

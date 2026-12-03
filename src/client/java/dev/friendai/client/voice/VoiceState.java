@@ -60,7 +60,7 @@ public final class VoiceState {
         return liveMicrophone != null;
     }
 
-    static void setLiveMicrophone(Kind kind, String caption, String childCaption) {
+    static void setLiveMicrophone(Kind kind, String caption, String childCaption, int captionFadeMillis) {
         Snapshot shown = liveMicrophone;
         long now = System.currentTimeMillis();
         if (shown == null) current = new Snapshot(Kind.IDLE, null, now, null);
@@ -70,7 +70,7 @@ public final class VoiceState {
         if (kind == Kind.LIVE) {
             String childText = TranscriptText.cap(childCaption, MAX_PARTIAL_CHARS);
             SpeechCaption.LiveChild previous = shown == null ? null : shown.childCaption();
-            child = SpeechCaption.updateLiveChild(previous, childText, SpeechCaption.nowMillis());
+            child = SpeechCaption.updateLiveChild(previous, childText, SpeechCaption.nowMillis(), captionFadeMillis);
         }
         liveMicrophone = new Snapshot(kind, null, since, capped.isBlank() ? null : capped, child);
     }

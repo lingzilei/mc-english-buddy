@@ -47,7 +47,8 @@ public final class MovementTools implements FeatureToolContributor {
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(task(
                         "follow_player",
-                        "Follow the owner and stay close to them, and turn following back on for later. Use it when the owner asks you to follow or come along, not to answer a message.",
+                        "Follow the owner and turn following back on for later. Use this when asked to keep up in "
+                                + "the same dimension. For another dimension, use travel_through_portal with dimension=owner, arrival=follow.",
                         SchemaBuilder.object().build(),
                         (c, a) -> {
                             c.setFollowMode(true);
@@ -72,7 +73,7 @@ public final class MovementTools implements FeatureToolContributor {
                         "go_to",
                         "Walk to the given coordinates, or to where the owner stands right now with target=owner. To keep "
                                 + "following them, use follow_player instead. It cannot cross dimensions: use "
-                                + "travel_through_portal when the owner is in another world.",
+                                + "travel_through_portal with dimension=owner, arrival=come when the owner is in another world.",
                         SchemaBuilder.object()
                                 .number("x", "Target X coordinate")
                                 .number("y", "Target Y coordinate")
@@ -91,9 +92,11 @@ public final class MovementTools implements FeatureToolContributor {
                                 + "16 blocks, or build and light a nether portal from 10 obsidian and "
                                 + "flint and steel when there is none; a build without those materials "
                                 + "fails plainly. The trip records a return portal before leaving and "
-                                + "never teleports you directly. The End is not supported.",
+                                + "never teleports you directly. The End is not supported. When the owner asks you "
+                                + "to join them, use dimension=owner and arrival=come (one walk) or follow.",
                         SchemaBuilder.object()
-                                .enumeration("dimension", "Destination", "the_nether", "overworld")
+                                .enumeration("dimension", "Destination", "the_nether", "overworld", "owner")
+                                .enumeration("arrival", "How to approach the owner after the portal", "come", "follow")
                                 .required("dimension")
                                 .build(),
                         MovementTools::portal,
@@ -190,15 +193,28 @@ public final class MovementTools implements FeatureToolContributor {
      */
     static Task portal(CompanionEntity companion, JsonObject args) {
         String dimension = args.get("dimension").getAsString();
+        String arrival = args.has("arrival") ? args.get("arrival").getAsString() : "";
+        if ("owner".equals(dimension)) {
+            dimension = companion
+                    .owner()
+                    .orElseThrow(() -> new IllegalArgumentException("the owner is not around"))
+                    .level()
+                    .dimension()
+                    .identifier()
+                    .toString();
+        } else if (!arrival.isEmpty()) {
+            throw new IllegalArgumentException("arrival requires dimension=owner");
+        }
         if (!TravelThroughPortalTask.isSupportedDestination(dimension)) {
-            throw new IllegalArgumentException("destination must be the_nether or overworld");
+            throw new IllegalArgumentException(
+                    "portal travel to " + dimension + " is not supported; only the_nether and overworld");
         }
         String source = companion.level().dimension().identifier().toString();
         if (!TravelThroughPortalTask.isSupportedSource(source)) {
             throw new IllegalArgumentException(
                     "portal travel is not supported from " + source + "; only the overworld and the nether");
         }
-        return new TravelThroughPortalTask(dimension);
+        return new TravelThroughPortalTask(dimension, arrival);
     }
 
     static Task goTo(CompanionEntity companion, JsonObject args) {

@@ -66,6 +66,20 @@ class SpatialAudioTest {
     }
 
     @Test
+    void ownerReplyStillHasDirectionAndAudibleLevelJustInsideTheRange() {
+        SpatialAudio.Mix near = SpatialAudio.mix(0, 0, 0, 0, -15, 0, 0, 16, 0.35);
+        assertEquals(0.0, near.left(), EPS);
+        assertEquals(0.35, near.right(), EPS);
+        assertEquals(0.35, near.level(), EPS);
+    }
+
+    @Test
+    void ownerReplyBeyondTheDirectionalRangeIsCenteredAtFullLevel() {
+        assertEquals(SpatialAudio.CENTER, SpatialAudio.mix(0, 0, 0, 0, -16, 0, 0, 16, 0.35));
+        assertEquals(SpatialAudio.CENTER, SpatialAudio.mix(0, 0, 0, 0, -400, 0, 0, 16, 0.35));
+    }
+
+    @Test
     void zeroRangeMeansFullVolume() {
         SpatialAudio.Mix mix = SpatialAudio.mix(0, 0, 0, 0, 0, 0, 10, 0);
         assertEquals(Math.sqrt(0.5), mix.left(), EPS);

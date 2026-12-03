@@ -27,7 +27,14 @@ public final class TurnRouter {
     private static final Pattern ENGLISH_REQUEST =
             Pattern.compile("^(?:(?:can|could|would|will) you(?: please)?|please)\\s+");
     private static final Pattern HAN = Pattern.compile("\\p{IsHan}");
-    private static final Pattern HAN_REQUEST = Pattern.compile("(?:^|[，,]\\s*)(?:你?(?:能(?:不能)?|可以|可不可以))?(?:帮我|给我)");
+    private static final String HAN_ACTION = "(?:砍|挖|找|拿|带|送|捡|采|收集|建|造|做|种|浇|喂|打|杀|钓|放|搬|清理|修|保护|等|停|帮我|帮忙|给我)";
+    private static final Pattern HAN_REQUEST = Pattern.compile(
+            "(?:^|[，,。！？!?；;：:\\n])\\s*(?:[a-z][a-z0-9_]*[，,：:]?\\s*)?(?:你\\s*)?"
+                    + "(?:(?:请|能不能|能|可不可以|可以|会不会|会)\\s*(?:来|去|过来|过去)?\\s*" + HAN_ACTION
+                    + "|(?:(?:请|能不能|能|可不可以|可以|会不会|会)\\s*)?"
+                    + "(?:帮我|给我|过来(?=[吗吧？?!！。]|$)|来(?:一下|这里|这边)|跟(?:着|随|上)?我|(?:来|去|过来|过去)\\s*"
+                    + HAN_ACTION + "))",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern ACTION_REQUEST = Pattern.compile("^(?:let['’]s|help me(?: to)?)\\s+");
     private static final Pattern ITEM_REQUEST =
             Pattern.compile("^i (?:want|need) (?:(?:you )?to |(?:a|an|some|the|\\d+) )");

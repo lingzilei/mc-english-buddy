@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -53,10 +54,108 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
 /** Exact owner orders run through the tool registry even when the model is unavailable. */
 public class LocalOrderTests {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void ownerCanTalkToOneCompanionAtDistanceAndAcrossDimensions(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var owner = GameTestSupport.onlinePlayer(h, "remote-owner", 2, 2, 2, true);
+        var guest = GameTestSupport.onlinePlayer(h, "remote-guest", 4, 2, 4, true);
+        var player = owner.player();
+        var requests = recordRequests(h, owner);
+        var companion = runtime.companions().summon(player);
+        enableSpeech(h, owner);
+        enableSpeech(h, guest);
+        player.teleportTo(companion.getX() + 300, companion.getY(), companion.getZ());
+        guest.player().teleportTo(player.getX() + 2, player.getY(), player.getZ());
+
+        String name = companion.getName().getString();
+        ChatRouter.onChat(runtime, guest.player(), "@ can you hear the guest?");
+        ChatRouter.onChat(runtime, player, "@ follow me");
+        h.assertValueEqual(currentTask(companion), "follow", "a long-distance order starts physical following");
+        ChatRouter.onChat(runtime, player, name + "你在哪？");
+        var live = new ArrayList<LiveVoiceTurn.Result>();
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        requests.stream()
+                                .anyMatch(lines -> lines.getLast().text().endsWith("你在哪？")),
+                        "addressed chat must reach the owner’s companion beyond the maximum hearing range"))
+                .thenExecute(() -> {
+                    assertSpeech(h, owner, "OK.");
+                    assertSpeech(h, guest);
+                    h.assertTrue(
+                            requests.stream()
+                                    .flatMap(List::stream)
+                                    .noneMatch(line -> line.text().contains("hear the guest")),
+                            "the guest stays out of range");
+                    var nether = h.getLevel().getServer().getLevel(Level.NETHER);
+                    h.assertTrue(nether != null, "a real second dimension is required");
+                    player.teleportTo(nether, 8.5, 80, 8.5, Set.of(), 0, 0, false);
+                    TestMenuRequests.voice(player, "Please stay here.");
+                    h.assertValueEqual(currentTask(companion), "stay", "push-to-talk must reach the other dimension");
+                    runtime.protocolConnections().voiceLimiter().forget(owner.id());
+                    VoiceTranscriptHandler.handleDelegated(
+                            runtime, player, "What do you see there?", new LiveVoiceTurn(List.of(), live::add));
+                })
+                .thenWaitUntil(() -> h.assertValueEqual(
+                        live, List.of(new LiveVoiceTurn.Result(true, "OK.")), "cross-dimension Live reply"))
+                .thenExecute(() -> {
+                    ChatRouter.onChat(runtime, player, "@ come here");
+                    h.assertValueEqual(
+                            currentTask(companion),
+                            "travel_through_portal",
+                            "a cross-dimension come order must attempt a normal portal trip");
+                    h.assertTrue(companion.level() == h.getLevel(), "the order must not teleport the companion");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 150)
+    public void anExplicitNearbyGuestAddressStillWorksWithARemoteCompanionOfYourOwn(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var visitor = GameTestSupport.onlinePlayer(h, "remote-visitor", 2, 2, 2, true);
+        runtime.companions()
+                .summon(visitor.player())
+                .teleportTo(
+                        visitor.player().getX() + 300,
+                        visitor.player().getY(),
+                        visitor.player().getZ());
+        var theirRequests = recordRequests(h, visitor);
+        var host = GameTestSupport.onlinePlayer(h, "remote-visited", 4, 2, 4, true);
+        var nearby = runtime.companions().summon(host.player());
+        nearby.setCustomName(Component.literal("Loca"));
+        var guestRequests = recordRequests(h, host);
+
+        ChatRouter.onChat(runtime, visitor.player(), "Loca, where are you?");
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    guestRequests.stream()
+                            .anyMatch(lines -> lines.getLast().text().endsWith("where are you?")),
+                    "the addressed nearby companion should hear its guest");
+            h.assertTrue(theirRequests.isEmpty(), "the visitor's remote companion was not addressed");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, environment = "friendai-gametest:owner_voice_range")
+    public void disablingRemoteContactRestoresTheOwnerHearingLimit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.ownerRemote = false;
+        runtime.applyConfig(config);
+        var owner = GameTestSupport.onlinePlayer(h, "local-only-owner", 2, 2, 2, true);
+        var companion = runtime.companions().summon(owner.player());
+        owner.player().teleportTo(companion.getX() + 300, companion.getY(), companion.getZ());
+        ChatRouter.onChat(runtime, owner.player(), "@ hello");
+        assertMessage(h, owner, "friendai.companion.too_far");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void followOrderStartsWithoutAModel(GameTestHelper h) {
         var owner = online(h, "local-follow", 61);

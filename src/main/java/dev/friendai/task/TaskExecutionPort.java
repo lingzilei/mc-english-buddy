@@ -15,6 +15,9 @@ public interface TaskExecutionPort {
     /** Whether the autonomous reflex may take over the drops left by this death. */
     boolean mayRecoverDropsAutonomously(long deathTick);
 
+    /** Start the accepted next action on this body, including after a portal replaces the previous body. */
+    int start(Task task, String toolName);
+
     void interrupt(Task task, String toolName);
 
     void notice(String text);

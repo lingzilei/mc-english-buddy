@@ -26,7 +26,9 @@ import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -84,7 +86,7 @@ public final class CompanionSpeaker implements Speaker {
             return;
         }
         ServerRuntime runtime = ServerRuntimeRegistry.getOrCreate(server);
-        for (ServerPlayer player : recipients(AudienceOrigin.speechFor(audience), addressee)) {
+        for (ServerPlayer player : speechRecipients(runtime, audience, addressee)) {
             sendSpeech(
                     runtime,
                     player,
@@ -93,7 +95,7 @@ public final class CompanionSpeaker implements Speaker {
                     addressee,
                     companionId.get(),
                     audibleRange.getAsInt(),
-                    audience == Audience.PRIVATE && owner.equals(addressee),
+                    ownerReply(runtime, audience, addressee, player),
                     emotions);
         }
     }
@@ -222,11 +224,11 @@ public final class CompanionSpeaker implements Speaker {
         if (text.isBlank() && !last) {
             return;
         }
-        List<ServerPlayer> recipients = recipients(AudienceOrigin.speechFor(audience), addressee);
+        var runtime = ServerRuntimeRegistry.getOrCreate(server);
+        List<ServerPlayer> recipients = speechRecipients(runtime, audience, addressee);
         if (recipients.isEmpty()) {
             return;
         }
-        var runtime = ServerRuntimeRegistry.getOrCreate(server);
         var connections = runtime.protocolConnections();
         String boundedText = clampUtf8(text, CompanionSpeechProtocolViewCodec.MAX_TEXT_BYTES);
         for (ServerPlayer player : recipients) {
@@ -241,11 +243,27 @@ public final class CompanionSpeaker implements Speaker {
                     sessionId,
                     sequence,
                     last,
-                    options && audience == Audience.PRIVATE && owner.equals(addressee),
+                    options && ownerReply(runtime, audience, addressee, player),
                     options && "zh".equals(runtime.config().companion.hintLanguage),
                     emotionsFor(runtime, player, boundedText, emotions));
             connections.sendView(player, ProtocolFamily.SPEECH, CompanionSpeechProtocolViewCodec.encodeStream(view));
         }
+    }
+
+    private List<ServerPlayer> speechRecipients(ServerRuntime runtime, Audience audience, UUID addressee) {
+        List<ServerPlayer> listeners = recipients(AudienceOrigin.speechFor(audience), addressee);
+        if (audience == Audience.PUBLIC && runtime.config().chat.ownerRemote && owner.equals(addressee)) {
+            ServerPlayer player = server.getPlayerList().getPlayer(owner);
+            if (player != null && !listeners.contains(player)) listeners.add(player);
+        }
+        return listeners;
+    }
+
+    /** The existing speech options bit requests owner playback fallback for this recipient. */
+    private boolean ownerReply(ServerRuntime runtime, Audience audience, UUID addressee, ServerPlayer player) {
+        return owner.equals(addressee)
+                && owner.equals(player.getUUID())
+                && (audience == Audience.PRIVATE || (audience == Audience.PUBLIC && runtime.config().chat.ownerRemote));
     }
 
     private static List<Cue> emotionsFor(ServerRuntime runtime, ServerPlayer player, String text, List<Cue> emotions) {
@@ -324,7 +342,10 @@ public final class CompanionSpeaker implements Speaker {
             UserMessage message, Audience audience, UUID addressee, boolean chatOnly, Consumer<String> rendered) {
         Component line = compose(message);
         emitComposedChat(line, audience, addressee);
-        String text = line.getString();
+        String text = line.getContents() instanceof TranslatableContents
+                        && !Language.getInstance().has(message.key())
+                ? CompanionTranslations.resolve(message, "en").getString()
+                : line.getString();
         if (!chatOnly) emitSpeech(text, audience, addressee, List.of());
         rendered.accept(text);
     }

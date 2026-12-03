@@ -157,7 +157,11 @@ class SettingsModelTest {
                 "friendai.config.chat.hearing_radius",
                 "friendai.config.tasks.mine_search_radius",
                 "friendai.config.mining.valuable_blocks",
-                "friendai.config.memory.max_world_facts");
+                "friendai.config.memory.max_world_facts",
+                "friendai.config.voice.tts.caption_linger_ms",
+                "friendai.config.voice.tts.caption_fade_ms",
+                "friendai.config.voice.tts.spatial_range",
+                "friendai.config.voice.tts.spatial_min_volume");
         for (String key : advanced) {
             assertFalse(SettingsModel.show(key, false), key);
         }

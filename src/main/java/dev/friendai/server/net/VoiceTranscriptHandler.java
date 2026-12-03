@@ -85,10 +85,11 @@ public final class VoiceTranscriptHandler {
             acknowledge.accept(SpeechAcknowledgement.Outcome.RATE_LIMITED);
             return;
         }
-        Optional<UUID> owner = CompanionRouting.route(runtime, player);
-        if (live != null) owner = owner.filter(player.getUUID()::equals);
+        Optional<UUID> owner = live == null
+                ? CompanionRouting.route(runtime, player)
+                : Optional.of(player.getUUID()).filter(ignored -> CompanionRouting.ownCanHear(runtime, player));
         if (owner.isEmpty()) {
-            boolean hasCompanion = runtime.companions().find(player.getUUID()).isPresent();
+            boolean hasCompanion = CompanionRouting.hasOwnCompanion(runtime, player);
             acknowledge.accept(
                     hasCompanion ? SpeechAcknowledgement.Outcome.TOO_FAR : SpeechAcknowledgement.Outcome.NO_COMPANION);
             player.sendSystemMessage(Component.translatable(

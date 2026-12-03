@@ -19,6 +19,20 @@ class ConfigStoresTest {
     Path dir;
 
     @Test
+    void addsOwnerRemoteContactAndCompanionHungerToServer26() throws IOException {
+        Path previous = dir.resolve("server-26.json");
+        Files.writeString(previous, """
+                {"version":26,"companion":{"hungerEnabled":false},"chat":{"hearingRadius":256}}
+                """);
+        ServerConfig loaded = ConfigStores.server(previous).load();
+        assertTrue(loaded.chat.ownerRemote);
+        assertEquals(256, loaded.chat.hearingRadius);
+        assertFalse(loaded.companion.hungerEnabled);
+        assertTrue(json(previous).getAsJsonObject("chat").get("ownerRemote").getAsBoolean());
+        assertEquals(ServerConfig.VERSION, json(previous).get("version").getAsInt());
+    }
+
+    @Test
     void upgradesBothVoiceSchemasWithoutOverwritingPlayerSettings() throws IOException {
         Path server = dir.resolve("server-voice.json");
         String oldServer = """
@@ -46,7 +60,7 @@ class ConfigStoresTest {
         assertEquals("", companion.get("hintLanguage").getAsString());
         assertTrue(companion.get("future").getAsBoolean());
         var savedClient = JsonParser.parseString(Files.readString(client)).getAsJsonObject();
-        assertEquals(13, savedClient.get("version").getAsInt());
+        assertEquals(ClientConfig.CURRENT_VERSION, savedClient.get("version").getAsInt());
         var voice = savedClient.getAsJsonObject("voice");
         assertTrue(voice.getAsJsonObject("stt").get("keywords").getAsString().contains("Max"));
         assertEquals(
@@ -126,7 +140,7 @@ class ConfigStoresTest {
         ConfigStores.server(path).load();
 
         JsonObject saved = json(path);
-        assertEquals(26, saved.get("version").getAsInt());
+        assertEquals(ServerConfig.VERSION, saved.get("version").getAsInt());
         JsonObject companion = saved.getAsJsonObject("companion");
         assertEquals(11, companion.get("respawnDelaySec").getAsInt());
         assertEquals(16, companion.get("respawnThreatRadius").getAsInt());
@@ -566,6 +580,23 @@ class ConfigStoresTest {
     }
 
     @Test
+    void clientV13KeepsSpatialOptOutAndGetsTtsTimingDefaults() throws IOException {
+        Path path = dir.resolve("client-v13.json");
+        Files.writeString(path, """
+                {"version":13,"voice":{"tts":{"spatial":false,"volume":0.4}}}
+                """);
+        ClientConfig config = ConfigStores.client(path).load();
+        var tts = config.voice.tts;
+        assertEquals(ClientConfig.CURRENT_VERSION, config.version);
+        assertFalse(tts.spatial);
+        assertEquals(0.4, tts.volume);
+        assertEquals(64, tts.spatialRange);
+        assertEquals(0.35, tts.spatialMinVolume);
+        assertEquals(1500, tts.captionLingerMillis);
+        assertEquals(250, tts.captionFadeMillis);
+    }
+
+    @Test
     void clientV10GetsTheAutoPlaybackAndKeepsItsSpeechSettingsAndUnknownFields() throws IOException {
         Path path = dir.resolve("client-v10.json");
         Files.writeString(path, """
@@ -619,12 +650,12 @@ class ConfigStoresTest {
                 """);
         var store = ConfigStores.client(path);
         ClientConfig config = store.load();
-        assertEquals(13, config.version);
+        assertEquals(ClientConfig.CURRENT_VERSION, config.version);
         assertTrue(config.voice.tts.speechEmotions);
         assertTrue(config.voice.tts.enabled);
         assertEquals(0.4, config.voice.tts.volume);
         JsonObject migrated = json(path);
-        assertEquals(13, migrated.get("version").getAsInt());
+        assertEquals(ClientConfig.CURRENT_VERSION, migrated.get("version").getAsInt());
         JsonObject tts = migrated.getAsJsonObject("voice").getAsJsonObject("tts");
         assertTrue(tts.get("speechEmotions").getAsBoolean());
         assertEquals(7, tts.get("extension").getAsInt());

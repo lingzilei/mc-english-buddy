@@ -114,7 +114,10 @@ public final class SpeechRuntime {
             boolean spatial,
             UUID companionId,
             int range,
-            boolean privateOwner,
+            boolean directOwner,
+            double minimumLevel,
+            int captionLingerMillis,
+            int captionFadeMillis,
             SpatialAudio.Mix initialMix) {}
 
     /** One clip; the plan travels with it so a newer reply cannot repoint older chunks. */
@@ -393,7 +396,7 @@ public final class SpeechRuntime {
             UUID addressee,
             UUID companionId,
             int audibleRange,
-            boolean privateOwner,
+            boolean directOwner,
             boolean chineseHints,
             ClientSessionId expectedSession) {
         if (!allowsLocalPlayback()) return;
@@ -413,13 +416,13 @@ public final class SpeechRuntime {
         if (!shouldSpeak) {
             return;
         }
-        boolean ownerReply = privateOwner && addressee.equals(minecraft.player.getUUID());
+        boolean ownerReply = directOwner && addressee.equals(minecraft.player.getUUID());
         Entity source = cfg.spatial ? minecraft.level.getEntity(companionId) : null;
         if (cfg.spatial && !ownerReply && !(source instanceof CompanionEntity)) return;
-        int range = Math.max(1, Math.min(128, audibleRange));
+        int range = ownerReply ? cfg.spatialRange : Math.max(1, audibleRange);
         SpatialAudio.Mix initial =
                 source instanceof CompanionEntity companion && !companion.isDeadOrDying() && !companion.isRemoved()
-                        ? mixFor(minecraft.player, source, range)
+                        ? mixFor(minecraft.player, source, range, ownerReply ? cfg.spatialMinVolume : 0.0)
                         : null;
         Plan plan = resolve(cfg, cfg.spatial, companionId, range, ownerReply, initial);
         List<List<Chunk>> batches = replies.stream()
@@ -447,8 +450,8 @@ public final class SpeechRuntime {
         }
         Entity entity = minecraft.level.getEntity(plan.companionId());
         if (entity instanceof CompanionEntity source && !source.isDeadOrDying() && !source.isRemoved()) {
-            if (plan.spatial()) updateMix(plan, mixFor(minecraft.player, source, plan.range()));
-        } else if (plan.privateOwner() && !(entity instanceof CompanionEntity)) {
+            if (plan.spatial()) updateMix(plan, mixFor(minecraft.player, source, plan.range(), plan.minimumLevel()));
+        } else if (plan.directOwner()) {
             updateMix(plan, null);
         } else if (currentPlan == plan) {
             stop();
@@ -556,10 +559,10 @@ public final class SpeechRuntime {
             SpeechPrefetch.Work<Chunk> work, int gen, PlaybackGate.Permit permit, boolean prefetch) {
         Chunk chunk = work.item();
         Plan plan = chunk.plan();
-        if (plan.privateOwner() && plan.spatial()) {
+        if (plan.directOwner() && plan.spatial()) {
             synchronized (LOCK) {
                 if (!isCurrentLocked(gen, chunk.sessionId())) return;
-                // A player may move during synthesis, changing which backend can carry a private reply.
+                // Keep the mix current if the player moves while the direct reply is synthesized.
                 sourceMix = plan.initialMix();
                 currentPlan = plan;
             }
@@ -574,17 +577,17 @@ public final class SpeechRuntime {
                 }
                 QUEUE.playing(work, prefetch);
             }
-            SpeechCaption caption = new SpeechCaption(chunk.segment().text());
+            SpeechCaption caption =
+                    new SpeechCaption(chunk.segment().text(), plan.captionLingerMillis(), plan.captionFadeMillis());
             try {
                 OUTPUT.play(
                         clip,
                         plan.backend(),
-                        plan.privateOwner(),
-                        sourceMix,
+                        plan.directOwner(),
                         new SpeechBackend.Request(
                                 plan.volume(),
                                 plan.device(),
-                                plan.spatial() ? () -> currentMix(plan.privateOwner()) : null,
+                                plan.spatial() ? () -> sourceMix : null,
                                 plan.companionId(),
                                 plan.range(),
                                 () -> {
@@ -638,15 +641,11 @@ public final class SpeechRuntime {
         return SPEAKING_MOOD.speakingMood(companion.syncedMood());
     }
 
-    private static SpatialAudio.Mix currentMix(boolean privateOwner) {
-        SpatialAudio.Mix current = sourceMix;
-        return current == null || (privateOwner && current.level() <= 0.0) ? SpatialAudio.CENTER : current;
-    }
-
-    private static SpatialAudio.Mix mixFor(Player player, Entity source, int range) {
+    private static SpatialAudio.Mix mixFor(Player player, Entity source, int range, double minimumLevel) {
         Vec3 ears = player.getEyePosition();
         Vec3 mouth = source.getEyePosition();
-        return SpatialAudio.mix(ears.x, ears.y, ears.z, player.getYRot(), mouth.x, mouth.y, mouth.z, range);
+        return SpatialAudio.mix(
+                ears.x, ears.y, ears.z, player.getYRot(), mouth.x, mouth.y, mouth.z, range, minimumLevel);
     }
 
     private static SpeechEngine engine(ResolvedTts settings) {
@@ -752,7 +751,7 @@ public final class SpeechRuntime {
             boolean spatial,
             UUID companionId,
             int range,
-            boolean privateOwner,
+            boolean directOwner,
             SpatialAudio.Mix initialMix) {
         return new Plan(
                 VoiceConfig.resolveTts(
@@ -763,7 +762,10 @@ public final class SpeechRuntime {
                 spatial,
                 companionId,
                 range,
-                privateOwner,
+                directOwner,
+                directOwner ? cfg.spatialMinVolume : 0.0,
+                cfg.captionLingerMillis,
+                cfg.captionFadeMillis,
                 initialMix);
     }
 }

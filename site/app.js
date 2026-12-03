@@ -64,7 +64,7 @@ const CATS = [
       "dropped_items|Show remembered drops from a death.", "recover_drops|Return to collect recoverable drops.", "forget_drops|Clear a remembered death drop record.",
       "~Hunger model|Food, saturation, exhaustion, regeneration, starvation.", "~Fire reflex|Reacts to nearby flames automatically.",
       "~Self-care reflex|Spends its own water bucket, milk, golden apples and potions to stay alive.",
-      "~Death and respawn|After a short wait the companion looks for a spot away from hostiles near its owner. Its bed or world spawn is the fallback." ] },
+      "~Death and respawn|After a short wait, the companion looks for safe ground in its owner's current dimension. Its bed or world spawn is the fallback." ] },
   { id: "farming", domain: "hands", name: "Farming & Animals", icon: "🌾", color: COLORS.emerald,
     desc: "Plans a field, plants, tends and harvests; works with animals and fishing.",
     items: [
@@ -136,7 +136,7 @@ const CATS = [
   { id: "chat", domain: "senses", name: "Chat & Addressing", icon: "💬", color: COLORS.water,
     desc: "Decides who is being spoken to and which companion hears it.",
     items: [
-      "~Address detection|Name or direct address.", "~Chosen audience|Typed chat is public in chat; speech is spoken nearby; push-to-talk is private to the speaker; a companion-initiated line is public chat spoken nearby. Private and public lines from one speaker never share a turn, and a public turn never sees a private line.", "~Companion picker|Own within 256 blocks when configured. Guests hear within 64.", "~Reply splitter|Splits long replies into lines.",
+      "~Address detection|Name or direct address.", "~Chosen audience|Typed chat replies are public. Their speech reaches the addressed owner and nearby listeners. Push-to-talk stays private to the speaker. Companion-initiated lines are spoken nearby.", "~Companion picker|Owners can reach their companion at any distance by default. Guests hear within at most 64 blocks in the same dimension.", "~Reply splitter|Splits long replies into lines.",
       "~Trust confirmations|Owner confirms yes or no in chat.", "~/friendai commands|summon, dismiss, stop, trust, memory, skills, reload.", "~English and Russian|Interface and intent vocabularies." ] },
   { id: "voicein", domain: "senses", name: "Voice Input", icon: "🎤", color: COLORS.redstone,
     desc: "Push-to-talk speech recognition. Local audio never leaves the machine unless you pick a cloud provider.",
@@ -153,9 +153,9 @@ const CATS = [
   { id: "voiceout", domain: "senses", name: "Speech Output", icon: "🔊", color: COLORS.gold,
     desc: "Replies can be spoken locally or through a cloud voice, panned and attenuated by where the companion is.",
     items: [
-      "~Subtitles|The voice HUD shows synthesized speech and Live captions. Both use the same setting, on by default.",
+      "~Subtitles|The voice HUD shows synthesized speech and Live captions. Linger and fade are configurable.",
       "~Streamed sentences|Ordered per stream and session, with one cut-off report.", "~Early sentence|Only ordinary conversation speaks its first safe sentence before the provider finishes; a claim about work waits for the tool result.", "~Grounded reply|A reply that arrives with tool calls is spoken only after every call is accepted, so a refused order is answered by what really happened.", "~One line per plan|A successful step inside a plan stays quiet; the plan's final result is what the owner hears.", "~Local Piper voices|Five catalogued voices via sherpa-onnx.", "~OpenAI TTS|OpenAI Realtime can play complete clips with Cedar or another voice.", "~Speech emotions|A change in tone can start a new speech clip mid-sentence. The mood mark follows the clip that is playing. Listeners can turn this off.", "~ElevenLabs|Cloud speech.", "~Yandex SpeechKit|Cloud speech.",
-      "~Spatial audio|Nearby replies pan and fade with distance. The owner's private replies stay audible beyond nearby range.", "~Voice chat|Optional: with Simple Voice Chat installed the voice plays through it from the companion, so Sound Physics Remastered can shape it, and the wake word listens to what you say in voice chat; without it the built-in output and microphone are used.", "~Stop speaking key|Cuts playback instantly.", "~Off by default|Opt in from settings." ] },
+      "~Spatial audio|Nearby direct replies have direction and a minimum volume. Farther away they stay centred and audible.", "~Voice chat|Optional: with Simple Voice Chat installed the voice plays through it from the companion, so Sound Physics Remastered can shape it, and the wake word listens to what you say in voice chat; without it the built-in output and microphone are used.", "~Stop speaking key|Cuts playback instantly.", "~Off by default|Opt in from settings." ] },
   { id: "menu", domain: "senses", name: "Companion Menu", icon: "🖥️", color: COLORS.iron,
     desc: "A tabbed control screen. The companion keeps working while it is open. The separate inventory view holds the companion until it closes.",
     items: [
@@ -490,7 +490,7 @@ const MEM_CARDS = [
   { title: "Settings & caches", sub: "config/ and the game directory",
     hub: { label: "Settings", icon: "⚙️", color: COLORS.iron, desc: "API keys may be written as env:NAME so they never sit in a file." },
     color: COLORS.iron, items: [
-      "~Server config v26|Tasks, agent, places, autonomy, chunk loading, build pace, proactive chat and respawn.", "~Client config v9|Voice recognition and synthesis, UI.",
+      "~Server config v27|Tasks, autonomy, chunk loading, chat, respawn and companion hunger.", "~Client config v14|Voice recognition, synthesis and subtitle timing.",
       "~Automatic config upgrades|Validated upgrades with unique backups; unknown and future formats stay read-only.", "~Speech models|Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.",
       "~Piper voices|Five catalogued voices.", "~Skins|Fetched and cached by hash.", "~Atomic save|Temp file then move." ] },
   { title: "The memory book", sub: "What it remembers and who may see it",
@@ -807,8 +807,8 @@ const DOC = {
       { title: "Configuration", sub: "`config/friendai-server.json` and `config/friendai-client.json`", color: COLORS.gold,
         hub: { label: "Config", icon: "⚙️", color: COLORS.gold, desc: "A key may be written as `env:NAME` so it never sits in a file." },
         items: [
-          "~Server schema 26|Tasks, agent, places, autonomy, chunk loading, build pace, logging, proactive chat and respawn.",
-          "~Client schema 10|Voice recognition and synthesis, provider maps, UI preferences.",
+          "~Server schema 27|Tasks, autonomy, logs, remote owner conversations and companion hunger.",
+          "~Client schema 14|Voice providers, directional speech and subtitle timing.",
           "~Adjacent migrations|`ConfigMigration` steps from every supported version; its tests are the source of truth.",
           "~Unknown and future|Left untouched; server startup uses in-memory defaults.",
           "~Unique backups|A byte-exact `.vN.<id>.bak` before an atomic replacement.",

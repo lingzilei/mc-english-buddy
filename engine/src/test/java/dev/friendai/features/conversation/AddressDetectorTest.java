@@ -1,12 +1,20 @@
 package dev.friendai.features.conversation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class AddressDetectorTest {
     private final AddressDetector detector = new AddressDetector("Friendai", "@", true, false);
+
+    @Test
+    void latinCompanionNameCanTouchChineseText() {
+        var detector = new AddressDetector("Max", "@", true, false);
+        assertEquals("你在哪？过来帮我砍树", detector.match("Max你在哪？过来帮我砍树").orElseThrow());
+        assertTrue(detector.match("你是SuperMax吗？").isEmpty());
+    }
 
     @Test
     void prefixStripped() {

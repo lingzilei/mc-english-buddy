@@ -642,8 +642,10 @@ public class SocialOpeningTests {
                     1,
                     "a proactive warning reaches the model");
             var prompt = script.systemPrompts.getFirst();
-            h.assertTrue(prompt.contains("Reply mainly in English"), "the persona sets the reply language");
-            h.assertTrue(prompt.contains("short spoken Chinese bridge"), "the persona still allows a Chinese bridge");
+            h.assertTrue(prompt.contains("Reply in English."), "the persona sets the reply language");
+            h.assertTrue(
+                    prompt.contains("short spoken Chinese help"),
+                    "the persona still allows short spoken help in Chinese");
             h.assertFalse(
                     openings.getFirst().contains("Speak in the owner's known language"),
                     "the event must not contradict the persona by demanding Chinese");

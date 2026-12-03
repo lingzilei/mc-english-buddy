@@ -1,5 +1,6 @@
 package dev.friendai.infrastructure.config;
 
+import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.speech.VoicePreset;
 import dev.friendai.features.speech.stt.SttPresets;
 import dev.friendai.features.speech.tts.PlaybackBackends;
@@ -15,7 +16,7 @@ import org.slf4j.LoggerFactory;
 
 /** friendai-client.json. */
 public class ClientConfig {
-    public static final int CURRENT_VERSION = 13;
+    public static final int CURRENT_VERSION = 14;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/config");
     public int version = CURRENT_VERSION;
@@ -85,6 +86,14 @@ public class ClientConfig {
 
     /** Speech synthesis. Disabled by default: nothing is spoken until the player turns it on. */
     public static class TtsSection {
+        public static final int MAX_CAPTION_LINGER_MILLIS = 10_000;
+        public static final int MAX_CAPTION_FADE_MILLIS = 2_000;
+        public static final int DEFAULT_CAPTION_FADE_MILLIS = 250;
+        public static final int MIN_SPATIAL_RANGE = 4;
+        public static final int MAX_SPATIAL_RANGE = 128;
+        public static final double MIN_SPATIAL_VOLUME = 0.01;
+        private static final double DEFAULT_SPATIAL_MIN_VOLUME = 0.35;
+
         public boolean enabled = false;
         public String provider = TtsPresets.LOCAL;
         public String language = "auto";
@@ -94,8 +103,16 @@ public class ClientConfig {
         public boolean speechEmotions = true;
         /** Subtitles above the hotbar for what the companion says aloud, including Live conversations. */
         public boolean captions = true;
+        /** Time a synthesized line remains after playback, including its fade. */
+        public int captionLingerMillis = 1_500;
+        /** Final fade of synthesized lines and the Live player transcript. */
+        public int captionFadeMillis = DEFAULT_CAPTION_FADE_MILLIS;
         /** Replies come from the companion's position; off plays them centred at full volume. */
         public boolean spatial = true;
+        /** Direct owner replies sound centred and full volume outside this range. */
+        public int spatialRange = CompanionPicker.MAX_NEARBY_RADIUS;
+        /** Lowest relative level of a directional direct owner reply. */
+        public double spatialMinVolume = DEFAULT_SPATIAL_MIN_VOLUME;
         /**
          * Whether the companion's voice uses the optional Simple Voice Chat mod: {@code auto} (default) speaks and
          * listens through it whenever it is installed and connected, {@code builtin} never does. Whatever voice chat
@@ -218,6 +235,12 @@ public class ClientConfig {
         // Volume 0 is a real mute, not an unset field: the slider offers it and a mute is useful.
         tts.volume = clamp(tts.volume, 0.0, 1.0);
         tts.maxChars = tts.maxChars <= 0 ? 300 : Math.max(20, Math.min(500, tts.maxChars));
+        tts.captionLingerMillis = Math.clamp(tts.captionLingerMillis, 0, TtsSection.MAX_CAPTION_LINGER_MILLIS);
+        tts.captionFadeMillis = Math.clamp(tts.captionFadeMillis, 0, TtsSection.MAX_CAPTION_FADE_MILLIS);
+        tts.spatialRange = Math.clamp(tts.spatialRange, TtsSection.MIN_SPATIAL_RANGE, TtsSection.MAX_SPATIAL_RANGE);
+        tts.spatialMinVolume = Double.isNaN(tts.spatialMinVolume)
+                ? TtsSection.DEFAULT_SPATIAL_MIN_VOLUME
+                : clamp(tts.spatialMinVolume, TtsSection.MIN_SPATIAL_VOLUME, 1.0);
         if (tts.language == null || tts.language.isBlank()) {
             tts.language = "auto";
         }

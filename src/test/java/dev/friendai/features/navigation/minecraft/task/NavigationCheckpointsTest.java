@@ -19,6 +19,19 @@ class NavigationCheckpointsTest {
     }
 
     @Test
+    void aPortalTripKeepsTheOwnersRequestedMovementAfterReload() {
+        var trip = new TravelThroughPortalTask("minecraft:the_nether", "come");
+        Task restored = NavigationCheckpoints.travelThroughPortal(
+                        new TaskState("travel_through_portal", trip.saveData()), null)
+                .orElseThrow();
+
+        assertEquals("minecraft:the_nether,come", restored.saveData());
+        assertTrue(NavigationCheckpoints.travelThroughPortal(
+                        new TaskState("travel_through_portal", "minecraft:the_nether,unknown"), null)
+                .isEmpty());
+    }
+
+    @Test
     void aWalkKeepsItsDestinationAndSneaking() {
         GoToTask quiet = new GoToTask(new Vec3(1.5, 64.0, -2.25), true);
 
