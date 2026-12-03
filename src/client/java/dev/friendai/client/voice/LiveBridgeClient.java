@@ -48,6 +48,7 @@ final class LiveBridgeClient {
     private long failedSince = Long.MIN_VALUE;
     private boolean openRequested;
     private long generation;
+    private long gameContextSequence;
     private boolean micReleased = true;
     private Phase phase = Phase.IDLE;
 
@@ -89,6 +90,7 @@ final class LiveBridgeClient {
         VoiceState.clearLiveDisconnect();
         openRequested = true;
         generation = 0;
+        gameContextSequence = 0;
         failedSince = Long.MIN_VALUE;
         micReleased = false;
         show(Phase.CONNECTING);
@@ -108,14 +110,27 @@ final class LiveBridgeClient {
         JsonObject body = new JsonObject();
         body.addProperty("generation", generation);
         body.addProperty("kind", kind);
+        publish("/reminder", body, "warning");
+    }
+
+    void publishGameContext(String summary) {
+        if (!isLive()) return;
+        JsonObject body = new JsonObject();
+        body.addProperty("generation", generation);
+        body.addProperty("sequence", ++gameContextSequence);
+        body.addProperty("summary", summary);
+        publish("/game-context", body, "context update");
+    }
+
+    private void publish(String path, JsonObject body, String event) {
         http.sendAsync(
-                        request("/reminder")
+                        request(path)
                                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                                 .build(),
                         HttpResponse.BodyHandlers.discarding())
                 .whenComplete((response, failure) -> {
                     if (failure != null || (response.statusCode() != 200 && response.statusCode() != 409)) {
-                        LOGGER.debug("A live voice gameplay warning could not be delivered.");
+                        LOGGER.debug("A live voice gameplay {} could not be delivered.", event);
                     }
                 });
     }
