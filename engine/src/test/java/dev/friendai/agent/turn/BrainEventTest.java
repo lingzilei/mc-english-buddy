@@ -20,8 +20,9 @@ class BrainEventTest {
     @Test
     void voiceLine() {
         assertEquals(
-                "[Steve, by voice]: hello",
-                new BrainEvent.PlayerSaid(ID, "Steve", "hello", BrainEvent.Source.VOICE).toPromptLine());
+                "[Steve, by voice]: I am hungry and need my food.",
+                new BrainEvent.PlayerSaid(ID, "Steve", "I am hungry and need my food.", BrainEvent.Source.VOICE)
+                        .toPromptLine());
     }
 
     @Test

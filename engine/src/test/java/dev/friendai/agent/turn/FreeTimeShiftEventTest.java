@@ -35,7 +35,7 @@ class FreeTimeShiftEventTest {
         assertTrue(line.contains("Development: stage STONE"), line);
         assertTrue(line.contains("Recent shifts:\n- chop wood: ok, 16 logs"), line);
         assertTrue(line.contains("Lessons:\n- mine_blocks failed: no pickaxe"), line);
-        assertTrue(line.contains("Owner wish: focus on food"), line);
+        assertTrue(line.contains("Your owner's wish: focus on food"), line);
         assertTrue(
                 line.contains("Call choose_activity exactly once with one concrete activity and the agenda need it "
                         + "serves, or reply exactly [silent] if nothing is worth doing."),
@@ -51,7 +51,8 @@ class FreeTimeShiftEventTest {
         String line = new BrainEvent.FreeTimeShift(List.of(), "Development: stage WOOD", List.of(), List.of(), "")
                 .toPromptLine();
         assertTrue(
-                !line.contains("Recent shifts:") && !line.contains("Lessons:") && !line.contains("Owner wish:"), line);
+                !line.contains("Recent shifts:") && !line.contains("Lessons:") && !line.contains("Your owner's wish:"),
+                line);
     }
 
     @Test

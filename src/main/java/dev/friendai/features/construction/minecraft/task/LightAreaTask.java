@@ -64,7 +64,7 @@ public final class LightAreaTask implements Task {
                 summary = placed.isEmpty()
                         ? "couldn't reach or place any torch within " + radius + " blocks"
                         : "placed " + placed.size() + " torches; skipped " + skipped.size()
-                                + " dark spots I couldn't reach or place on";
+                                + " dark spots you couldn't reach or place on";
                 return placed.isEmpty() ? TaskStatus.FAILED : TaskStatus.SUCCESS;
             }
             summary = placed.isEmpty()
@@ -79,7 +79,7 @@ public final class LightAreaTask implements Task {
         }
         if (torchesHeld(c.companion()) == 0) {
             summary = placed.isEmpty()
-                    ? "I don't have minecraft:torch"
+                    ? "You (the companion) don't have minecraft:torch"
                     : "placed " + placed.size() + " torches, then ran out of torches";
             return placed.isEmpty() ? TaskStatus.FAILED : TaskStatus.SUCCESS;
         }
@@ -109,7 +109,7 @@ public final class LightAreaTask implements Task {
         if (taken.isEmpty()) {
             approach = null;
             summary = placed.isEmpty()
-                    ? "I don't have minecraft:torch"
+                    ? "You (the companion) don't have minecraft:torch"
                     : "placed " + placed.size() + " torches, then ran out of torches";
             return placed.isEmpty() ? TaskStatus.FAILED : TaskStatus.SUCCESS;
         }

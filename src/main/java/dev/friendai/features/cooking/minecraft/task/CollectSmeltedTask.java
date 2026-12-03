@@ -256,7 +256,7 @@ public final class CollectSmeltedTask implements Task {
         ItemStack unfitted = furnace.getItem(2);
         if (!unfitted.isEmpty()) {
             // The bag took what it could hold: the rest stays in the station, and the job stays for a later trip.
-            blockedOnce("my inventory is full; " + unfitted.getCount() + " " + idOf(unfitted) + " left in the "
+            blockedOnce("your inventory is full; " + unfitted.getCount() + " " + idOf(unfitted) + " left in the "
                     + noun(current) + " at " + coords(pos));
             nextTarget();
             return TaskStatus.RUNNING;
@@ -409,7 +409,7 @@ public final class CollectSmeltedTask implements Task {
         }
         if (!SmeltTask.hasPickaxe(c.companion(), state)) {
             notes.add("placed a " + station.noun() + " at " + coords(current.pos())
-                    + " but couldn't take it back: I have no pickaxe to pick it up");
+                    + " but couldn't take it back: you have no pickaxe to pick it up");
             return;
         }
         breakPos = current.pos();

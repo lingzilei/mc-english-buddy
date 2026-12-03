@@ -94,8 +94,9 @@ public final class HappeningFeed {
             boolean health = player.getHealth() / player.getMaxHealth() <= (lowHealth ? 0.50 : 0.35);
             boolean food = eligibleHunger(player) && player.getFoodData().getFoodLevel() <= (hungry ? 11 : 8);
             boolean sunset = ConversationCadence.enabled(frequency, Kind.DUSK) && dusk(level);
-            if (health && !lowHealth) event(runtime, player, now, Kind.LOW_HEALTH, "your health is low");
-            if (food && !hungry) event(runtime, player, now, Kind.HUNGER, "your hunger bar is low");
+            if (health && !lowHealth)
+                event(runtime, player, now, Kind.LOW_HEALTH, ownerLabel(player) + " has low health");
+            if (food && !hungry) event(runtime, player, now, Kind.HUNGER, ownerLabel(player) + " has a low hunger bar");
             if (sunset && !dusk) event(runtime, player, now, Kind.DUSK, "daylight is about to end");
             lowHealth = health;
             hungry = food;
@@ -130,7 +131,7 @@ public final class HappeningFeed {
                                     Happening.Importance.LOW,
                                     now,
                                     "biome:" + biomeId,
-                                    "you entered the " + displayId(biomeId) + " biome"));
+                                    ownerLabel(player) + " entered the " + displayId(biomeId) + " biome"));
                 }
                 biome = biomeId;
             }
@@ -146,7 +147,7 @@ public final class HappeningFeed {
                                     Happening.Importance.LOW,
                                     now,
                                     visit.key(),
-                                    "you are near a " + visit.name()));
+                                    ownerLabel(player) + " is near a " + visit.name()));
                 });
             }
         }
@@ -171,8 +172,9 @@ public final class HappeningFeed {
                         now,
                         Kind.IDLE,
                         still
-                                ? "you have stayed in one spot for about a minute"
-                                : "you have walked around and returned to the same spot over the past minute");
+                                ? ownerLabel(player) + " has stayed in one spot for about a minute"
+                                : ownerLabel(player)
+                                        + " has walked around and returned to the same spot over the past minute");
             }
             idle = still || loop;
             resetMovement(position, now);
@@ -260,6 +262,10 @@ public final class HappeningFeed {
         return id.replace("minecraft:", "").replace('_', ' ');
     }
 
+    private static String ownerLabel(ServerPlayer player) {
+        return "Your owner " + player.getName().getString();
+    }
+
     private static void event(ServerRuntime runtime, ServerPlayer player, int tick, Kind kind, String text) {
         Happening.Importance importance =
                 ConversationCadence.danger(kind) ? Happening.Importance.HIGH : Happening.Importance.LOW;
@@ -283,7 +289,7 @@ public final class HappeningFeed {
                                 Happening.Importance.HIGH,
                                 (int) level.getGameTime(),
                                 "death:" + level.getGameTime(),
-                                "you died" + (killer.isBlank() ? "" : " to " + killer)));
+                                ownerLabel(player) + " died" + (killer.isBlank() ? "" : " to " + killer)));
             } else if (victim instanceof CompanionEntity companion) {
                 UUID owner = companion.ownerUuid();
                 if (owner != null) {
@@ -295,7 +301,7 @@ public final class HappeningFeed {
                                     Happening.Importance.NORMAL,
                                     (int) level.getGameTime(),
                                     "mydeath:" + level.getGameTime(),
-                                    "I died" + (killer.isBlank() ? "" : " to " + killer)));
+                                    "You (the companion) died" + (killer.isBlank() ? "" : " to " + killer)));
                 }
             }
         });
@@ -319,7 +325,8 @@ public final class HappeningFeed {
                                 Happening.Importance.HIGH,
                                 (int) level.getGameTime(),
                                 "advancement:" + holder.id(),
-                                "you earned " + display.get().title().getString() + " — "
+                                ownerLabel(player) + " earned "
+                                        + display.get().title().getString() + " — "
                                         + display.get().description().getString())));
     }
 
@@ -337,7 +344,7 @@ public final class HappeningFeed {
                             Happening.Importance.HIGH,
                             (int) level.getGameTime(),
                             "respawn:" + level.getGameTime(),
-                            "you respawned at " + pos.getX() + " " + pos.getY() + " " + pos.getZ()));
+                            ownerLabel(player) + " respawned at " + pos.getX() + " " + pos.getY() + " " + pos.getZ()));
         });
     }
 
@@ -351,7 +358,8 @@ public final class HappeningFeed {
                                 Happening.Importance.NORMAL,
                                 (int) to.getGameTime(),
                                 "dimension:" + to.getGameTime(),
-                                "you went to " + to.dimension().identifier().getPath())));
+                                ownerLabel(player) + " went to "
+                                        + to.dimension().identifier().getPath())));
     }
 
     private static void joined(ServerRuntime runtime, ServerPlayer player) {
@@ -369,7 +377,7 @@ public final class HappeningFeed {
                         Happening.Importance.HIGH,
                         (int) runtime.server().overworld().getGameTime(),
                         "join:" + runtime.server().overworld().getGameTime(),
-                        "you came back after " + minutes + " minutes"));
+                        ownerLabel(player) + " came back after " + minutes + " minutes"));
     }
 
     /**

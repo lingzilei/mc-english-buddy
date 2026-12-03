@@ -187,16 +187,17 @@ public final class TravelThroughPortalTask implements Task {
     /** One typed summary per policy refusal, naming the single blocker the owner can act on. */
     private TaskStatus refuse(CompanionEntity companion, Reason reason) {
         summary = switch (reason) {
-            case UNKNOWN_DIMENSION -> "portal travel to " + targetDimension + " is not a dimension I know";
+            case UNKNOWN_DIMENSION -> "portal travel to " + targetDimension + " is not a dimension you know";
             case SAME_DIMENSION -> "already in " + normalize(targetDimension);
             case UNSUPPORTED_PAIR ->
                 "there is no portal route from " + sourceDimension + " to " + normalize(targetDimension);
             case NO_OWNER_CONSENT ->
-                "travelling to another dimension is not something I do on my own time; ask me directly";
+                "You (the companion) need a direct order from your owner to travel to another dimension";
             case EXPEDITION_DISABLED -> "portal travel is off because expeditions or chunk loading are disabled";
             case UNSAFE_LANDING -> "the landing in " + normalize(targetDimension) + " is not safe";
             case MISSING_MATERIAL -> missingMaterial(companion);
-            case NO_RETURN_ANCHOR -> "I can't record a return portal because I have no owner to keep places for";
+            case NO_RETURN_ANCHOR ->
+                "You (the companion) can't record a return portal because you have no owner to keep places for";
         };
         return TaskStatus.FAILED;
     }
@@ -205,10 +206,10 @@ public final class TravelThroughPortalTask implements Task {
     private String missingMaterial(CompanionEntity companion) {
         int obsidian = carried(companion, Items.OBSIDIAN);
         if (obsidian < OBSIDIAN_COST) {
-            return "a nether portal needs " + OBSIDIAN_COST + " minecraft:obsidian and minecraft:flint_and_steel; I"
-                    + " carry " + obsidian + " obsidian, so I need minecraft:obsidian";
+            return "a nether portal needs " + OBSIDIAN_COST + " minecraft:obsidian and minecraft:flint_and_steel; you"
+                    + " carry " + obsidian + " obsidian, so you need minecraft:obsidian";
         }
-        return "a nether portal needs " + OBSIDIAN_COST + " minecraft:obsidian and minecraft:flint_and_steel; I am"
+        return "a nether portal needs " + OBSIDIAN_COST + " minecraft:obsidian and minecraft:flint_and_steel; you are"
                 + " missing minecraft:flint_and_steel";
     }
 
@@ -245,7 +246,7 @@ public final class TravelThroughPortalTask implements Task {
         builtHere = true;
         portal = nearestPortal(c.level(), c.companion().blockPosition());
         if (portal == null) {
-            summary = "the portal was lit but I cannot find it";
+            summary = "the portal was lit but you cannot find it";
             return TaskStatus.FAILED;
         }
         return recordAndEnter(c);
@@ -277,7 +278,7 @@ public final class TravelThroughPortalTask implements Task {
         CompanionEntity companion = c.companion();
         UUID owner = companion.ownerUuid();
         if (owner == null) {
-            return "I can't record a return portal without an owner";
+            return "You (the companion) can't record a return portal without an owner";
         }
         BlockPos lowest = lowestPortalBlock(c.level(), portal);
         if (lowest == null) {
@@ -308,7 +309,7 @@ public final class TravelThroughPortalTask implements Task {
         try {
             places.rememberAsOwner(companion, values, c.level().getGameTime());
         } catch (IllegalArgumentException rejected) {
-            return "I can't record the return portal: " + rejected.getMessage();
+            return "You (the companion) can't record the return portal: " + rejected.getMessage();
         }
         return null;
     }
@@ -386,14 +387,14 @@ public final class TravelThroughPortalTask implements Task {
             return TaskStatus.RUNNING;
         }
         if (!now.equals(sourceDimension)) {
-            summary = "the portal moved me to " + now + " instead of " + normalize(targetDimension);
+            summary = "the portal moved you to " + now + " instead of " + normalize(targetDimension);
             return TaskStatus.FAILED;
         }
         // The game notices the body in the portal on its next movement tick, so a dimension change is immediate when
         // it happens. Waiting longer than the transit window means the teleport did not take, and the trip fails here
         // rather than relying on the task progress watch.
         if (++phaseTicks > TRANSIT_TIMEOUT) {
-            summary = "the portal did not take me to " + normalize(targetDimension) + " from " + sourceDimension;
+            summary = "the portal did not take you to " + normalize(targetDimension) + " from " + sourceDimension;
             return TaskStatus.FAILED;
         }
         if (!(c.level().getBlockState(walkTarget).getBlock()
@@ -432,7 +433,7 @@ public final class TravelThroughPortalTask implements Task {
                 ? null
                 : CompanionManager.get(server).find(owner).orElse(null);
         if (live == null) {
-            summary = "the portal took me somewhere I could not follow";
+            summary = "the portal took you somewhere you could not follow";
             return TaskStatus.FAILED;
         }
         return landedIn(live, c);
@@ -441,7 +442,7 @@ public final class TravelThroughPortalTask implements Task {
     private TaskStatus landedIn(CompanionEntity body, TaskContext c) {
         String where = body.level().dimension().identifier().toString();
         if (!where.equals(normalize(targetDimension))) {
-            summary = "the portal moved me to " + where + " instead of " + normalize(targetDimension);
+            summary = "the portal moved you to " + where + " instead of " + normalize(targetDimension);
             return TaskStatus.FAILED;
         }
         if (!(body.level() instanceof ServerLevel landed) || !safeLanding(landed, body.blockPosition())) {

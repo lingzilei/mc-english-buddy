@@ -54,11 +54,11 @@ public final class GrindstoneItemTask extends MenuBlockTask {
         var companion = c.companion();
         int needFirst = second != null && second.label().equals(item.label()) ? 2 : 1;
         if (InventoryOps.count(companion.inventory(), item) < needFirst) {
-            summary = "I don't have " + (needFirst == 2 ? "two " : "") + item.label();
+            summary = "You (the companion) don't have " + (needFirst == 2 ? "two " : "") + item.label();
             return TaskStatus.FAILED;
         }
         if (second != null && InventoryOps.count(companion.inventory(), second) < 1) {
-            summary = "I don't have " + second.label();
+            summary = "You (the companion) don't have " + second.label();
             return TaskStatus.FAILED;
         }
         if (!(companion.hands().openMenu(pos) instanceof GrindstoneMenu menu)) {
@@ -72,7 +72,7 @@ public final class GrindstoneItemTask extends MenuBlockTask {
         if (second != null) {
             List<ItemStack> other = InventoryOps.remove(companion.inventory(), second, 1);
             if (other.isEmpty()) {
-                summary = "I don't have a separate " + second.label() + " for the second input";
+                summary = "You (the companion) don't have a separate " + second.label() + " for the second input";
                 return TaskStatus.FAILED;
             }
             menu.getSlot(SECOND_SLOT).set(other.getFirst());

@@ -6,7 +6,7 @@ public enum ClearSkip {
     PROTECTED("protected"),
     BLACKLISTED("blacklisted"),
     HAS_CONTENTS("has contents"),
-    UNDER_FEET("under my feet"),
+    UNDER_FEET("under your feet"),
     UNBREAKABLE("unbreakable"),
     LAVA("lava"),
     FLOWING("flowing water"),

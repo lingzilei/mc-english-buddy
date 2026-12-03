@@ -398,7 +398,7 @@ public class ClearTests {
             runner.tick();
             h.assertTrue(result.status != null, "still running");
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
-            h.assertTrue(result.summary.contains("left 1 (1 under my feet)"), result.summary);
+            h.assertTrue(result.summary.contains("left 1 (1 under your feet)"), result.summary);
         });
     }
 

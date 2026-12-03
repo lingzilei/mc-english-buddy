@@ -214,7 +214,8 @@ public class TrustTests {
                         .isTrusted(target.player().getUUID()),
                 "the target should be trusted");
         h.succeedWhen(() -> h.assertTrue(
-                recorder.contains("[event] the owner confirmed: " + name + " is now trusted"),
+                recorder.contains("[event] Your owner "
+                        + owner.player().getName().getString() + " confirmed: " + name + " is now trusted"),
                 "requests were " + recorder.requests));
     }
 
@@ -236,7 +237,8 @@ public class TrustTests {
                 "the target must not become trusted");
         h.assertTrue(state.trust().current(owner.player().getUUID()).isEmpty(), "the request is gone");
         h.succeedWhen(() -> h.assertTrue(
-                recorder.contains("[event] the owner cancelled the trust change for " + name),
+                recorder.contains("[event] Your owner "
+                        + owner.player().getName().getString() + " cancelled the trust change for " + name),
                 "requests were " + recorder.requests));
     }
 

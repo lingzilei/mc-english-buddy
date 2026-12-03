@@ -16,7 +16,7 @@ class SocialTopicsTest {
     private static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
 
     private static Fact fact(int id, Category category, String text, UUID author) {
-        return new Fact(id, new Subject.Player(OWNER), category, text, author, "Owner", 0);
+        return new Fact(id, new Subject.Player(OWNER), category, text, author, "Alex", 0);
     }
 
     @Test
@@ -30,7 +30,7 @@ class SocialTopicsTest {
         assertEquals(2, candidates.size());
         assertEquals("fact:4", candidates.get(0).id());
         assertEquals(
-                "You told me earlier: I like building with oak",
+                "Your owner Alex said earlier: \"I like building with oak\"",
                 candidates.get(0).text());
         assertEquals("fact:5", candidates.get(1).id());
     }

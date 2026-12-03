@@ -94,7 +94,8 @@ public record OwnerFocus(
         String base = switch (visibility) {
             case OFFLINE -> label + ": offline";
             case OTHER_DIMENSION -> label + ": in another dimension";
-            case OUT_OF_SIGHT -> label + ": " + blocksAway() + ", out of sight (I can't tell where they stand or look)";
+            case OUT_OF_SIGHT ->
+                label + ": " + blocksAway() + ", out of sight (you cannot see where they stand or look)";
             case VISIBLE ->
                 label + ": " + blocksAway() + ", in view"
                         + (relative == null ? "" : " (" + relative + " of you)")

@@ -191,7 +191,7 @@ public class PlanTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed yet: " + result.status);
             h.assertTrue(
                     result.summary.equals(
-                            "plan stopped at step 2/3 (drop_items): I don't have minecraft:smooth_basalt; done before: 1) dropped 1 minecraft:basalt"),
+                            "plan stopped at step 2/3 (drop_items): You (the companion) don't have minecraft:smooth_basalt; done before: 1) dropped 1 minecraft:basalt"),
                     "summary was " + result.summary);
             h.assertTrue(c.inventory().countItem(Items.BLACKSTONE) == 4, "step 3 must not run");
         });

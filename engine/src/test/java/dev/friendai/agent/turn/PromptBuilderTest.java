@@ -75,7 +75,7 @@ class PromptBuilderTest {
         assertTrue(guest.contains("Guests can only chat"));
 
         String owner = PromptBuilder.system(new Persona("F", "d", "auto"), "p", new Caller(ID, "", AccessLevel.OWNER));
-        assertTrue(owner.contains("Current speaker: your owner (task events)."));
+        assertTrue(owner.contains("Current speaker: your owner."));
     }
 
     @Test
@@ -233,6 +233,8 @@ class PromptBuilderTest {
         String s = PromptBuilder.system(
                 new Persona("F", "d", "auto"), "p", new Caller(ID, "", AccessLevel.OWNER), "", TurnKind.EVENT);
         assertTrue(s.contains("This turn: task events or world notices"));
+        assertTrue(s.contains("Current input: game events addressed to you (the companion)."));
+        assertFalse(s.contains("Current speaker:"));
         assertTrue(s.contains("reply exactly [silent]"));
     }
 

@@ -22,8 +22,8 @@ public record Threat(
 
     private String targetText() {
         return switch (target) {
-            case "me" -> "coming for me";
-            case "owner" -> "coming for the owner";
+            case "me" -> "coming for you (the companion)";
+            case "owner" -> "coming for your owner";
             case "someone else" -> "fighting someone else";
             default -> "not targeting anyone";
         };

@@ -14,7 +14,7 @@ public final class MountTask extends ReachEntityTask {
     public MountTask(Entity target) {
         super(target, REACH);
         if (target instanceof Player || target instanceof CompanionEntity) {
-            throw new IllegalArgumentException("I can't ride a " + EntityTargets.label(target));
+            throw new IllegalArgumentException("You (the companion) can't ride a " + EntityTargets.label(target));
         }
     }
 
@@ -31,7 +31,7 @@ public final class MountTask extends ReachEntityTask {
             return TaskStatus.SUCCESS;
         }
         if (!companion.startRiding(target)) {
-            summary = "I can't ride the " + EntityTargets.label(target);
+            summary = "You (the companion) can't ride the " + EntityTargets.label(target);
             return TaskStatus.FAILED;
         }
         summary = "riding the " + EntityTargets.label(target);

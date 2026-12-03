@@ -127,7 +127,11 @@ public record PerceptionSnapshot(
 
     public String toPromptText() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Position: ").append(position).append(" (").append(dimension).append(")\n");
+        sb.append("You (the companion) are at ")
+                .append(position)
+                .append(" (")
+                .append(dimension)
+                .append(")\n");
         if (creativeMode) {
             sb.append(
                     "Mode: creative. Ordinary damage and hunger are disabled; flight, free materials, item creation and command execution require the online owner's live permissions.\n");
@@ -158,7 +162,7 @@ public record PerceptionSnapshot(
         if (ownerFocus != null) {
             sb.append(ownerFocus.toPromptText()).append('\n');
         } else {
-            sb.append("Owner: ")
+            sb.append("Your owner: ")
                     .append(
                             ownerDistance == null
                                     ? "not nearby"

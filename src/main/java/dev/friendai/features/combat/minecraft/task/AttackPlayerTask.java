@@ -61,7 +61,9 @@ public final class AttackPlayerTask implements Task {
         boolean consensual = ownerConsent && isOwner(c.companion(), player);
         if (!consensual && !Threats.mayFightPlayer(c.companion(), player)) {
             return finish(
-                    c, level.isPvpAllowed() ? "I can't hurt " + name + " here" : "PvP is off here", TaskStatus.FAILED);
+                    c,
+                    level.isPvpAllowed() ? "You (the companion) can't hurt " + name + " here" : "PvP is off here",
+                    TaskStatus.FAILED);
         }
         CombatController controller = c.companion().combatController();
         if (controller.state() != CombatController.State.FIGHTING) {

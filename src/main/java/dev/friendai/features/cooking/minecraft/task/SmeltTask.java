@@ -499,7 +499,7 @@ public final class SmeltTask implements Task {
         index = RecipeIndex.of(c.level());
         selected = select(c.companion());
         if (selected.isEmpty()) {
-            failure = "I don't have " + input.label();
+            failure = "You (the companion) don't have " + input.label();
             return;
         }
         requested = total();
@@ -517,7 +517,7 @@ public final class SmeltTask implements Task {
 
         kind = forced != null ? forced : chooseKind(c);
         if (kind == null) {
-            failure = "no free station nearby and I can't make one";
+            failure = "no free station nearby and you can't make one";
             return;
         }
         Recipe recipe = recipeOn(kind, firstId);
@@ -529,7 +529,7 @@ public final class SmeltTask implements Task {
             kind = Station.FURNACE;
             recipe = recipeOn(kind, firstId);
             if (recipe == null) {
-                failure = "no free station nearby and I can't make one";
+                failure = "no free station nearby and you can't make one";
                 return;
             }
         }
@@ -543,13 +543,13 @@ public final class SmeltTask implements Task {
         boolean longJob = waitRequest != CookingWait.WAIT && estimate > waitLimitTicks;
         if (kind == Station.CAMPFIRE && longJob) {
             if (forced != null) {
-                failure = "that would take too long on a campfire; ask me to wait or give me a furnace";
+                failure = "that would take too long on a campfire; ask your owner whether to wait or use a furnace";
                 return;
             }
             kind = Station.FURNACE;
             recipe = recipeOn(kind, firstId);
             if (recipe == null) {
-                failure = "that would take too long on a campfire; ask me to wait or give me a furnace";
+                failure = "that would take too long on a campfire; ask your owner whether to wait or use a furnace";
                 return;
             }
             cookTicks = recipe.cookTicks();
@@ -586,7 +586,7 @@ public final class SmeltTask implements Task {
                 phase = Phase.CRAFT_STATION;
                 return;
             }
-            failure = "no free " + kind.noun() + " nearby and I can't make one";
+            failure = "no free " + kind.noun() + " nearby and you can't make one";
             return;
         }
         pendingStations.addAll(free);
@@ -764,7 +764,7 @@ public final class SmeltTask implements Task {
     private TaskStatus tickCraft(TaskContext c) {
         Task task = craftTask;
         if (task == null) {
-            failure = "no free " + kind.noun() + " nearby and I can't make one";
+            failure = "no free " + kind.noun() + " nearby and you can't make one";
             return TaskStatus.FAILED;
         }
         TaskStatus status = task.tick(c);
@@ -773,7 +773,7 @@ public final class SmeltTask implements Task {
         }
         craftTask = null;
         if (status != TaskStatus.SUCCESS) {
-            failure = "no free " + kind.noun() + " nearby and I can't make one: " + task.resultSummary();
+            failure = "no free " + kind.noun() + " nearby and you can't make one: " + task.resultSummary();
             return TaskStatus.FAILED;
         }
         phase = Phase.SEEK_SPOT;
@@ -1015,7 +1015,9 @@ public final class SmeltTask implements Task {
             FuelPolicy.FuelPick pick =
                     FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel, reservedFor(queue, first));
             if (pick.stacks().isEmpty()) {
-                summary = fuel == null ? "I have no fuel I'm allowed to burn" : "I don't have " + fuel.label();
+                summary = fuel == null
+                        ? "You (the companion) have no fuel you are allowed to burn"
+                        : "You (the companion) don't have " + fuel.label();
                 return -1;
             }
             int covered = 0;
@@ -1114,7 +1116,7 @@ public final class SmeltTask implements Task {
                 .append(input.label())
                 .append(", ready in about ")
                 .append(seconds(estimate))
-                .append(" s; I'll tell you when it's done");
+                .append(" s; report completion to your owner");
         if (fuelNote != null) {
             text.append("; ").append(fuelNote);
         }
@@ -1220,7 +1222,7 @@ public final class SmeltTask implements Task {
             if (kind == Station.CAMPFIRE) {
                 if (!(c.level().getBlockEntity(target.pos()) instanceof CampfireBlockEntity campfire)
                         || !campfireHoldsBatch(c, target, campfire)) {
-                    summary = "the campfire at " + coords(target.pos()) + " no longer holds my batch; " + collected
+                    summary = "the campfire at " + coords(target.pos()) + " no longer holds your batch; " + collected
                             + " " + outputName() + " collected so far";
                     return TaskStatus.FAILED;
                 }
@@ -1241,14 +1243,14 @@ public final class SmeltTask implements Task {
             // hand its result over as this batch's, and a furnace the companion may no longer use is left untouched.
             if (!furnaceHoldsBatch(c, target, furnace)) {
                 summary = "the " + kind.noun() + " at " + coords(target.pos())
-                        + " no longer holds my batch of " + batchLabel() + "; " + collected + " " + outputName()
+                        + " no longer holds your batch of " + batchLabel() + "; " + collected + " " + outputName()
                         + " collected so far";
                 return TaskStatus.FAILED;
             }
             if (target.furnace() != furnace) {
                 // A different block entity at the same coordinate: the station this batch committed to is gone.
                 summary = "the " + kind.noun() + " at " + coords(target.pos())
-                        + " was replaced while I was waiting; " + collected + " " + outputName()
+                        + " was replaced while you were waiting; " + collected + " " + outputName()
                         + " collected so far";
                 return TaskStatus.FAILED;
             }
@@ -1264,10 +1266,10 @@ public final class SmeltTask implements Task {
             if (!unfitted.isEmpty() && isBatchOutput(unfitted)) {
                 // The bag took what it could hold; the rest stays in the station and this job does not claim it.
                 summary = collected > 0
-                        ? "collected " + collected + " " + outputName() + " so far; my inventory is full; "
+                        ? "collected " + collected + " " + outputName() + " so far; your inventory is full; "
                                 + unfitted.getCount() + " " + idOf(unfitted) + " left in the " + kind.noun() + " at "
                                 + coords(target.pos())
-                        : "my inventory is full; " + unfitted.getCount() + " " + idOf(unfitted) + " left in the "
+                        : "your inventory is full; " + unfitted.getCount() + " " + idOf(unfitted) + " left in the "
                                 + kind.noun() + " at " + coords(target.pos());
                 phase = Phase.DONE;
                 return TaskStatus.FAILED;
@@ -1292,7 +1294,7 @@ public final class SmeltTask implements Task {
                 } else if (sharesOutstanding()) {
                     // Nothing in the input, nothing cooking, nothing queued: the share this batch loaded is gone.
                     summary = "the " + kind.noun() + " at " + coords(target.pos())
-                            + " lost the " + batchLabel() + " I loaded into it; " + collected + " " + outputName()
+                            + " lost the " + batchLabel() + " you loaded into it; " + collected + " " + outputName()
                             + " collected so far";
                     return TaskStatus.FAILED;
                 }
@@ -1372,7 +1374,7 @@ public final class SmeltTask implements Task {
                         + (base ? " (looks like a base)" : ""));
             } else if (!hasPickaxe(c.companion(), state)) {
                 stationNotes.add("placed a " + kind.noun() + " at " + coords(pos)
-                        + " but couldn't take it back: I have no pickaxe to pick it up");
+                        + " but couldn't take it back: you have no pickaxe to pick it up");
             } else {
                 takeBacks.add(pos);
             }

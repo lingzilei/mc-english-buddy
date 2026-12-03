@@ -52,6 +52,9 @@ public final class TrustConfirmations {
             return false;
         }
         TrustRequest request = taken.get();
+        ServerPlayer player = server.getPlayerList().getPlayer(owner);
+        String ownerLabel =
+                player == null ? "Your owner" : "Your owner " + player.getName().getString();
         if (confirm) {
             memory.book(owner).setTrusted(request.target(), request.targetName(), request.trust(), now);
             brains.authorityChanged(owner);
@@ -64,13 +67,13 @@ public final class TrustConfirmations {
                     owner,
                     new BrainEvent.WorldNotice(
                             request.trust()
-                                    ? "the owner confirmed: " + request.targetName() + " is now trusted"
-                                    : "the owner confirmed: " + request.targetName() + " is no longer trusted"));
+                                    ? ownerLabel + " confirmed: " + request.targetName() + " is now trusted"
+                                    : ownerLabel + " confirmed: " + request.targetName() + " is no longer trusted"));
         } else {
             send(owner, Component.translatable("friendai.trust.cancelled"));
             brains.post(
                     owner,
-                    new BrainEvent.WorldNotice("the owner cancelled the trust change for " + request.targetName()));
+                    new BrainEvent.WorldNotice(ownerLabel + " cancelled the trust change for " + request.targetName()));
         }
         return true;
     }

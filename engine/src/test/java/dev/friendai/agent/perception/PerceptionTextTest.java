@@ -55,13 +55,13 @@ class PerceptionTextTest {
     @Test
     void threatLineNamesTarget() {
         assertEquals(
-                "zombie 4.2 blocks behind-right, 18/20 hp, coming for me",
+                "zombie 4.2 blocks behind-right, 18/20 hp, coming for you (the companion)",
                 new Threat("zombie", 4.2, "behind-right", 18f, 20f, "me", true).toPromptText());
         assertEquals(
                 "skeleton 9.0 blocks north, 20/20 hp, not targeting anyone",
                 new Threat("skeleton", 9.0, "north", 20f, 20f, "nothing", true).toPromptText());
         assertEquals(
-                "creeper 3.0 blocks left, 20/20 hp, coming for the owner",
+                "creeper 3.0 blocks left, 20/20 hp, coming for your owner",
                 new Threat("creeper", 3.0, "left", 20f, 20f, "owner", true).toPromptText());
     }
 

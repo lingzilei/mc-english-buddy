@@ -38,7 +38,7 @@ public final class Scaffold {
         FAILED
     }
     /** The failure text when the companion carries nothing left to scaffold with. */
-    public static final String OUT_OF_MATERIAL = "I ran out of dirt or cobblestone for scaffolding";
+    public static final String OUT_OF_MATERIAL = "You (the companion) ran out of dirt or cobblestone for scaffolding";
     /** The failure text when the bag holds the material but the planned work still needs it. */
     public static final String RESERVED_ONLY_PREFIX = "only ";
     /** How many blocks one pillar may climb above where it started. */
@@ -394,7 +394,7 @@ public final class Scaffold {
                 }
                 case UNREACHABLE -> {
                     descentBreaker = null;
-                    failure = "couldn't reach the scaffold under my feet";
+                    failure = "couldn't reach the scaffold under your feet";
                     return State.FAILED;
                 }
                 case PROTECTED -> {

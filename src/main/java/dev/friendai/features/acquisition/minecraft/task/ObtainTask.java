@@ -735,8 +735,8 @@ public final class ObtainTask implements Task {
     private Room blockedRoom() {
         return new Room.Blocked(
                 roomFailure == null || roomFailure.isBlank()
-                        ? "my inventory is full"
-                        : "my inventory is full; " + roomFailure);
+                        ? "your inventory is full"
+                        : "your inventory is full; " + roomFailure);
     }
 
     /** The room decision for one step: continue, wait for the trip, or stop with the reason. */

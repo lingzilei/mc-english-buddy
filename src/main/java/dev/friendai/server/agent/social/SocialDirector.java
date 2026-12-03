@@ -143,7 +143,7 @@ public final class SocialDirector {
                     ConversationCadence.danger(fact.kind()) ? SocialOpening.Urgency.DANGER : SocialOpening.Urgency.HIGH;
             var opening = new SocialOpening(
                     urgency,
-                    List.of(runtime.sessions().redactor().apply(fact.text())),
+                    List.of(runtime.sessions().redactor().apply(fact.toPromptText())),
                     "",
                     false,
                     language,
@@ -205,7 +205,7 @@ public final class SocialDirector {
                         Happening.Importance.NORMAL,
                         (int) death.tick(),
                         key,
-                        "I died not long ago at " + death.describe() + ".");
+                        "You (the companion) died not long ago at " + death.describe() + ".");
                 if (!state.attempted.contains(key) && !expired(recorded, now)) return recorded;
             }
         }

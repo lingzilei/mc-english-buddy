@@ -53,10 +53,12 @@ public final class StoreItemsTask extends ContainerTaskBase {
     @Override
     protected Optional<String> preflight(TaskContext c) {
         if (matcher == null) {
-            return totalItems(c.companion()) == 0 ? Optional.of("I have nothing to store") : Optional.empty();
+            return totalItems(c.companion()) == 0
+                    ? Optional.of("You (the companion) have nothing to store")
+                    : Optional.empty();
         }
         return InventoryOps.count(c.companion().inventory(), matcher) == 0
-                ? Optional.of("I don't have " + matcher.label())
+                ? Optional.of("You (the companion) don't have " + matcher.label())
                 : Optional.empty();
     }
 
@@ -190,8 +192,8 @@ public final class StoreItemsTask extends ContainerTaskBase {
     public String describe() {
         if (placed) {
             return matcher == null
-                    ? "storing items in a container I placed"
-                    : "storing " + matcher.label() + " in a container I placed";
+                    ? "storing items in a container you placed"
+                    : "storing " + matcher.label() + " in a container you placed";
         }
         return matcher == null ? "storing items in a container" : "storing " + matcher.label() + " in a container";
     }

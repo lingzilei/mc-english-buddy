@@ -150,7 +150,7 @@ public final class MoveItemsTask implements Task {
             }
             String reason = sessionFailure == null || sessionFailure.isBlank() ? summary : sessionFailure;
             if (moved > 0) {
-                reason += "; " + moved + " " + matcher.label() + " are still in my inventory";
+                reason += "; " + moved + " " + matcher.label() + " are still in your inventory";
             }
             summary = reason;
             return TaskStatus.FAILED;
@@ -367,8 +367,8 @@ public final class MoveItemsTask implements Task {
         }
         if (moved < count) text.append("; the source had only ").append(moved);
         if (returned > 0) text.append("; ").append(returned).append(" went back to the source");
-        if (leftover > 0) text.append("; ").append(leftover).append(" are still in my inventory");
-        if (missing > 0) text.append("; ").append(missing).append(" are no longer in my inventory");
+        if (leftover > 0) text.append("; ").append(leftover).append(" are still in your inventory");
+        if (missing > 0) text.append("; ").append(missing).append(" are no longer in your inventory");
         summary = text.toString();
         return TaskStatus.FAILED;
     }

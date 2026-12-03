@@ -2633,7 +2633,8 @@ public class BuildTests {
             h.assertTrue(result.notices.get(1).contains("50%"), "second notice: " + result.notices.get(1));
             h.assertTrue(result.notices.get(2).contains("75%"), "third notice: " + result.notices.get(2));
             h.assertTrue(
-                    result.notices.get(0).startsWith("building platform: "), "notice text: " + result.notices.get(0));
+                    result.notices.get(0).startsWith("You (the companion) are building platform: "),
+                    "notice text: " + result.notices.get(0));
         });
     }
 

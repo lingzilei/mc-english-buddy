@@ -597,8 +597,9 @@ public final class CombatController implements EatingController {
             return;
         }
         retreatNoticed = true;
-        String text = "retreating: health " + number(companion.getHealth()) + "/" + number(companion.getMaxHealth());
-        companion.taskExecution().notice(Food.choose(companion, false).isEmpty() ? text + ", I have no food" : text);
+        String text = "You (the companion) are retreating at health " + number(companion.getHealth()) + "/"
+                + number(companion.getMaxHealth());
+        companion.taskExecution().notice(Food.choose(companion, false).isEmpty() ? text + " and have no food" : text);
     }
 
     private void acquireExecutionHold() {
@@ -1119,7 +1120,7 @@ public final class CombatController implements EatingController {
             return;
         }
         ammoNoticed = true;
-        companion.taskExecution().notice("out of arrows; switching to melee");
+        companion.taskExecution().notice("You (the companion) are out of arrows and are switching to melee");
     }
 
     private double meleeReach(LivingEntity enemy) {
@@ -1652,23 +1653,24 @@ public final class CombatController implements EatingController {
 
     private String startNotice(Selection selection) {
         return switch (selection.kind()) {
-            case SELF -> "a " + nameOf(selection.entity()) + " attacked me; fighting back";
-            case OWNER -> "a " + nameOf(selection.entity()) + " attacked " + ownerName() + "; defending";
-            case GUARD -> "guarding: attacking a " + nameOf(selection.entity());
+            case SELF -> "a " + nameOf(selection.entity()) + " attacked you (the companion); you are fighting back";
+            case OWNER ->
+                "a " + nameOf(selection.entity()) + " attacked " + ownerName() + "; you are defending your owner";
+            case GUARD -> "You (the companion) are guarding and are attacking a " + nameOf(selection.entity());
         };
     }
 
     private String endNotice() {
-        StringBuilder text = new StringBuilder("fight over: ");
+        StringBuilder text = new StringBuilder("Your fight is over: ");
         if (kills.isEmpty()) {
-            text.append("nothing killed");
+            text.append("you defeated nothing");
         } else {
-            text.append("killed ")
+            text.append("you killed ")
                     .append(kills.entrySet().stream()
                             .map(kill -> kill.getValue() + " " + kill.getKey())
                             .collect(Collectors.joining(", ")));
         }
-        return text.append(", health ")
+        return text.append(", your health is ")
                 .append(number(companion.getHealth()))
                 .append('/')
                 .append(number(companion.getMaxHealth()))
@@ -1676,7 +1678,10 @@ public final class CombatController implements EatingController {
     }
 
     private String ownerName() {
-        return companion.owner().map(owner -> owner.getName().getString()).orElse("the owner");
+        return companion
+                .owner()
+                .map(owner -> "your owner " + owner.getName().getString())
+                .orElse("your owner");
     }
 
     private static String nameOf(LivingEntity entity) {

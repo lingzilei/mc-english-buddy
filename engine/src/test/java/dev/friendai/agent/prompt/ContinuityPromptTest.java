@@ -70,7 +70,7 @@ class ContinuityPromptTest {
     void theNewestAchievementIsTheMilestone() {
         String block =
                 ContinuityPrompt.render(journal(death(), advancement("you earned Stone Age")), "", null, null, null);
-        assertEquals(ContinuityPrompt.HEADER + "\n- you earned Stone Age", block);
+        assertEquals(ContinuityPrompt.HEADER + "\n- Your owner earned Stone Age", block);
     }
 
     @Test
@@ -84,7 +84,7 @@ class ContinuityPromptTest {
     void anOlderAchievementSurvivesNewerWorldEvents() {
         String block =
                 ContinuityPrompt.render(journal(advancement("you earned Stone Age"), death()), "", null, null, null);
-        assertTrue(block.contains("you earned Stone Age"), block);
+        assertTrue(block.contains("Your owner earned Stone Age"), block);
         assertFalse(block.contains("you died"), block);
     }
 
@@ -138,7 +138,7 @@ class ContinuityPromptTest {
                 List.of(fact(1, Category.PREFERENCE, "prefers oak")));
         List<String> lines = block.lines().toList();
         assertEquals(1 + ContinuityPrompt.MAX_ITEMS, lines.size(), block);
-        assertTrue(block.contains("you earned Stone Age"), block);
+        assertTrue(block.contains("Your owner earned Stone Age"), block);
         assertTrue(block.contains("the active project: build an iron farm"), block);
         assertTrue(block.contains("a place you know: home"), block);
         assertFalse(block.contains("last verified"), block);

@@ -87,7 +87,7 @@ public final class HoneyTask implements Task {
             preflightDone = true;
             Item tool = bottle ? Items.GLASS_BOTTLE : Items.SHEARS;
             if (!carried(c.companion(), tool)) {
-                summary = "I have no " + BuiltInRegistries.ITEM.getKey(tool);
+                summary = "You (the companion) have no " + BuiltInRegistries.ITEM.getKey(tool);
                 failed = true;
                 return TaskStatus.FAILED;
             }
@@ -134,7 +134,7 @@ public final class HoneyTask implements Task {
         Item tool = bottle ? Items.GLASS_BOTTLE : Items.SHEARS;
         ItemStack stack = takeOne(c.companion(), tool);
         if (stack.isEmpty()) {
-            summary = "I have no " + BuiltInRegistries.ITEM.getKey(tool);
+            summary = "You (the companion) have no " + BuiltInRegistries.ITEM.getKey(tool);
             failed = true;
             return TaskStatus.FAILED;
         }

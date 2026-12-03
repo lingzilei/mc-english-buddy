@@ -1483,8 +1483,8 @@ public final class BuildTask implements Task {
         done++;
         int percent = total == 0 ? 100 : done * 100 / total;
         while (nextNotice <= PROGRESS_STEP * 3 && percent >= nextNotice) {
-            c.routineNotice(
-                    "building " + blueprint.name() + ": " + nextNotice + "% (" + done + "/" + total + " blocks)");
+            c.routineNotice("You (the companion) are building " + blueprint.name() + ": " + nextNotice + "% (" + done
+                    + "/" + total + " blocks)");
             nextNotice += PROGRESS_STEP;
         }
     }
@@ -2213,7 +2213,7 @@ public final class BuildTask implements Task {
         String cell = currentPos == null ? "-" : coords(currentPos);
         String why = refusal != null
                 ? refusal.cause()
-                : asideTarget != null ? "stepping aside" : takeBack != null ? "taking my block back" : "building";
+                : asideTarget != null ? "stepping aside" : takeBack != null ? "taking your block back" : "building";
         int tries = currentPos == null ? 0 : attempts.getOrDefault(currentPos, 0);
         return "build " + stage() + ": " + why + " at " + cell + ", stance "
                 + (stance == null ? "-" : coords(stance)) + ", attempts " + tries + ", recoveries "

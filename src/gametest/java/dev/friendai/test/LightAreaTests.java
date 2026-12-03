@@ -325,7 +325,7 @@ public class LightAreaTests {
                 h, c, result, new LightAreaTask(8), new BlockPos(1, -12, 1), new BlockPos(14, -12, 14), () -> {
                     h.assertTrue(
                             result.status == TaskStatus.FAILED, "should fail: " + result.status + " " + result.summary);
-                    h.assertValueEqual(result.summary, "I don't have minecraft:torch", "summary");
+                    h.assertValueEqual(result.summary, "You (the companion) don't have minecraft:torch", "summary");
                 });
     }
 

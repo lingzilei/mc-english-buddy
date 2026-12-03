@@ -45,7 +45,7 @@ public class OwnerViewTests {
         CompanionEntity companion = companionFor(h, owner);
         OwnerFocus focus = OwnerFocusBuilder.of(companion, owner.getUUID());
         h.assertTrue(focus.visibility() == Visibility.VISIBLE, "expected VISIBLE: " + focus);
-        h.assertTrue(focus.label().equals("Owner"), "label: " + focus.label());
+        h.assertTrue(focus.label().equals("Your owner " + owner.getName().getString()), "label: " + focus.label());
         h.assertTrue(focus.lookingAt().startsWith("block oak_log at "), "lookingAt: " + focus.lookingAt());
         h.assertTrue(focus.gear().holding().equals("nothing"), "holding: " + focus.gear());
         h.assertTrue(focus.distance() > 4.5 && focus.distance() < 5.5, "distance: " + focus.distance());
@@ -227,7 +227,7 @@ public class OwnerViewTests {
         companion.setOwner(UUID.randomUUID());
         OwnerFocus focus = OwnerFocusBuilder.of(companion, null);
         h.assertTrue(focus.visibility() == Visibility.OFFLINE, "expected OFFLINE: " + focus);
-        h.assertTrue(focus.label().equals("Owner"), "label: " + focus.label());
+        h.assertTrue(focus.label().equals("Your owner"), "label: " + focus.label());
         OwnerFocus unknownSpeaker = OwnerFocusBuilder.of(companion, UUID.randomUUID());
         h.assertTrue(unknownSpeaker.visibility() == Visibility.OFFLINE, "expected OFFLINE: " + unknownSpeaker);
         h.succeed();
@@ -394,9 +394,12 @@ public class OwnerViewTests {
         h.assertTrue(speakerFocus.label().startsWith("Speaker ("), "label: " + speakerFocus.label());
         h.assertTrue(speakerFocus.visibility() == Visibility.VISIBLE, "expected VISIBLE: " + speakerFocus);
         OwnerFocus ownerFocus = OwnerFocusBuilder.of(companion, owner.getUUID());
-        h.assertTrue(ownerFocus.label().equals("Owner"), "label: " + ownerFocus.label());
+        h.assertTrue(
+                ownerFocus.label().equals("Your owner " + owner.getName().getString()), "label: " + ownerFocus.label());
         OwnerFocus fallback = OwnerFocusBuilder.of(companion, null);
-        h.assertTrue(fallback.label().equals("Owner"), "null principal falls back to the owner: " + fallback.label());
+        h.assertTrue(
+                fallback.label().equals("Your owner " + owner.getName().getString()),
+                "null principal falls back to the owner: " + fallback.label());
         h.succeed();
     }
 }

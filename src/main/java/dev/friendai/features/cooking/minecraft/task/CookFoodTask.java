@@ -87,7 +87,7 @@ public final class CookFoodTask implements Task {
             RecipeIndex index = RecipeIndex.of(c.level());
             Set<String> ids = rawFood(c.companion(), index);
             if (ids.isEmpty()) {
-                failure = "I have no raw food";
+                failure = "You (the companion) have no raw food";
                 return;
             }
             int total = 0;
@@ -109,7 +109,7 @@ public final class CookFoodTask implements Task {
                     craftingTaskFactory);
             current.start(c);
         } catch (RuntimeException e) {
-            failure = "I have no raw food";
+            failure = "You (the companion) have no raw food";
         }
     }
 

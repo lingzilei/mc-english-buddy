@@ -97,7 +97,7 @@ public final class PickupItemsTask implements Task {
     @Override
     public String describe() {
         return nearPlaced
-                ? "picking up items around the block I placed"
+                ? "picking up items around the block you placed"
                 : "picking up items within " + radius + " blocks";
     }
 

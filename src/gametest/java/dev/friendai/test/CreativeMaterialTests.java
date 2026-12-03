@@ -558,7 +558,9 @@ public final class CreativeMaterialTests {
         TaskStatus status = task.tick(new dev.friendai.task.TaskContext(companion, h.getLevel()));
         h.assertTrue(status == TaskStatus.FAILED, "unauthorized task status was " + status);
         h.assertTrue(h.getLevel().getBlockState(target).isAir(), "unauthorized task placed a block");
-        h.assertTrue(task.resultSummary().contains("I don't have"), "unexpected result: " + task.resultSummary());
+        h.assertTrue(
+                task.resultSummary().contains("You (the companion) don't have"),
+                "unexpected result: " + task.resultSummary());
         h.succeed();
     }
 

@@ -53,6 +53,7 @@ final class LiveGameObservations {
         String light =
                 !level.dimensionType().hasSkyLight() ? "no daylight cycle" : level.isDarkOutside() ? "night" : "day";
         return new LiveGameContext.Snapshot(
+                player.getName().getString(),
                 light,
                 biome,
                 readable(level.dimension().identifier().getPath()),

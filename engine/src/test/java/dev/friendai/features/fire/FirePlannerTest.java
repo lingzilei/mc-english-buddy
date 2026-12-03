@@ -80,7 +80,7 @@ class FirePlannerTest {
         assertEquals(1, plan.steps().size());
         assertTrue(plan.steps().getFirst() instanceof ExtinguishStep.GiveUp);
         assertEquals(
-                "it is my cooking station",
+                "it is your cooking station",
                 ((ExtinguishStep.GiveUp) plan.steps().getFirst()).reason());
     }
 
@@ -192,7 +192,7 @@ class FirePlannerTest {
 
         ExtinguishPlan plan = FirePlanner.plan(new FireTarget.Area(List.of(FIRE_POS)), facts(), cells);
 
-        assertEquals(List.of(new ExtinguishStep.GiveUp("it is my cooking station")), plan.steps());
+        assertEquals(List.of(new ExtinguishStep.GiveUp("it is your cooking station")), plan.steps());
     }
 
     @Test

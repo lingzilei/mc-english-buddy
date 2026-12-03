@@ -604,7 +604,7 @@ public class MineBlocksTests {
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
             h.assertTrue(
                     result.summary.startsWith("the block at ")
-                            && result.summary.endsWith(" changed before I could mine it"),
+                            && result.summary.endsWith(" changed before you could mine it"),
                     "summary was " + result.summary);
         });
     }
@@ -656,7 +656,7 @@ public class MineBlocksTests {
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status + " " + result.summary);
         h.assertTrue(
                 result.summary.equals("the block at " + coords(target)
-                        + " is now minecraft:gold_block, not minecraft:lapis_block; it changed since the order, so I"
+                        + " is now minecraft:gold_block, not minecraft:lapis_block; it changed since the order, so you"
                         + " left it alone"),
                 "summary was " + result.summary);
         h.assertTrue(h.getBlockState(new BlockPos(6, 2, 2)).is(Blocks.GOLD_BLOCK), "the new block must stay");
@@ -678,7 +678,7 @@ public class MineBlocksTests {
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status + " " + result.summary);
         h.assertTrue(
                 result.summary.startsWith("the block at " + coords(target) + " is in minecraft:the_nether, not here")
-                        && result.summary.endsWith("; I did not mine anything"),
+                        && result.summary.endsWith("; you did not mine anything"),
                 "summary was " + result.summary);
         h.assertTrue(h.getBlockState(new BlockPos(6, 2, 2)).is(Blocks.DIAMOND_BLOCK), "the block must stay");
         h.succeed();

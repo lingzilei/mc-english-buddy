@@ -335,7 +335,8 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] plan #" + planId + " needs a decision at job #" + jobId + " (" + toolName
+            return "[event] plan #" + planId + (reportOnly ? " is waiting at job #" : " needs a decision at job #")
+                    + jobId + " (" + toolName
                     + "): " + reason + "; "
                     + dev.friendai.execution.queue.QueueText.remainingSteps(remaining, remainingExact)
                     + (reportOnly ? "." : ". Use queue_edit to repair the plan.")
@@ -359,7 +360,7 @@ public sealed interface BrainEvent {
         public String toPromptLine() {
             String request = stillWaiting == null
                     ? "Explain the blocker in one short, friendly line in your persona's reply language."
-                    : "Gently remind the player once, in fresh wording, that you still need their help deciding.";
+                    : "Gently remind your owner once, in fresh wording, that you still need their help deciding.";
             return diagnostic + "\n" + request
                     + " Use simple words. Ask one specific question if a decision is needed."
                     + " Keep all plan and job numbers, tool names, and raw diagnostics out of the reply.";
@@ -422,9 +423,8 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            StringBuilder sb = new StringBuilder(
-                    "[event] free time: you decide what to do next. Act like a survival "
-                            + "player working for the base: keep the companion safe and fed, improve the gear, bring loot home.");
+            StringBuilder sb = new StringBuilder("[event] free time: you decide what to do next. Act like a survival "
+                    + "player working for the base: keep yourself safe and fed, improve your gear, bring loot home.");
             sb.append("\nAgenda:");
             agenda.forEach(line -> sb.append('\n').append(line));
             if (!ladder.isBlank()) {
@@ -433,7 +433,7 @@ public sealed interface BrainEvent {
             section(sb, "Recent shifts:", recent);
             section(sb, "Lessons:", lessons);
             if (!wish.isBlank()) {
-                sb.append("\nOwner wish: ").append(wish);
+                sb.append("\nYour owner's wish: ").append(wish);
             }
             sb.append("\nCall choose_activity exactly once with one concrete activity and the agenda need it serves, "
                     + "or reply exactly [silent] if nothing is worth doing.");

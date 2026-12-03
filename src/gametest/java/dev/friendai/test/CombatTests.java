@@ -98,7 +98,7 @@ public class CombatTests {
             @Override
             public void onNotice(String text) {
                 notices.texts.add(text);
-                if (text.contains("attacked me")) {
+                if (text.contains("attacked you (the companion)")) {
                     notices.heldAtStart.add(c.getMainHandItem().copy());
                 }
             }
@@ -197,10 +197,12 @@ public class CombatTests {
                             + ", held " + notices.heldAtStart
                             + ", notices " + notices.texts);
             h.assertTrue(
-                    notices.texts.stream().anyMatch(n -> n.startsWith("a zombie attacked me; fighting back")),
+                    notices.texts.stream()
+                            .anyMatch(
+                                    n -> n.startsWith("a zombie attacked you (the companion); you are fighting back")),
                     "notices " + notices.texts);
             h.assertTrue(
-                    notices.texts.stream().anyMatch(n -> n.startsWith("fight over: killed 1 zombie")),
+                    notices.texts.stream().anyMatch(n -> n.startsWith("Your fight is over: you killed 1 zombie")),
                     "notices " + notices.texts);
             h.assertTrue(
                     notices.heldAtStart.stream().anyMatch(s -> s.is(Items.STONE_SWORD)),
@@ -272,7 +274,8 @@ public class CombatTests {
                             + ", distance " + c.distanceTo(husk)
                             + ", companion health " + c.getHealth() + "/alive " + c.isAlive()
                             + ", main hand " + c.getMainHandItem());
-            String expected = "a husk attacked " + owner.getName().getString() + "; defending";
+            String expected =
+                    "a husk attacked your owner " + owner.getName().getString() + "; you are defending your owner";
             h.assertTrue(notices.texts.stream().anyMatch(n -> n.startsWith(expected)), "notices " + notices.texts);
         });
     }
@@ -482,7 +485,9 @@ public class CombatTests {
         float before = c.distanceTo(zombie);
         h.succeedWhen(() -> {
             h.assertTrue(
-                    notices.texts.stream().anyMatch(n -> n.equals("retreating: health 4/20, I have no food")),
+                    notices.texts.stream()
+                            .anyMatch(n ->
+                                    n.equals("You (the companion) are retreating at health 4/20 and have no food")),
                     "notices " + notices.texts);
             h.assertTrue(
                     c.distanceTo(zombie) > before + 1.0,
@@ -915,7 +920,8 @@ public class CombatTests {
                     notices.finalStatus == TaskStatus.FAILED,
                     "no food status " + notices.finalStatus + " " + notices.finalSummary);
             h.assertTrue(
-                    notices.finalSummary.equals("I have no food I can eat"), "no food summary " + notices.finalSummary);
+                    notices.finalSummary.equals("You (the companion) have no food you can eat"),
+                    "no food summary " + notices.finalSummary);
             notices.reset();
             c.inventory().addItem(new ItemStack(Items.DIRT));
             c.executionCoordinator().start(new EatTask(Items.DIRT), "eat");
@@ -935,7 +941,7 @@ public class CombatTests {
                     notices.finalStatus == TaskStatus.FAILED,
                     "rotten flesh status " + notices.finalStatus + " " + notices.finalSummary);
             h.assertTrue(
-                    notices.finalSummary.equals("I won't eat minecraft:rotten_flesh"),
+                    notices.finalSummary.equals("You (the companion) won't eat minecraft:rotten_flesh"),
                     "rotten flesh summary " + notices.finalSummary);
             h.succeed();
         });

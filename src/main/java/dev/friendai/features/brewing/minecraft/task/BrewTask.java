@@ -162,7 +162,7 @@ public final class BrewTask extends MenuBlockTask {
         Container inventory = c.companion().inventory();
         ResourceKey<Potion> water = steps.getFirst().input();
         if (countPotions(inventory, water) < bottles) {
-            return fail("I do not have " + bottles + " water bottle(s)");
+            return fail("You (the companion) do not have " + bottles + " water bottle(s)");
         }
         Map<String, Integer> requirements = new LinkedHashMap<>();
         for (Step step : steps) {
@@ -171,11 +171,11 @@ public final class BrewTask extends MenuBlockTask {
         for (var requirement : requirements.entrySet()) {
             ItemMatcher ingredient = ItemMatcher.parse(requirement.getKey()).orElseThrow();
             if (InventoryOps.count(inventory, ingredient) < requirement.getValue()) {
-                return fail("I do not have " + label(ingredient.label()));
+                return fail("You (the companion) do not have " + label(ingredient.label()));
             }
         }
         if (menu.getFuel() < steps.size() && fuelSlot(inventory) < 0) {
-            return fail("I do not have brewing fuel in addition to the ingredients");
+            return fail("You (the companion) do not have brewing fuel in addition to the ingredients");
         }
 
         int taken = 0;
@@ -240,7 +240,8 @@ public final class BrewTask extends MenuBlockTask {
     private TaskStatus stage(Container inventory, BrewingStandMenu menu) {
         Step step = steps.get(stepIndex);
         if (InventoryOps.count(inventory, step.ingredient()) == 0) {
-            return fail("I do not have " + label(step.ingredient().label()));
+            return fail(
+                    "You (the companion) do not have " + label(step.ingredient().label()));
         }
         if (!menu.getSlot(FUEL_SLOT).getItem().isEmpty()) {
             return fail("the brewing stand's fuel slot changed");
@@ -249,7 +250,7 @@ public final class BrewTask extends MenuBlockTask {
         if (fuelBefore <= 0) {
             int slot = fuelSlot(inventory);
             if (slot < 0) {
-                return fail("I do not have brewing fuel in addition to the ingredients");
+                return fail("You (the companion) do not have brewing fuel in addition to the ingredients");
             }
             ItemStack fuel = inventory.removeItem(slot, 1);
             addedFuel = BuiltInRegistries.ITEM.getKey(fuel.getItem()).toString();
@@ -301,7 +302,7 @@ public final class BrewTask extends MenuBlockTask {
             ingredients.add("1 " + label(step.ingredient().label()));
         }
         summary = "brewed " + (carried + remaining) + " " + label(target) + " potion(s): " + carried
-                + " in my inventory, " + remaining + " in the stand at " + coords(stand.getBlockPos()) + "; consumed "
+                + " in your inventory, " + remaining + " in the stand at " + coords(stand.getBlockPos()) + "; consumed "
                 + String.join(", ", ingredients) + " and " + stepIndex + " fuel uses";
         batchStand = null;
         return TaskStatus.SUCCESS;

@@ -76,7 +76,7 @@ class MineReportTest {
     @Test
     void aBlockThatDroppedNothingSaysSoInsteadOfClaimingSuccess() {
         String text = MineReport.success("minecraft:glass", 1, 4, 5, 6, List.of(), List.of(), false, "");
-        assertEquals("mined minecraft:glass at 4 5 6; it dropped nothing I could see", text);
+        assertEquals("mined minecraft:glass at 4 5 6; it dropped nothing you could see", text);
     }
 
     @Test
@@ -103,7 +103,7 @@ class MineReportTest {
     @Test
     void aRefusalSaysWhatWasNotMined() {
         assertEquals(
-                "I did not mine minecraft:coal_ore at 4 5 6: the inventory is full",
+                "You (the companion) did not mine minecraft:coal_ore at 4 5 6: the inventory is full",
                 MineReport.notMined("minecraft:coal_ore", 4, 5, 6, "the inventory is full"));
     }
 }

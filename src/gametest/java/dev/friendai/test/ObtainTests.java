@@ -2254,7 +2254,7 @@ public class ObtainTests {
             h.assertTrue(result.status != null, "the full-bag batch should stop");
             h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + ": " + result.summary);
             h.assertTrue(
-                    result.summary.contains("my inventory is full"),
+                    result.summary.contains("your inventory is full"),
                     "the refusal names the full bag: " + result.summary);
             TaskWorkResult work = task.workResult().orElseThrow();
             TaskWorkResult.Line remainder = work.lines().stream()
@@ -2265,7 +2265,7 @@ public class ObtainTests {
             h.assertValueEqual(remainder.verified(), 0, "the full bag acquired no cobblestone");
             h.assertValueEqual(remainder.remaining(), 1, "the uncollected remainder is explicit");
             h.assertTrue(
-                    work.blocker().contains("my inventory is full"), "the result keeps the precise blocker: " + work);
+                    work.blocker().contains("your inventory is full"), "the result keeps the precise blocker: " + work);
         });
     }
 
@@ -2518,7 +2518,7 @@ public class ObtainTests {
             runner.tick();
             h.assertTrue(result.status != null, "the obtain should stop");
             h.assertTrue(result.status == TaskStatus.FAILED, result.status + ": " + result.summary);
-            h.assertTrue(result.summary.contains("my inventory is full"), "summary was " + result.summary);
+            h.assertTrue(result.summary.contains("your inventory is full"), "summary was " + result.summary);
             h.assertValueEqual(carried(companion, "minecraft:cobblestone"), 64, "the carried stack is intact");
             h.assertValueEqual(carried(companion, "minecraft:dirt"), 26 * 64, "nothing was lost or moved");
         });

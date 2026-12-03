@@ -33,7 +33,7 @@ public final class JumpTask implements Task {
                 return TaskStatus.RUNNING;
             }
             if (ticks > GROUND_WAIT_TICKS) {
-                summary = "I couldn't find ground to jump from";
+                summary = "You (the companion) couldn't find ground to jump from";
                 return TaskStatus.FAILED;
             }
             return TaskStatus.RUNNING;

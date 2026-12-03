@@ -24,7 +24,7 @@ class RecoveryAdvisorTest {
     void missingTreeScaffoldNamesBothSafeMaterialChoices() {
         Diagnosis d = advisor.diagnose(
                 "fell_tree",
-                "I need 1 blocks of dirt or cobblestone to climb the oak tree, I have 0 in 1 ticks",
+                "You (the companion) need 1 blocks of dirt or cobblestone to climb the oak tree, you have 0 in 1 ticks",
                 Set.of());
 
         assertEquals(FailureKind.MISSING_ITEM, d.kind());
@@ -172,7 +172,9 @@ class RecoveryAdvisorTest {
     @Test
     void aBuildRefusalNamesItsCauseAndItsRecovery() {
         Diagnosis own =
-                advisor.diagnose("build_structure", "4 65 -7 holds my own minecraft:dirt (attempt 2)", Set.of());
+                advisor.diagnose("build_structure", "4 65 -7 holds your own minecraft:dirt (attempt 2)", Set.of());
+        assertEquals(
+                own, advisor.diagnose("build_structure", "4 65 -7 holds my own minecraft:dirt (attempt 2)", Set.of()));
         assertTrue(
                 own.remedies().contains("take minecraft:dirt back"),
                 own.remedies().toString());
@@ -181,7 +183,8 @@ class RecoveryAdvisorTest {
                 own.remedies().toString());
         assertFalse(own.needsPlayer());
 
-        Diagnosis body = advisor.diagnose("build_structure", "4 65 -7 is where I am standing (attempt 3)", Set.of());
+        Diagnosis body = advisor.diagnose("build_structure", "4 65 -7 is where you are standing (attempt 3)", Set.of());
+        assertEquals(body, advisor.diagnose("build_structure", "4 65 -7 is where I am standing (attempt 3)", Set.of()));
         assertTrue(
                 body.remedies().getFirst().contains("step aside"),
                 body.remedies().toString());

@@ -501,7 +501,9 @@ public class ItemTaskTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.FAILED, "expected a failure: " + result.status);
-            h.assertTrue(result.summary.equals("I don't have minecraft:stone_axe"), "summary was " + result.summary);
+            h.assertTrue(
+                    result.summary.equals("You (the companion) don't have minecraft:stone_axe"),
+                    "summary was " + result.summary);
         });
     }
 
@@ -627,7 +629,9 @@ public class ItemTaskTests {
         runner.start(new GiveItemsTask(ItemMatcher.parse("minecraft:diamond").orElseThrow(), 1), "give_items");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail");
-        h.assertTrue(result.summary.equals("I don't have minecraft:diamond"), "summary was " + result.summary);
+        h.assertTrue(
+                result.summary.equals("You (the companion) don't have minecraft:diamond"),
+                "summary was " + result.summary);
         h.succeed();
     }
 
@@ -742,7 +746,9 @@ public class ItemTaskTests {
         runner.start(new DropItemsTask(ItemMatcher.parse("minecraft:andesite").orElseThrow(), 1), "drop_items");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail");
-        h.assertTrue(result.summary.equals("I don't have minecraft:andesite"), "summary was " + result.summary);
+        h.assertTrue(
+                result.summary.equals("You (the companion) don't have minecraft:andesite"),
+                "summary was " + result.summary);
         h.succeed();
     }
 

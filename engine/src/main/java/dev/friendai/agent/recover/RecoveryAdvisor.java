@@ -27,7 +27,8 @@ public final class RecoveryAdvisor {
 
     private static final List<Rule> RULES = List.of(
             new Rule(
-                    Pattern.compile("i need (\\d+) blocks? of dirt or cobblestone to climb the ([a-z0-9_:./-]+) tree"),
+                    Pattern.compile(
+                            "(?:i|you \\(the companion\\)) need (\\d+) blocks? of dirt or cobblestone to climb the ([a-z0-9_:./-]+) tree"),
                     FailureKind.MISSING_ITEM,
                     1,
                     "missing scaffold blocks: ",
@@ -63,14 +64,14 @@ public final class RecoveryAdvisor {
                     List.of("clear {1}", "build somewhere else"),
                     false),
             new Rule(
-                    Pattern.compile("holds my own ([a-z0-9_:./-]+)"),
+                    Pattern.compile("holds (?:my|your) own ([a-z0-9_:./-]+)"),
                     FailureKind.UNREACHABLE,
                     1,
-                    "my own block ",
+                    "your own block ",
                     List.of("take {1} back", "resume the build at its origin"),
                     false),
             new Rule(
-                    Pattern.compile("is where i am standing|is blocked by me"),
+                    Pattern.compile("is where (?:i am|you are) standing|is blocked by (?:me|you)"),
                     FailureKind.UNREACHABLE,
                     0,
                     "the companion's own body",
@@ -119,7 +120,7 @@ public final class RecoveryAdvisor {
                     List.of("mine outside the server's protected area"),
                     false),
             new Rule(
-                    Pattern.compile("is the block i am standing on"),
+                    Pattern.compile("is the block (?:i am|you are) standing on"),
                     FailureKind.UNREACHABLE,
                     0,
                     "the block under the companion",

@@ -289,7 +289,10 @@ public final class SearchResourceTask implements Task {
         var ledger = context.ownerKnowledge().searchLedger();
         boolean asked = ledger.asked(ownerId, dimension, target.identity());
         if (!ownerOnline && autonomous && !asked) {
-            askOnce(context, "free time: searching for " + target.label() + " on its own", dimension);
+            askOnce(
+                    context,
+                    "During free time, you (the companion) are searching for " + target.label() + " on your own",
+                    dimension);
         }
         boolean holding = driver instanceof ResourceSearchDriver search && search.holding();
         EscortPolicy.Decision decision = scope.equals("expedition")

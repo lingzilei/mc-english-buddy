@@ -51,11 +51,11 @@ public final class EnchantItemTask extends MenuBlockTask {
     protected TaskStatus operate(TaskContext c, BlockPos pos) {
         var companion = c.companion();
         if (InventoryOps.count(companion.inventory(), item) < 1) {
-            summary = "I don't have " + item.label();
+            summary = "You (the companion) don't have " + item.label();
             return TaskStatus.FAILED;
         }
         if (InventoryOps.count(companion.inventory(), LAPIS) < option) {
-            summary = "I need " + option + " lapis lazuli for option " + option;
+            summary = "You (the companion) need " + option + " lapis lazuli for option " + option;
             return TaskStatus.FAILED;
         }
         if (!(companion.hands().openMenu(pos) instanceof EnchantmentMenu menu)) {
@@ -75,7 +75,7 @@ public final class EnchantItemTask extends MenuBlockTask {
         int required = Math.max(cost, option);
         int beforeLevels = player.experienceLevel;
         if (beforeLevels < required) {
-            summary = "option " + option + " needs " + required + " experience levels; I have " + beforeLevels;
+            summary = "option " + option + " needs " + required + " experience levels; you have " + beforeLevels;
             return TaskStatus.FAILED;
         }
         int lapisTaken = InventoryOps.remove(companion.inventory(), LAPIS, option).stream()

@@ -358,8 +358,9 @@ public class UseBlockTests {
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "should fail: " + result.status);
         h.assertTrue(
-                result.summary.equals("I can only use doors, trapdoors, fence gates, levers and buttons; "
-                        + coords(target) + " is minecraft:anvil"),
+                result.summary.equals(
+                        "You (the companion) can only use doors, trapdoors, fence gates, levers and buttons; "
+                                + coords(target) + " is minecraft:anvil"),
                 "summary was " + result.summary);
         h.succeed();
     }
