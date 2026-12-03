@@ -44,14 +44,15 @@ public final class TopicBank {
     private static final Map<String, List<String>> OPENERS = Map.of(
             "en",
                     List.of(
-                            "What would you like to work on next?",
-                            "Is there anything you would like help with?",
-                            "What should we do next, if anything?",
-                            "Would you like to head out somewhere together?",
-                            "What kind of work do you enjoy most?",
-                            "Is there a job you have been putting off?",
-                            "Would you like me to gather anything while I am out?",
-                            "What would make today go better for you?"),
+                            // Family build: a young English learner, so short, playful choices instead of work talk.
+                            "What should we build next?",
+                            "Pigs or cows, which do you like?",
+                            "Do you want to explore or build?",
+                            "What is your favorite color block?",
+                            "Want to look for animals together?",
+                            "Should we look for a cave?",
+                            "What do you want to make today?",
+                            "Day or night, which do you like?"),
             "ru",
                     List.of(
                             "Над чем хочешь поработать дальше?",

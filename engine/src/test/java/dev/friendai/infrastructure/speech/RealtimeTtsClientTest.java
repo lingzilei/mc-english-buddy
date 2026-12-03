@@ -159,7 +159,10 @@ class RealtimeTtsClientTest {
                         response.getAsJsonArray("output_modalities").get(0).getAsString());
                 var item = response.getAsJsonArray("input").get(0).getAsJsonObject();
                 assertEquals(
-                        LINE,
+                        OpenAiRealtimeTtsProtocol.INSTRUCTIONS,
+                        response.get("instructions").getAsString());
+                assertEquals(
+                        "<say>" + LINE + "</say>",
                         item.getAsJsonArray("content")
                                 .get(0)
                                 .getAsJsonObject()
