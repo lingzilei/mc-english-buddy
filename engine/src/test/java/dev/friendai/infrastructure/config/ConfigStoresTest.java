@@ -41,7 +41,7 @@ class ConfigStoresTest {
         assertEquals("elevenlabs", clientConfig.voice.tts.provider);
         assertTrue(clientConfig.voice.tts.enabled);
         var savedServer = JsonParser.parseString(Files.readString(server)).getAsJsonObject();
-        assertEquals(24, savedServer.get("version").getAsInt());
+        assertEquals(25, savedServer.get("version").getAsInt());
         var companion = savedServer.getAsJsonObject("companion");
         assertEquals("", companion.get("hintLanguage").getAsString());
         assertTrue(companion.get("future").getAsBoolean());
@@ -63,6 +63,52 @@ class ConfigStoresTest {
                     .anyMatch(file -> file.getFileName().toString().contains(".v23.")));
             assertTrue(backups.stream()
                     .anyMatch(file -> file.getFileName().toString().contains(".v11.")));
+        }
+    }
+
+    @Test
+    void addsProactiveChatFrequencyWithoutOverridingSavedChatSettings() throws IOException {
+        Path defaults = dir.resolve("chat-default.json");
+        Files.writeString(defaults, """
+                {"version":24,"chat":{"ambientSpeech":false,"hearingRadius":24,"extension":"kept"}}
+                """);
+        ServerConfig loaded = ConfigStores.server(defaults).load();
+        assertEquals("chatty", loaded.chat.proactiveChatFrequency);
+        assertFalse(loaded.chat.ambientSpeech);
+        assertEquals(24, loaded.chat.hearingRadius);
+        JsonObject saved = json(defaults);
+        assertEquals(25, saved.get("version").getAsInt());
+        assertEquals(
+                "chatty",
+                saved.getAsJsonObject("chat").get("proactiveChatFrequency").getAsString());
+        assertEquals("kept", saved.getAsJsonObject("chat").get("extension").getAsString());
+
+        Path custom = dir.resolve("chat-custom.json");
+        Files.writeString(custom, """
+                {"version":24,"chat":{"proactiveChatFrequency":"quiet"}}
+                """);
+        assertEquals("quiet", ConfigStores.server(custom).load().chat.proactiveChatFrequency);
+        assertEquals(
+                "quiet",
+                json(custom)
+                        .getAsJsonObject("chat")
+                        .get("proactiveChatFrequency")
+                        .getAsString());
+    }
+
+    @Test
+    void validatesAllProactiveChatFrequencies() {
+        ServerConfig config = ServerConfig.defaults();
+        assertEquals("chatty", config.chat.proactiveChatFrequency);
+        for (String frequency : List.of("quiet", "normal", "chatty")) {
+            config.chat.proactiveChatFrequency = " " + frequency.toUpperCase(java.util.Locale.ROOT) + " ";
+            assertTrue(config.validate().isEmpty());
+            assertEquals(frequency, config.chat.proactiveChatFrequency);
+        }
+        for (String invalid : new String[] {null, "frequent"}) {
+            config.chat.proactiveChatFrequency = invalid;
+            assertTrue(config.validate().stream().anyMatch(problem -> problem.contains("chat.proactiveChatFrequency")));
+            assertEquals("chatty", config.chat.proactiveChatFrequency);
         }
     }
 

@@ -7,16 +7,19 @@ import static dev.friendai.client.config.SettingsWidgets.tr;
 
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.features.mining.MiningRuntimeSettings;
+import dev.friendai.features.social.ProactiveChatFrequency;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.isxander.yacl3.api.ButtonOption;
 import dev.isxander.yacl3.api.ConfigCategory;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionDescription;
+import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
 import dev.isxander.yacl3.api.controller.DropdownStringControllerBuilder;
 import dev.isxander.yacl3.api.controller.IntegerFieldControllerBuilder;
 import dev.isxander.yacl3.api.controller.StringControllerBuilder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -213,6 +216,23 @@ final class SettingsCategorySections {
                         true,
                         () -> c.ambientSpeech,
                         v -> c.ambientSpeech = v))
+                .option(Option.<String>createBuilder()
+                        .name(tr("friendai.config.chat.proactive_chat_frequency"))
+                        .description(OptionDescription.of(tr("friendai.config.chat.proactive_chat_frequency.tooltip")))
+                        .binding(
+                                ProactiveChatFrequency.CHATTY.configValue(),
+                                () -> c.proactiveChatFrequency,
+                                v -> c.proactiveChatFrequency = v)
+                        .controller(o -> CyclingListControllerBuilder.<String>create(o)
+                                .values(Arrays.stream(ProactiveChatFrequency.values())
+                                        .map(ProactiveChatFrequency::configValue)
+                                        .toList())
+                                .valueFormatter(value -> switch (ProactiveChatFrequency.parse(value)) {
+                                    case QUIET -> tr("friendai.config.chat.proactive_chat_frequency.quiet");
+                                    case NORMAL -> tr("friendai.config.chat.proactive_chat_frequency.normal");
+                                    case CHATTY -> tr("friendai.config.chat.proactive_chat_frequency.chatty");
+                                }))
+                        .build())
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.chat.guest_cooldown_seconds"))
                         .description(OptionDescription.of(tr("friendai.config.chat.guest_cooldown_seconds.tooltip")))

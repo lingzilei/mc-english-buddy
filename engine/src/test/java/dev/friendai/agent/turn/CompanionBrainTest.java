@@ -1684,6 +1684,83 @@ class CompanionBrainTest {
                 BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(happenings), "How was the trip?", true);
     }
 
+    private static BrainEvent.SocialOpening proactiveOpening() {
+        return new BrainEvent.SocialOpening(
+                BrainEvent.SocialOpening.Urgency.ORDINARY,
+                List.of(),
+                "",
+                true,
+                "English",
+                "What are you making?",
+                false);
+    }
+
+    @Test
+    void proactiveSilenceDoesNotUseTheFallbackOrExecuteAForgedTool() {
+        routedToolbox(false);
+        FakeGateway dialogue = new FakeGateway();
+        dialogue.enqueue(calls(ReplyGuard.SILENT, call("forged", "mine_blocks")));
+
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, speaker.said::add));
+
+        assertTrue(gateway.requests.isEmpty());
+        assertTrue(dialogue.requests.getFirst().tools().isEmpty());
+        assertTrue(tools.executed.isEmpty());
+        assertTrue(speaker.said.isEmpty());
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void unavailableDialogueUsesTheFallbackWithoutCallingTheMainProfile() {
+        assertTrue(brain.trySocialOpening(proactiveOpening(), null, () -> true, ignored -> {}));
+
+        assertTrue(gateway.requests.isEmpty());
+        assertEquals(List.of("What are you making?"), speaker.said);
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void failedDialogueUsesAFallbackWithoutSendingAnUnsolicitedProviderError() {
+        FakeGateway dialogue = new FakeGateway();
+        CompletableFuture<LlmResponse> pending = dialogue.enqueuePending();
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, ignored -> {}));
+
+        pending.completeExceptionally(new LlmException(LlmErrorKind.AUTH, "test failure"));
+
+        assertEquals(List.of("What are you making?"), speaker.said);
+        assertTrue(speaker.errors.isEmpty());
+        assertTrue(gateway.requests.isEmpty());
+    }
+
+    @Test
+    void proactiveTurnWaitsForAReplyAndYieldsToTheNextOwnerMessage() {
+        CompletableFuture<LlmResponse> direct = gateway.enqueuePending();
+        brain.post(said("Hello"));
+        FakeGateway dialogue = new FakeGateway();
+        assertFalse(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, ignored -> {}));
+        assertTrue(dialogue.requests.isEmpty());
+        direct.complete(text("Hi there."));
+
+        CompletableFuture<LlmResponse> opening = dialogue.enqueuePending();
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, ignored -> {}));
+        gateway.enqueue(text("Oak is nearby."));
+        brain.post(said("Where's the oak?"));
+        opening.complete(text("Look at that sunset."));
+        assertEquals(List.of("Hi there.", "Oak is nearby."), speaker.said);
+    }
+
+    @Test
+    void aProactiveReplyLosingItsDeliveryConditionsIsSilent() {
+        FakeGateway dialogue = new FakeGateway();
+        CompletableFuture<LlmResponse> opening = dialogue.enqueuePending();
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> false, ignored -> {}));
+
+        opening.complete(text("Look at that sunset."));
+
+        assertTrue(speaker.said.isEmpty());
+        assertFalse(brain.isThinking());
+    }
+
     @Test
     void aSocialTurnOffersTheModelNoTools() {
         routedToolbox(false);

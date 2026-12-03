@@ -325,6 +325,7 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         Map.entry("friendai.config.chat.listen_all", true),
                         Map.entry("friendai.config.chat.guests_enabled", false),
                         Map.entry("friendai.config.chat.hearing_radius", 256),
+                        Map.entry("friendai.config.chat.proactive_chat_frequency", "normal"),
                         Map.entry("friendai.config.chat.guest_cooldown_seconds", 9),
                         Map.entry("friendai.config.memory.enabled", false),
                         Map.entry("friendai.config.memory.max_fact_chars", 240),
@@ -510,6 +511,7 @@ public final class SettingsScreenTests implements FabricClientGameTest {
         check(context, "reset and undo across rebuilds", c -> {
             c.runOnClient(mc -> {
                 set("friendai.config.companion.description", "Saved description");
+                set("friendai.config.chat.proactive_chat_frequency", "quiet");
                 set("friendai.config.voice.max_record", 50);
                 screen().finishOrSave();
                 set("friendai.config.chat.prefix", "unsaved");
@@ -527,11 +529,13 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                                 .equals(50),
                         "Undo discarded saved edits");
                 option("friendai.config.companion.description").requestSetDefault();
+                option("friendai.config.chat.proactive_chat_frequency").requestSetDefault();
                 option("friendai.config.voice.max_record").requestSetDefault();
                 screen().finishOrSave();
                 require(
                         server().companion.description.equals(new ServerConfig.CompanionSection().description),
                         "description reset used the saved value as default");
+                require(server().chat.proactiveChatFrequency.equals("chatty"), "proactive chat frequency reset failed");
                 require(FriendaiClient.clientConfig().voice.stt.maxRecordSec == 30, "numeric reset failed");
             });
         });

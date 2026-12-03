@@ -147,6 +147,10 @@ public final class CompanionBrain {
     /** A social batch answers with words only: no schema is sent and no tool call is accepted. */
     private boolean socialTurn;
 
+    private java.util.function.BooleanSupplier socialDelivery;
+    private java.util.function.Consumer<String> socialSpoken;
+    private LlmGateway proactiveGateway;
+
     private boolean turnSpeechAllowed = true;
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
@@ -318,6 +322,34 @@ public final class CompanionBrain {
         }
     }
 
+    /**
+     * Admits a private, tool-free opening only when it cannot land in another turn's event batch.
+     * The supplied conditions and delivery callback are used on the scheduler thread.
+     */
+    public boolean trySocialOpening(
+            BrainEvent.SocialOpening opening,
+            LlmGateway dialogue,
+            java.util.function.BooleanSupplier mayDeliver,
+            java.util.function.Consumer<String> delivered) {
+        if (hasPendingWork() || turnCoolingDown()) return false;
+        socialDelivery = mayDeliver;
+        socialSpoken = delivered;
+        proactiveGateway = dialogue;
+        post(opening);
+        return true;
+    }
+
+    private void clearSocialOpening() {
+        socialDelivery = null;
+        socialSpoken = null;
+        proactiveGateway = null;
+    }
+
+    private boolean turnCoolingDown() {
+        return hasFinishedTurn
+                && scheduler.nowMillis() - lastTurnEnd < settings.get().cooldownMs();
+    }
+
     public void post(BrainEvent e) {
         if (e instanceof BrainEvent.RoutineNotice notice) {
             if (!notice.text().isEmpty()) {
@@ -345,7 +377,9 @@ public final class CompanionBrain {
         // The correction itself is kept: it is the newest authorized intent and opens the next turn. Only the answer
         // already in flight is dropped, so the old reasoning cannot speak or act for an order the owner replaced.
         queue.addLast(e);
-        if (supersedes) abortForCorrection();
+        if (supersedes || (e instanceof BrainEvent.PlayerSaid && socialDelivery != null)) {
+            abortForCorrection();
+        }
         maybeStartTurn();
     }
 
@@ -369,6 +403,7 @@ public final class CompanionBrain {
      */
     private void abortForCorrection() {
         reportTurnEnd("superseded");
+        clearSocialOpening();
         generation++;
         CompletableFuture<PlanProposal> planning = plannerFuture;
         plannerFuture = null;
@@ -509,6 +544,7 @@ public final class CompanionBrain {
         // One turn ends once: only a request that is actually running has something to cancel. Queued events
         // during the post-turn cooldown belong to no turn, and a delivered turn has already ended.
         if (thinking) reportTurnEnd("cancelled");
+        clearSocialOpening();
         generation++;
         CompletableFuture<PlanProposal> planning = plannerFuture;
         plannerFuture = null;
@@ -700,7 +736,9 @@ public final class CompanionBrain {
                 decision.mode(),
                 goalSource.view(turnCaller),
                 agentSettings.get().promptBudget(),
-                turnDialogue == null ? catalog.hints(promptGroups(), decision.mode() == TurnMode.CHAT) : List.of(),
+                turnDialogue == null && socialDelivery == null
+                        ? catalog.hints(promptGroups(), decision.mode() == TurnMode.CHAT)
+                        : List.of(),
                 placeSource.describe(turnCaller),
                 placedSource.describe(turnCaller),
                 note,
@@ -932,7 +970,7 @@ public final class CompanionBrain {
         String name = "";
         turnPlayerTexts.clear();
         turnReferent = Optional.empty();
-        turnAudience = Audience.NEARBY;
+        turnAudience = socialDelivery == null ? Audience.NEARBY : Audience.PRIVATE;
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.PlayerSaid said) {
                 name = said.playerName();
@@ -1022,7 +1060,7 @@ public final class CompanionBrain {
                 router.route(turnSignals, agentSettings.get().plannerMode()), batch);
         socialTurn = isChatterOnly(batch);
         turnDialogue = selectDialogue();
-        if (turnDialogue != null) {
+        if (turnDialogue != null || socialDelivery != null) {
             decision = new RouteDecision(
                     TurnMode.CHAT, Set.of(), PlanningDecision.none("reply without game actions"), "dialogue profile");
         }
@@ -1169,6 +1207,7 @@ public final class CompanionBrain {
     }
 
     private LlmGateway selectDialogue() {
+        if (socialDelivery != null) return proactiveGateway;
         if (turnPlayerTexts.isEmpty()) return socialTurn ? dialogueGateway.get() : null;
         LlmGateway dialogue = dialogueGateway.get();
         if (dialogue == null
@@ -1489,6 +1528,10 @@ public final class CompanionBrain {
             return;
         }
         step++;
+        if (socialDelivery != null && turnDialogue == null) {
+            finishUnavailableOpening();
+            return;
+        }
         CompletableFuture<LlmResponse> future;
         try {
             List<ToolSpec> specs = tools.specs(turnCaller.access()).stream()
@@ -1513,9 +1556,12 @@ public final class CompanionBrain {
                 system = new dev.friendai.agent.llm.model.SystemPrompt(
                         system.stable(),
                         system.volatileText()
-                                + "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
-                                + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
-                                + "claim or promise a game action in this turn. You have no game controls.");
+                                + (socialDelivery != null
+                                        ? "\n\nThis turn is conversation only. Make one short, natural, grounded remark, "
+                                                + "or stay silent. You have no game controls."
+                                        : "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
+                                                + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
+                                                + "claim or promise a game action in this turn. You have no game controls."));
                 history = dialogueHistory(history);
             }
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
@@ -1531,6 +1577,10 @@ public final class CompanionBrain {
                 LOGGER.warn(
                         "Request did not fit: {} tokens over a {} token budget", refusal.tokens(), refusal.budget());
                 reportTurnEnd("error");
+                if (socialDelivery != null) {
+                    finishUnavailableOpening();
+                    return;
+                }
                 UserMessage tooLarge =
                         UserMessage.of("friendai.agent.request_too_large", refusal.tokens(), refusal.budget());
                 speakSafely("request too large", () -> speaker.error(tooLarge));
@@ -1605,6 +1655,10 @@ public final class CompanionBrain {
             // endTurn owns every internal flag and the next turn; this path repairs history, reports and speaks.
             reportTurnEnd("error");
             dropUnansweredCallsFromHistory();
+            if (socialDelivery != null) {
+                endTurn();
+                return;
+            }
             UserMessage message = ErrorMessages.forUser(e);
             speakSafely("error", () -> speaker.error(message));
             observe(o -> o.onDirectLine(message.key()));
@@ -1666,6 +1720,7 @@ public final class CompanionBrain {
                 || !streamInFlight
                 || !thinking
                 || !turnSpeechAllowed
+                || socialDelivery != null
                 || hasPendingFailure()
                 || decision.mode() != TurnMode.CHAT
                 || speechPolicy == null
@@ -1806,12 +1861,20 @@ public final class CompanionBrain {
         if (response != null) {
             observe(o -> o.onResponse(response));
         }
-        if (refreshAfterFailure(gen)) return;
+        if (socialDelivery != null && !socialDelivery.getAsBoolean()) {
+            endTurn();
+            return;
+        }
+        if (socialDelivery == null && refreshAfterFailure(gen)) return;
         if (error != null || response == null) {
             Throwable failure = error != null ? error : missingProviderResponse();
             LOGGER.debug("LLM request failed: {}", failure.getClass().getSimpleName());
             observe(o -> o.onError(failure));
             reportTurnEnd("error");
+            if (socialDelivery != null) {
+                finishUnavailableOpening();
+                return;
+            }
             UserMessage message = ErrorMessages.forUser(failure);
             speakSafely("error", () -> speaker.error(message));
             observe(o -> o.onDirectLine(message.key()));
@@ -1837,6 +1900,10 @@ public final class CompanionBrain {
                             : filtered.silence().token();
                 }
             }
+        }
+        if (spoken != null && socialDelivery != null && !isShortSocialLine(spoken)) {
+            spoken = null;
+            suppressed = "social_line";
         }
         if (suppressed != null) {
             String reason = suppressed;
@@ -1977,6 +2044,29 @@ public final class CompanionBrain {
         String heard = spoken;
         observe(o -> o.onReply(turnCaller, heard, turnAudience));
         turnReplyDelivered = true;
+        if (socialSpoken != null) socialSpoken.accept(spoken);
+    }
+
+    private boolean isShortSocialLine(String text) {
+        var opening = (BrainEvent.SocialOpening) turnEvent;
+        return text.length() <= dev.friendai.features.social.TopicBank.MAX_LENGTH
+                && (opening.mayAsk() || !dev.friendai.features.social.TopicBank.asks(text))
+                && (opening.urgency() != BrainEvent.SocialOpening.Urgency.ORDINARY
+                        || !dev.friendai.features.social.BannedTopics.banned(text, opening.language()));
+    }
+
+    private void finishUnavailableOpening() {
+        var opening = (BrainEvent.SocialOpening) turnEvent;
+        if (socialDelivery.getAsBoolean()) {
+            ReplyGuard.filter(opening.fallback(), false, recentSpeech(), Set.of())
+                    .ifPresent(text -> {
+                        memory.add(Message.assistant(text, List.of()));
+                        // An incomplete stream has emitted nothing for proactive turns.
+                        streamedTurn = false;
+                        deliverTurnReply(text, text);
+                    });
+        }
+        endTurn();
     }
 
     private boolean isRecoveryTurn() {
@@ -2233,6 +2323,7 @@ public final class CompanionBrain {
 
     private void endTurn() {
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
+        clearSocialOpening();
         teachingContext = null;
         turnDialogue = null;
         thinking = false;

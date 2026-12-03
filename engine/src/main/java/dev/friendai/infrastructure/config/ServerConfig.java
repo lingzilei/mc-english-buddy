@@ -9,6 +9,7 @@ import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.mining.MiningRuntimeSettings;
 import dev.friendai.features.social.InteractionStyle;
+import dev.friendai.features.social.ProactiveChatFrequency;
 import dev.friendai.foundation.diagnostics.ConfigException;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogLevel;
@@ -26,7 +27,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 24;
+    public static final int VERSION = 25;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -168,6 +169,8 @@ public class ServerConfig {
         public int guestCooldownMs = 5000;
         /** Whether the companion may start a line on its own; the owner can also switch it off per owner. */
         public boolean ambientSpeech = true;
+
+        public String proactiveChatFrequency = ProactiveChatFrequency.CHATTY.configValue();
 
         /** A longer owner input range must not extend local conversations or broadcast speech. */
         public int nearbyRadius() {
@@ -429,6 +432,12 @@ public class ServerConfig {
             chat = new ChatSection();
             problems.add("chat was missing");
         }
+        ProactiveChatFrequency frequency = ProactiveChatFrequency.fromName(chat.proactiveChatFrequency);
+        if (frequency == null) {
+            problems.add("chat.proactiveChatFrequency must be quiet, normal or chatty, using chatty");
+            frequency = ProactiveChatFrequency.CHATTY;
+        }
+        chat.proactiveChatFrequency = frequency.configValue();
         if (brain == null) {
             brain = new BrainSection();
             problems.add("brain was missing");

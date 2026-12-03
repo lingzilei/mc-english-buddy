@@ -17,6 +17,15 @@ class SettingsModelTest {
     private static final String PREFIX = "friendai.config.chat.prefix";
 
     @Test
+    void proactiveChatFrequencyIsSearchableInBasicChatSettings() {
+        String key = "friendai.config.chat.proactive_chat_frequency";
+        SettingsModel.Entry frequency = SettingsModel.entry(key).orElseThrow();
+        assertEquals("chat", frequency.category());
+        assertTrue(SettingsModel.show(key, false));
+        assertTrue(SettingsModel.search("chatter pace").contains(key));
+    }
+
+    @Test
     void englishPracticeAndTranscriptionHintsAreSearchableAdvancedSettings() {
         String hint = "friendai.config.companion.hint_language";
         String words = "friendai.config.voice.stt.keywords";

@@ -64,7 +64,7 @@ const CATS = [
       "dropped_items|Show remembered drops from a death.", "recover_drops|Return to collect recoverable drops.", "forget_drops|Clear a remembered death drop record.",
       "~Hunger model|Food, saturation, exhaustion, regeneration, starvation.", "~Fire reflex|Reacts to nearby flames automatically.",
       "~Self-care reflex|Spends its own water bucket, milk, golden apples and potions to stay alive.",
-      "~Death and respawn|The companion records its drops and can return for them." ] },
+      "~Death and respawn|The companion remembers its drops and respawns near its owner when a safe spot is available in the same dimension." ] },
   { id: "farming", domain: "hands", name: "Farming & Animals", icon: "🌾", color: COLORS.emerald,
     desc: "Plans a field, plants, tends and harvests; works with animals and fishing.",
     items: [
@@ -112,7 +112,8 @@ const CATS = [
       "request_tools|Unlock a tool group for this turn.", "stop|Stop everything.", "start_free_time|Begin autonomous time.", "end_free_time|End it.", "choose_activity|Pick what to do in free time.",
       "~LLM planner|Preliminary planning for complex orders; recovery for troubled plans, unmet goals and free time. It reads the recent conversation, the memory a reply would see and what you point at, so a follow-up like \"the second one\" is planned from evidence or answered with one question instead of guessed. A repair of a plan that already started is asked for flat steps, the shape its replacement accepts.", "~Plan first, then approve|Ask for a plan without starting it: the steps are shown, nothing is queued, and only an exact go-ahead starts the plan that was shown.", "~Conditional plans|If, repeat and guards over world facts.", "~Outcome checker|Compares before and after snapshots.", "~Order coverage|One admission rule for the planner and queue_add: both measure the goal's or the request's real order along the plan's executable branches, and a plan that omits a requested delivery or retained share is refused before a job starts; a build is admitted only with a build step and proved where that step places it.",
       "~Recovery advisor|Classifies a failure and suggests a new remedy.", "~Quiet outcomes|Learns without narrating repeated status.", "~Shift reports|One line per blocker (missing support, an own place, a tree it cannot climb); a repeat is silent.",
-      "~Speech gate|Irrelevant status stays silent; a new blocker gets one line; a player question is always answered." ] },
+      "~Speech gate|Irrelevant status stays silent; a new blocker gets one line; a player question is always answered.",
+      "~Proactive chat|Private, tool-free comments about the current scene and the owner, paced by the server setting." ] },
   { id: "memory", domain: "mind", name: "Memory & Trust", icon: "🧠", color: COLORS.amethyst,
     desc: "Per-owner memory with strict visibility: guests only see facts about themselves, and trust changes need the owner's confirmation.",
     items: [
@@ -370,6 +371,7 @@ const CODE = {
   "~Hunger model": ["engine/src/main/java/dev/friendai/foundation/body/HungerModel.java"],
   "~Fire reflex": ["src/main/java/dev/friendai/features/fire/minecraft/FireReflex.java"],
   "~Self-care reflex": ["src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareReflex.java"],
+  "~Proactive chat": ["src/main/java/dev/friendai/server/agent/social/SocialDirector.java"],
   "~Death and respawn": ["src/main/java/dev/friendai/entity/CompanionManager.java"],
   "~Farm planner": ["engine/src/main/java/dev/friendai/features/farming/FarmPlanner.java"],
   "~Re-plans on mismatch": ["src/main/java/dev/friendai/features/farming/minecraft/FarmPass.java"],
@@ -484,7 +486,7 @@ const MEM_CARDS = [
   { title: "Settings & caches", sub: "config/ and the game directory",
     hub: { label: "Settings", icon: "⚙️", color: COLORS.iron, desc: "API keys may be written as env:NAME so they never sit in a file." },
     color: COLORS.iron, items: [
-      "~Server config v22|Tasks, agent, places, autonomy, chunk loading, build pace.", "~Client config v9|Voice recognition and synthesis, UI.",
+      "~Server config v25|Tasks, agent, places, autonomy, chunk loading, build pace and proactive chat.", "~Client config v9|Voice recognition and synthesis, UI.",
       "~Automatic config upgrades|Validated upgrades with unique backups; unknown and future formats stay read-only.", "~Speech models|Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.",
       "~Piper voices|Five catalogued voices.", "~Skins|Fetched and cached by hash.", "~Atomic save|Temp file then move." ] },
   { title: "The memory book", sub: "What it remembers and who may see it",
@@ -801,7 +803,7 @@ const DOC = {
       { title: "Configuration", sub: "`config/friendai-server.json` and `config/friendai-client.json`", color: COLORS.gold,
         hub: { label: "Config", icon: "⚙️", color: COLORS.gold, desc: "A key may be written as `env:NAME` so it never sits in a file." },
         items: [
-          "~Server schema 23|Tasks, agent, places, autonomy, chunk loading, build pace, logging.",
+          "~Server schema 25|Tasks, agent, places, autonomy, chunk loading, build pace, logging and proactive chat.",
           "~Client schema 10|Voice recognition and synthesis, provider maps, UI preferences.",
           "~Adjacent migrations|`ConfigMigration` steps from every supported version; its tests are the source of truth.",
           "~Unknown and future|Left untouched; server startup uses in-memory defaults.",

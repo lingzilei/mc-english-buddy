@@ -117,6 +117,15 @@ class LangFilesTest {
     }
 
     @Test
+    void deathNoticeDoesNotTellPlayersToSummonAgain() throws IOException {
+        for (String locale : locales()) {
+            String notice = language(locale).get("friendai.companion.died").getAsString();
+            assertEquals(List.of("%s"), placeholders(notice), locale);
+            assertFalse(notice.contains("/friendai summon"), locale);
+        }
+    }
+
+    @Test
     void everyBuiltinSkillHasATitleInEveryLanguage() throws IOException {
         List<String> missing = new ArrayList<>();
         for (String locale : locales()) {

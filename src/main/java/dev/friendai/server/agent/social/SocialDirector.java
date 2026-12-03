@@ -1,11 +1,13 @@
 package dev.friendai.server.agent.social;
 
-import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.agent.turn.BrainEvent.SocialOpening;
 import dev.friendai.agent.verify.LoopMetrics;
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.social.ConversationCadence;
+import dev.friendai.features.social.ProactiveChatFrequency;
 import dev.friendai.features.social.SocialActivity;
 import dev.friendai.features.social.SocialMemoryRepository;
 import dev.friendai.features.social.SocialMemorySave;
@@ -15,411 +17,330 @@ import dev.friendai.features.social.TopicCandidate;
 import dev.friendai.features.social.TopicCandidates;
 import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
-import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.diagnostics.LogKind;
+import dev.friendai.foundation.social.Happening;
+import dev.friendai.foundation.social.Happening.Kind;
 import dev.friendai.server.runtime.ServerRuntime;
-import java.util.ArrayList;
+import dev.friendai.world.targeting.Threats;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
-/**
- * Decides when the companion may speak first, and about what.
- *
- * <p>Only facts start a line: the newest death it remembers, said once, when the owner is near enough to hear it and
- * free. The pace is {@link ConversationCadence} — a per-scene gap with jitter, a quiet window after the owner speaks
- * and a backoff when a line drew nothing — so an ignored question is not repeated. One bounded
- * {@link BrainEvent.SocialOpening} rides the normal turn, which carries no tools.
- *
- * <p>A happening always wins: when there is none to tell and the pace allows a line, the companion may instead open a
- * subject of its own, taken from {@link TopicBank} in the owner's learned language and never one it already raised
- * ({@link TopicRing}). That line is {@code ORDINARY} and carries an empty happenings list, so a topic and a fact are
- * never spoken together. The raised subjects and the taste learned from answers are {@link SocialMemorySave}d by their
- * own owner record, loaded on first use and saved whenever they change, so a restart does not repeat a subject or
- * forget a preference.
- *
- * <p>Every twenty minutes each owner's {@link SocialActivity} counters — spoken, held, dropped lines, owner messages
- * and happenings seen — are written as one line to that owner's debug log and then cleared. The same window writes
- * the owner's {@link LoopMetrics} line, which counts verified and refused goals, duplicate refusals and interrupts.
- * This changes nothing about when a line is spoken: it only makes the companion's silence or noise measurable on a
- * running server.
- */
+/** Picks an observed reason to speak, or offers an idle opening through the same owner-only brain turn. */
 public final class SocialDirector {
-    /** One look per second is plenty for a line that happens at most every couple of minutes. */
     private static final int LOOK_EVERY_TICKS = 20;
-    /** An answer to a raised subject arrives within this window; after it, the silence counts against the subject. */
-    private static final long ANSWER_WINDOW_TICKS = 1_800;
-    /** A line nobody could hear waits this long, then is dropped once and never repeated. */
-    private static final long WAIT_TICKS = 6_000;
-    /** How often the per-owner counters reach the debug log: twenty minutes of server ticks. */
     private static final int REPORT_EVERY_TICKS = 24_000;
+    private static final int ANSWER_WINDOW_TICKS = 1_800;
+    private static final int SITUATION_WAIT_TICKS = 1_200;
+    private static final int NEWS_WAIT_TICKS = 6_000;
+    private static final int THREAT_RADIUS = 8;
 
-    /** The happening keys already spoken about, per owner. */
-    private final Map<UUID, java.util.Set<String>> announced = new HashMap<>();
-    /** A line waiting for the owner to be free, with the tick it was first held. */
-    private final Map<UUID, Held> held = new HashMap<>();
-    /** The pace of unprompted lines, per owner. */
-    private final Map<UUID, ConversationCadence> cadence = new HashMap<>();
-    /** The subjects already raised, per owner, so an opener is not repeated. Loaded from the record on first use. */
-    private final Map<UUID, TopicRing> topics = new HashMap<>();
-    /** What the owner seems to like talking about, learned only from whether they answered. */
-    private final Map<UUID, TopicTaste> taste = new HashMap<>();
-    /** The owner record that carries the ring and the taste across a restart. */
     private final SocialMemoryRepository memory;
-    /** The subject raised last, and when, so an answer or a silence can be counted once. */
-    private final Map<UUID, PendingTopic> pendingTopic = new HashMap<>();
-    /** What happened in the current window, per owner: logged and then cleared, never player-facing. */
-    private final Map<UUID, SocialActivity> activity = new HashMap<>();
+    private final Map<UUID, State> owners = new HashMap<>();
+
+    private record PendingTopic(String topic, long raisedAt) {}
+
+    private static final class State {
+        private final ConversationCadence pace = new ConversationCadence();
+        private final HappeningFeed.Observation observation = new HappeningFeed.Observation();
+        private final SocialActivity activity = new SocialActivity();
+        private final Set<String> attempted = new LinkedHashSet<>();
+        private final TopicRing topics;
+        private final TopicTaste taste;
+        private final Set<String> visits;
+        private PendingTopic pending;
+        private String held = "";
+
+        private State(SocialMemorySave saved) {
+            topics = TopicRing.of(saved.raised());
+            taste = TopicTaste.of(saved.taste());
+            visits = new HashSet<>(saved.visits());
+        }
+
+        private void consume(String key) {
+            attempted.add(key);
+            if (attempted.size() > 24) attempted.remove(attempted.iterator().next());
+            if (held.equals(key)) held = "";
+        }
+    }
 
     public SocialDirector(SocialMemoryRepository memory) {
         this.memory = memory;
     }
 
-    private record PendingTopic(String topic, long raisedAt) {}
-
-    /** One line worth saying and its identity, committed only when the line is actually posted. */
-    private record Fact(String text, String key, boolean deferDuringOwnerJob) {}
-
-    private record Held(String text, String key, long since, boolean deferDuringOwnerJob) {}
-
-    /** The owner said something: no unprompted line for the cadence's quiet window. */
     public void ownerSpoke(UUID owner, long gameTime) {
-        activityOf(owner).ownerSpoke();
-        cadence.computeIfAbsent(owner, ignored -> new ConversationCadence()).ownerSpoke((int) gameTime);
-        PendingTopic pending = pendingTopic.remove(owner);
-        if (pending != null && gameTime - pending.raisedAt() <= ANSWER_WINDOW_TICKS) {
-            // The owner came back to the subject we raised: that is what a preference is made of.
-            tasteOf(owner).answered(pending.topic());
-            persist(owner);
+        State state = state(owner);
+        state.activity.ownerSpoke();
+        state.pace.ownerSpoke(gameTime);
+        if (state.pending != null && gameTime - state.pending.raisedAt() <= ANSWER_WINDOW_TICKS) {
+            state.taste.answered(state.pending.topic());
+            persist(owner, state);
         }
+        state.pending = null;
     }
 
-    /**
-     * Someone other than the owner spoke. The line is counted for the window, but it must not reset the owner's
-     * cadence: the owner has been silent, so the companion may still open a line when the context allows it.
-     */
     public void guestSpoke(UUID owner) {
         activityOf(owner).guestSpoke();
     }
 
-    /** A delivered companion line starts the same quiet window without counting as an owner answer. */
     public void companionSpoke(UUID owner, long gameTime) {
-        cadence.computeIfAbsent(owner, ignored -> new ConversationCadence()).companionSpoke((int) gameTime);
+        state(owner).pace.companionSpoke(gameTime);
     }
 
-    /** A task or plan result was just posted to the brain: no opening until that report has had a turn of its own. */
     public void workReported(UUID owner, long gameTime) {
-        cadence.computeIfAbsent(owner, ignored -> new ConversationCadence()).workReported((int) gameTime);
+        state(owner).pace.workReported(gameTime);
     }
 
     public void tick(ServerRuntime runtime) {
-        long ticks = runtime.server().getTickCount();
-        if (ticks > 0 && ticks % REPORT_EVERY_TICKS == 0) {
-            reportLoops(runtime);
-        }
-        if (!runtime.config().chat.ambientSpeech) {
-            return;
-        }
-        if (ticks % LOOK_EVERY_TICKS != 0) {
-            return;
-        }
-        if (ticks > 0 && ticks % REPORT_EVERY_TICKS == 0) {
-            reportActivity(runtime);
-        }
+        long tick = runtime.server().getTickCount();
+        if (tick % LOOK_EVERY_TICKS != 0) return;
+        boolean ambient = runtime.config().chat.ambientSpeech;
         long now = runtime.server().overworld().getGameTime();
-        expireAnswers(now);
-        int hearing = runtime.config().chat.nearbyRadius();
+        var frequency = ProactiveChatFrequency.parse(runtime.config().chat.proactiveChatFrequency);
         for (CompanionEntity companion : runtime.companions().all()) {
             UUID owner = companion.ownerUuid();
-            if (owner == null) {
-                continue;
-            }
-            ServerPlayer player = companion.owner().orElse(null);
-            if (player == null) {
-                continue;
-            }
-            if (runtime.memory().book(owner).ownerLanguage(owner).isEmpty()) {
-                continue;
-            }
-            Fact fact = nextFact(runtime, owner);
-            ConversationCadence.Scene scene = scene(companion, player, hearing);
-            boolean activeJob = ownerJobActive(companion);
-            if (activeJob) {
-                // The quiet window after work starts when the job was last seen running, report or no report.
-                workReported(owner, now);
-            }
-            if (activeJob && fact != null && fact.deferDuringOwnerJob()) {
-                hold(owner, fact, now);
-                continue;
-            }
-            if (scene == ConversationCadence.Scene.AWAY || !free(player, companion)) {
-                if (fact != null) {
-                    hold(owner, fact, now);
-                }
-                continue;
-            }
-            ConversationCadence pace = cadence.computeIfAbsent(owner, ignored -> new ConversationCadence());
-            if (!pace.maySpeak(scene, (int) now)) {
-                continue;
-            }
-            Held waiting = held.get(owner);
-            if (waiting != null && fact != null && waiting.key().equals(fact.key())) {
-                held.remove(owner);
-            }
-            if (fact != null) {
-                // The line is only now committed: a quiet window or a held line must not consume the fact.
-                announced
-                        .computeIfAbsent(owner, ignored -> new java.util.HashSet<>())
-                        .add(fact.key());
-                // A happening is news: it takes the line alone and a topic is not considered at all.
-                runtime.sessions()
-                        .post(
-                                owner,
-                                new BrainEvent.SocialOpening(
-                                        BrainEvent.SocialOpening.Urgency.HIGH, List.of(fact.text()), "", false));
-                // A statement, not a question: nothing waits for an answer.
-                pace.recordLine(scene, (int) now, false, false);
-                activityOf(owner).line(true);
-                continue;
-            }
-            if (activeJob) {
-                continue;
-            }
-            // Small talk waits for the job's report to have a turn of its own. An opener posted beside the report, or
-            // while a turn runs or events wait, is batched with them, and a batch that carries an opening has no
-            // tools: the companion then talks about the job instead of finishing it. News above is not held back.
-            if (!pace.mayOpenTopic((int) now)
-                    || runtime.sessions()
-                            .brainOf(owner)
-                            .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
-                            .orElse(false)) {
-                continue;
-            }
-            // Free time has its own director choosing the next useful activity; a neutral "what next?" opening only
-            // competes with that decision and invites narration instead of action.
-            if (runtime.freeTime().state(owner).on()) {
-                continue;
-            }
-            // Nothing to report: the companion may open a subject of its own, in the owner's own language.
-            boolean mayAsk = pace.mayAskQuestion();
-            TopicCandidate topic = nextTopic(runtime, owner, mayAsk);
-            if (topic == null) {
-                continue;
-            }
-            boolean asks = TopicBank.asks(topic.text()) && mayAsk;
-            // Commit the identity only now, when the event is actually posted: choosing alone remembers nothing.
-            TopicRing ring = topicRing(owner);
-            ring.remember(topic.id());
-            persist(owner);
-            runtime.sessions()
-                    .post(
-                            owner,
-                            new BrainEvent.SocialOpening(
-                                    BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), topic.text(), asks));
-            // A question waits for the owner to speak; an ignored one backs the next line off.
-            pace.recordLine(scene, (int) now, asks, false);
-            activityOf(owner).line(false);
+            if (owner == null) continue;
+            if (tick > 0 && tick % REPORT_EVERY_TICKS == 0) report(runtime, companion, owner, ambient);
+            if (ambient) consider(runtime, companion, owner, frequency, now);
         }
     }
 
-    /**
-     * The held line if it is still fresh, otherwise the newest unspoken fact: a journal entry, or a death. Selecting
-     * a fact never marks it as spoken; the caller commits its identity only when the line is actually posted, so a
-     * quiet window, a threat or a hold cannot swallow a happening silently.
-     */
-    private Fact nextFact(ServerRuntime runtime, UUID owner) {
-        long now = runtime.server().overworld().getGameTime();
-        java.util.Set<String> spoken = announced.computeIfAbsent(owner, ignored -> new java.util.HashSet<>());
-        Held waiting = held.get(owner);
-        if (waiting != null) {
-            if (now - waiting.since() > WAIT_TICKS) {
-                held.remove(owner);
-                activityOf(owner).dropped();
-                // A line nobody could hear is dropped once; keeping its key stops the same fact from returning later.
-                spoken.add(waiting.key());
-                waiting = null;
-            } else if (!waiting.deferDuringOwnerJob()) {
-                return new Fact(waiting.text(), waiting.key(), false);
-            }
+    private void consider(
+            ServerRuntime runtime, CompanionEntity companion, UUID owner, ProactiveChatFrequency frequency, long now) {
+        ServerPlayer player = companion.owner().orElse(null);
+        if (!canHear(runtime, companion, player)) return;
+        State state = state(owner);
+        state.observation.sample(runtime, player, (int) now, frequency, key -> firstVisit(owner, state, key));
+        String language = runtime.memory().book(owner).ownerLanguage(owner).orElse("");
+        if (language.isEmpty()) return;
+        if (state.pending != null && now - state.pending.raisedAt() > ANSWER_WINDOW_TICKS) {
+            state.taste.ignored(state.pending.topic());
+            state.pending = null;
+            persist(owner, state);
         }
-        Fact lowPriority = null;
-        for (var happening : runtime.memory().book(owner).journal(owner).recent(6)) {
-            if (!spoken.contains(happening.key())) {
-                Fact candidate = new Fact(
-                        happening.text(),
-                        happening.key(),
-                        happening.importance() == dev.friendai.foundation.social.Happening.Importance.LOW
-                                || happening.kind() == dev.friendai.foundation.social.Happening.Kind.ADVANCEMENT);
-                if (!candidate.deferDuringOwnerJob()) {
-                    return candidate;
-                }
-                if (lowPriority == null) {
-                    lowPriority = candidate;
-                }
-            }
-        }
-        // No journal yet (an older world, or the feed was not registered): fall back to the recorded death.
-        Optional<DeathRecord> death = CompanionCarryData.get(runtime.server()).lastDeath(owner);
-        if (death.isPresent()) {
-            String key = "record:" + death.get().tick();
-            boolean journalAlreadyHasDeath = runtime.memory()
-                    .book(owner)
-                    .journal(owner)
-                    .contains("mydeath:" + death.get().tick());
-            if (!journalAlreadyHasDeath && !spoken.contains(key)) {
-                return new Fact("I died not long ago at " + death.get().describe() + ".", key, false);
-            }
-        }
-        if (waiting != null) {
-            return new Fact(waiting.text(), waiting.key(), true);
-        }
-        return lowPriority;
-    }
+        boolean activeJob = ownerJobActive(companion);
+        if (activeJob) state.pace.workReported(now);
+        if (!available(player)
+                || runtime.sessions()
+                        .brainOf(owner)
+                        .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
+                        .orElse(false)) return;
 
-    /** A raised subject nobody answered stops counting as liked once its window closes. */
-    private void expireAnswers(long now) {
-        for (var entry : new java.util.ArrayList<>(pendingTopic.entrySet())) {
-            if (now - entry.getValue().raisedAt() > ANSWER_WINDOW_TICKS) {
-                pendingTopic.remove(entry.getKey());
-                tasteOf(entry.getKey()).ignored(entry.getValue().topic());
-                persist(entry.getKey());
-            }
+        boolean dangerAround = dangerAround(companion, player);
+        Happening fact = nextFact(runtime, owner, state, player, frequency, now, activeJob, dangerAround);
+        if (fact != null) {
+            var urgency =
+                    ConversationCadence.danger(fact.kind()) ? SocialOpening.Urgency.DANGER : SocialOpening.Urgency.HIGH;
+            var opening = new SocialOpening(
+                    urgency,
+                    List.of(runtime.sessions().redactor().apply(fact.text())),
+                    "",
+                    false,
+                    language,
+                    "",
+                    fact.kind() == Kind.ADVANCEMENT);
+            if (start(runtime, companion, player, state, now, opening, fact, null)) state.consume(fact.key());
+        } else if (!activeJob
+                && !runtime.freeTime().state(owner).on()
+                && state.pace.maySpeak(frequency, now, null, dangerAround)) {
+            openTopic(runtime, companion, player, owner, state, language, now);
         }
     }
 
-    /**
-     * The next subject to raise: a grounded fact the ring has not used, else a neutral question from the bank. The
-     * identity is committed by the caller only when the event is actually posted; choosing alone changes nothing.
-     */
-    private TopicCandidate nextTopic(ServerRuntime runtime, UUID owner, boolean allowQuestion) {
-        String language = runtime.memory().book(owner).ownerLanguage(owner).orElse(null);
-        TopicRing ring = topicRing(owner);
-        TopicTaste learned = tasteOf(owner);
+    private Happening nextFact(
+            ServerRuntime runtime,
+            UUID owner,
+            State state,
+            ServerPlayer player,
+            ProactiveChatFrequency frequency,
+            long now,
+            boolean activeJob,
+            boolean dangerAround) {
+        var journal = runtime.memory().book(owner).journal(owner);
+        Happening deferred = null;
+        Happening news = null;
+        for (Happening fact : journal.recent(dev.friendai.foundation.social.HappeningJournal.MAX_ENTRIES)) {
+            Kind kind = fact.kind();
+            if (state.attempted.contains(fact.key()) || !ConversationCadence.enabled(frequency, kind)) continue;
+            if (expired(fact, now) || !state.observation.relevant(fact, player)) {
+                state.consume(fact.key());
+                state.activity.dropped();
+                continue;
+            }
+            boolean waitForWork = fact.importance() == Happening.Importance.LOW || kind == Kind.ADVANCEMENT;
+            if ((activeJob && waitForWork) || !state.pace.maySpeak(frequency, now, kind, dangerAround)) {
+                if (!fact.key().equals(state.held) && state.held.isEmpty()) {
+                    state.held = fact.key();
+                    state.activity.held();
+                }
+                continue;
+            }
+            if (ConversationCadence.danger(kind)) return fact;
+            if (waitForWork
+                    && (deferred == null
+                            || fact.importance().ordinal()
+                                    > deferred.importance().ordinal())) {
+                deferred = fact;
+            }
+            if (!waitForWork && news == null) news = fact;
+        }
+        if (news != null) return news;
+        if (state.pace.maySpeak(frequency, now, Kind.DEATH, dangerAround)) {
+            var death =
+                    CompanionCarryData.get(runtime.server()).lastDeath(owner).orElse(null);
+            if (death != null && !journal.contains("mydeath:" + death.tick())) {
+                String key = "record:" + death.tick();
+                var recorded = new Happening(
+                        Kind.DEATH,
+                        Happening.Importance.NORMAL,
+                        (int) death.tick(),
+                        key,
+                        "I died not long ago at " + death.describe() + ".");
+                if (!state.attempted.contains(key) && !expired(recorded, now)) return recorded;
+            }
+        }
+        return deferred;
+    }
+
+    private void openTopic(
+            ServerRuntime runtime,
+            CompanionEntity companion,
+            ServerPlayer player,
+            UUID owner,
+            State state,
+            String language,
+            long now) {
+        boolean mayAsk = state.pace.mayAskQuestion();
         List<TopicCandidate> grounded =
-                TopicCandidates.allowed(groundedTopics(runtime, owner), ring, language, allowQuestion);
-        if (!grounded.isEmpty()) {
-            return preferTaste(grounded, learned);
+                SocialTopics.fromFacts(runtime.memory().book(owner).facts(new Subject.Player(owner)), owner);
+        List<TopicCandidate> allowed = TopicCandidates.allowed(grounded, state.topics, language, mayAsk);
+        String preferred =
+                state.taste.best(allowed.stream().map(TopicCandidate::text).toList());
+        TopicCandidate topic = allowed.stream()
+                .filter(candidate -> candidate.text().equals(preferred))
+                .findFirst()
+                .orElse(allowed.isEmpty() ? null : allowed.getFirst());
+        List<TopicCandidate> bank = TopicBank.forLanguage(language).stream()
+                .map(TopicCandidate::ofText)
+                .toList();
+        List<TopicCandidate> fallbacks = TopicCandidates.allowed(bank, state.topics, language, mayAsk);
+        TopicCandidate fallback = fallbacks.isEmpty() ? null : fallbacks.getFirst();
+        var opening = new SocialOpening(
+                SocialOpening.Urgency.ORDINARY,
+                List.of(),
+                topic == null ? "" : runtime.sessions().redactor().apply(topic.text()),
+                mayAsk,
+                language,
+                fallback == null ? "" : fallback.text(),
+                false);
+        if (start(runtime, companion, player, state, now, opening, null, topic) && topic != null) {
+            state.topics.remember(topic.id());
+            persist(owner, state);
         }
-        List<TopicCandidate> bank = new ArrayList<>();
-        for (String opener : TopicBank.forLanguage(language)) {
-            bank.add(TopicCandidate.ofText(opener));
-        }
-        List<TopicCandidate> neutral = TopicCandidates.allowed(bank, ring, language, allowQuestion);
-        return neutral.isEmpty() ? null : preferTaste(neutral, learned);
     }
 
-    /** The owner's own durable statements about themselves, each rendered with its source named. */
-    private List<TopicCandidate> groundedTopics(ServerRuntime runtime, UUID owner) {
-        return SocialTopics.fromFacts(runtime.memory().book(owner).facts(new Subject.Player(owner)), owner);
+    private boolean start(
+            ServerRuntime runtime,
+            CompanionEntity companion,
+            ServerPlayer player,
+            State state,
+            long now,
+            SocialOpening opening,
+            Happening fact,
+            TopicCandidate topic) {
+        int speechRevision = state.pace.speechRevision();
+        var level = player.level();
+        Kind kind = fact == null ? null : fact.kind();
+        UUID owner = player.getUUID();
+        boolean started = runtime.sessions()
+                .trySocialOpening(
+                        owner,
+                        opening,
+                        () -> runtime.config().chat.ambientSpeech
+                                && ConversationCadence.enabled(
+                                        ProactiveChatFrequency.parse(runtime.config().chat.proactiveChatFrequency),
+                                        kind)
+                                && state.pace.speechRevision() == speechRevision
+                                && companion.owner().orElse(null) == player
+                                && player.level() == level
+                                && canHear(runtime, companion, player)
+                                && available(player)
+                                && (ConversationCadence.danger(kind) || !dangerAround(companion, player))
+                                && (fact == null
+                                        || (!expired(
+                                                        fact,
+                                                        runtime.server()
+                                                                .overworld()
+                                                                .getGameTime())
+                                                && state.observation.relevant(fact, player))),
+                        spoken -> {
+                            state.activity.line(fact != null);
+                            if (kind == null) {
+                                long deliveredAt = runtime.server().overworld().getGameTime();
+                                boolean fallback = spoken.equals(opening.fallback());
+                                state.topics.remember(spoken);
+                                if (TopicBank.asks(spoken)) state.pace.questionDelivered();
+                                if (topic != null && !fallback)
+                                    state.pending = new PendingTopic(topic.text(), deliveredAt);
+                                persist(owner, state);
+                            }
+                        });
+        if (started) state.pace.recordAttempt(now, kind);
+        return started;
     }
 
-    /** The candidate the owner answered before, if one is among the allowed ones; otherwise the first. */
-    private static TopicCandidate preferTaste(List<TopicCandidate> allowed, TopicTaste learned) {
-        List<String> texts = new ArrayList<>(allowed.size());
-        for (TopicCandidate candidate : allowed) {
-            texts.add(candidate.text());
-        }
-        String best = learned.best(texts);
-        if (best != null) {
-            for (TopicCandidate candidate : allowed) {
-                if (candidate.text().equals(best)) {
-                    return candidate;
-                }
-            }
-        }
-        return allowed.getFirst();
+    private static boolean expired(Happening fact, long now) {
+        return (int) now - fact.tick() > (fact.kind().situation() ? SITUATION_WAIT_TICKS : NEWS_WAIT_TICKS);
     }
 
-    /** The owner's ring, loaded from their record the first time it is needed; the map stays the fast path. */
-    private TopicRing topicRing(UUID owner) {
-        TopicRing saved = topics.get(owner);
-        if (saved == null) {
-            saved = TopicRing.of(memory.state(owner).raised());
-            topics.put(owner, saved);
-        }
-        return saved;
+    private boolean firstVisit(UUID owner, State state, String key) {
+        if (key.length() > SocialMemorySave.MAX_VISIT_CHARS
+                || state.visits.size() >= SocialMemorySave.MAX_VISITS
+                || !state.visits.add(key)) return false;
+        persist(owner, state);
+        return true;
     }
 
-    /** The owner's taste, loaded from their record the first time it is needed. */
-    private TopicTaste tasteOf(UUID owner) {
-        TopicTaste saved = taste.get(owner);
-        if (saved == null) {
-            saved = TopicTaste.of(memory.state(owner).taste());
-            taste.put(owner, saved);
-        }
-        return saved;
+    private State state(UUID owner) {
+        return owners.computeIfAbsent(owner, id -> new State(memory.state(id)));
     }
 
-    /** Hands the current ring and taste to the owner record; the shared flush writes them on its next tick. */
-    private void persist(UUID owner) {
-        memory.save(
-                owner,
-                new SocialMemorySave(topicRing(owner).entries(), tasteOf(owner).weights()));
+    private void persist(UUID owner, State state) {
+        memory.save(owner, new SocialMemorySave(state.topics.entries(), state.taste.weights(), state.visits));
     }
 
-    private void hold(UUID owner, Fact fact, long now) {
-        if (held.containsKey(owner)) {
-            return;
-        }
-        held.put(owner, new Held(fact.text(), fact.key(), now, fact.deferDuringOwnerJob()));
-        activityOf(owner).held();
-    }
-
-    /**
-     * The counters of one owner's window; made on first use and kept for the session like the rest of the map. Also
-     * the seam {@link HappeningFeed} writes its event count through, so one summary covers lines and happenings.
-     */
     public SocialActivity activityOf(UUID owner) {
-        return activity.computeIfAbsent(owner, ignored -> new SocialActivity());
+        return state(owner).activity;
     }
 
-    /**
-     * Writes each loaded owner's {@link LoopMetrics#summary()} into that owner's debug log and starts a fresh window.
-     * Shares {@link #reportActivity}'s twenty-minute cadence but runs whether or not ambient speech is on: the loop
-     * works either way, and these counters are about refusals and interruptions, not about lines.
-     */
-    private void reportLoops(ServerRuntime runtime) {
-        for (CompanionEntity companion : runtime.companions().all()) {
-            UUID owner = companion.ownerUuid();
-            if (owner == null) {
-                continue;
-            }
-            LoopMetrics loops = companion.executionCoordinator().loopMetrics();
-            runtime.sessions().debug().logOf(owner).add(LogKind.MANUAL, loops.summary());
-            loops.reset();
+    private void report(ServerRuntime runtime, CompanionEntity companion, UUID owner, boolean ambient) {
+        LoopMetrics loops = companion.executionCoordinator().loopMetrics();
+        var log = runtime.sessions().debug().logOf(owner);
+        log.add(LogKind.MANUAL, loops.summary());
+        loops.reset();
+        State state = owners.get(owner);
+        if (ambient && state != null) {
+            log.add(LogKind.MANUAL, state.activity.summary());
+            state.activity.reset();
         }
     }
 
-    /**
-     * Writes one counter line into the debug log of each owner whose companion is loaded, then starts a fresh window.
-     * Runs once per {@link #REPORT_EVERY_TICKS}, so the summary string is built twenty minutes apart, never per tick.
-     */
-    private void reportActivity(ServerRuntime runtime) {
-        for (CompanionEntity companion : runtime.companions().all()) {
-            UUID owner = companion.ownerUuid();
-            if (owner == null) {
-                continue;
-            }
-            SocialActivity record = activity.get(owner);
-            if (record == null) {
-                continue;
-            }
-            runtime.sessions().debug().logOf(owner).add(LogKind.MANUAL, record.summary());
-            record.reset();
-        }
+    private static boolean canHear(ServerRuntime runtime, CompanionEntity companion, ServerPlayer player) {
+        return player != null
+                && player.getHealth() > 0
+                && companion.isAlive()
+                && player.level() == companion.level()
+                && player.distanceTo(companion) <= runtime.config().chat.nearbyRadius();
     }
 
-    private static ConversationCadence.Scene scene(CompanionEntity companion, ServerPlayer player, int hearingRadius) {
-        if (companion.getTarget() != null) {
-            return ConversationCadence.Scene.COMBAT;
-        }
-        if (player.level() != companion.level() || player.distanceTo(companion) > hearingRadius) {
-            return ConversationCadence.Scene.AWAY;
-        }
-        return ownerJobActive(companion) ? ConversationCadence.Scene.BUSY : ConversationCadence.Scene.FREE;
+    private static boolean available(ServerPlayer player) {
+        return !player.isSpectator() && !player.isSleeping() && player.containerMenu == player.inventoryMenu;
     }
 
     private static boolean ownerJobActive(CompanionEntity companion) {
@@ -429,7 +350,21 @@ public final class SocialDirector {
                 && !companion.executionCoordinator().autonomousActive();
     }
 
-    private static boolean free(ServerPlayer player, CompanionEntity companion) {
-        return companion.getTarget() == null && player.hurtTime == 0 && player.containerMenu == player.inventoryMenu;
+    private static boolean dangerAround(CompanionEntity companion, ServerPlayer player) {
+        var combat = companion.combatController().state();
+        var level = (ServerLevel) player.level();
+        return player.hurtTime > 0
+                || player.isOnFire()
+                || player.isInLava()
+                || companion.hurtTime > 0
+                || companion.isOnFire()
+                || companion.isInLava()
+                || companion.getTarget() != null
+                || combat == CombatController.State.FIGHTING
+                || combat == CombatController.State.RETREATING
+                || !Threats.dangersNear(level, player.position(), THREAT_RADIUS, companion)
+                        .isEmpty()
+                || !Threats.dangersNear(level, companion.position(), THREAT_RADIUS, companion)
+                        .isEmpty();
     }
 }

@@ -6,7 +6,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+
+- Companions can start a short, private conversation about the game or a known interest. The server has quiet, normal and chatty pacing presets.
+
 ### Fixed
+
+- The companion's knockout notice simply reports the knockout. Automatic respawn looks for a safe spot near an online owner in the same dimension.
 
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.
 - Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.

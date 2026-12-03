@@ -355,6 +355,8 @@ const RU = {
   "Quiet outcomes": "Тихие итоги",
   "Learns without narrating repeated status.": "Обучается без повторных сообщений о ходе работы.",
   "Speech gate": "Речевой фильтр",
+  "Proactive chat": "Инициативные реплики",
+  "Private, tool-free comments about the current scene and the owner, paced by the server setting.": "Личные реплики о текущей ситуации и владельце без вызова инструментов. Частота задаётся на сервере.",
   "Irrelevant status stays silent; a new blocker gets one line; a player question is always answered.": "Неважный статус молчит; новый блокер получает одну строку; вопрос игрока всегда получает ответ.",
 
   /* ---- Memory ---- */
@@ -529,7 +531,7 @@ const RU = {
   "Show scheduled routines.": "Показать запланированные распорядки.",
   "Remove a scheduled routine.": "Удалить запланированный распорядок.",
   "Hunger, food rules, sleep, fire handling and recovery of dropped inventory after death.": "Голод, правила питания, сон, тушение огня и возврат предметов, выпавших после гибели.",
-  "The companion records its drops and can return for them.": "Компаньон запоминает, какие предметы выпали, и может вернуться за ними.",
+  "The companion remembers its drops and respawns near its owner when a safe spot is available in the same dimension.": "Компаньон запоминает выпавшие вещи и возрождается рядом с владельцем, если в том же измерении есть безопасное место.",
   "Status, health, hunger, task.": "Статус, здоровье, голод, задача.",
   "Toggles": "Переключатели",
   "Per-companion switches.": "Переключатели для компаньона.",
@@ -1226,7 +1228,10 @@ Object.assign(RU, {
   "Config": "Конфиг",
   "A key may be written as `env:NAME` so it never sits in a file.":
     "Ключ можно записать как `env:NAME`, чтобы он не лежал в файле.",
-  "Server schema 23": "Схема сервера 23",
+  "Server schema 25": "Схема сервера 25",
+  "Tasks, agent, places, autonomy, chunk loading, build pace, logging and proactive chat.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, журнал и инициативные реплики.",
+  "Server config v25": "Настройки сервера v25",
+  "Tasks, agent, places, autonomy, chunk loading, build pace and proactive chat.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства и инициативные реплики.",
   "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
     "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
   "Client schema 10": "Схема клиента 10",
