@@ -146,7 +146,7 @@ public final class FellTreeSearchTask implements Task {
         }
 
         if (remaining > 0) {
-            return chooseRankedTree(c, found, observed, observedLeaves);
+            return chooseRankedTree(c, found, observed, observedLeaves, timedOut);
         }
         TreeFinder.TreeInfo chosen = found.get(0);
         selectedBase = chosen.base().immutable();
@@ -161,7 +161,8 @@ public final class FellTreeSearchTask implements Task {
             TaskContext c,
             List<TreeFinder.TreeInfo> found,
             Map<BlockPos, String> observed,
-            Set<BlockPos> observedLeaves) {
+            Set<BlockPos> observedLeaves,
+            boolean timedOut) {
         Map<TreeCell, TreeFinder.TreeInfo> byBase = new LinkedHashMap<>();
         for (TreeFinder.TreeInfo tree : found) {
             if (excluded(tree.base())) continue;
@@ -199,6 +200,11 @@ public final class FellTreeSearchTask implements Task {
             delegate.start(c);
             summary = delegate.describe();
             return TaskStatus.RUNNING;
+        }
+        if (timedOut) {
+            summary = "no eligible " + logs.label() + " tree within " + radius
+                    + " blocks; the observed trees were already tried or could not be felled safely";
+            return TaskStatus.FAILED;
         }
         c.observations()
                 .observer(c.companion())

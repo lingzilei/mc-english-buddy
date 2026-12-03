@@ -180,7 +180,7 @@ public final class FellLogsTask implements Task {
         facts.put("outcome", status.name().toLowerCase(java.util.Locale.ROOT));
         facts.put("target", matcher.label());
         String reason = shorten(summary);
-        if (!reason.isBlank()) facts.put("reason", reason);
+        if (!reason.isBlank()) facts.put("detail", reason);
         c.decision(LogEvents.RESOURCE_DECISION, "tree_attempt", facts);
     }
 
