@@ -140,7 +140,7 @@ class OpenAiChatProtocolTest {
                 {"choices":[{"message":{"role":"assistant","content":"Hi"},"finish_reason":"stop"}],
                  "usage":{"prompt_tokens":900,"completion_tokens":5,
                           "prompt_tokens_details":{"cached_tokens":800}}}"""));
-        assertEquals(new Usage(900, 5, 800, 0), r.usage());
+        assertEquals(new Usage(900, 5, 800, null), r.usage());
     }
 
     @Test

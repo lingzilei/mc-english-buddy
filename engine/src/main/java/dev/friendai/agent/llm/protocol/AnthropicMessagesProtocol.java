@@ -233,11 +233,15 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             default -> StopReason.OTHER;
         };
         JsonObject counts = ProtocolSupport.obj(o, "usage");
-        Usage usage = new Usage(
-                ProtocolSupport.intOr(counts, "input_tokens", 0),
-                ProtocolSupport.intOr(counts, "output_tokens", 0),
-                ProtocolSupport.intOr(counts, "cache_read_input_tokens", 0),
-                ProtocolSupport.intOr(counts, "cache_creation_input_tokens", 0));
+        Integer read = ProtocolSupport.tokenCount(counts, "cache_read_input_tokens");
+        Integer write = ProtocolSupport.tokenCount(counts, "cache_creation_input_tokens");
+        Usage usage = counts == null
+                ? null
+                : new Usage(
+                        Usage.including(ProtocolSupport.tokenCount(counts, "input_tokens"), read, write),
+                        ProtocolSupport.tokenCount(counts, "output_tokens"),
+                        read,
+                        write);
         String visible = text.toString();
         if (stop == StopReason.MAX_TOKENS && visible.isBlank() && calls.isEmpty()) {
             throw new LlmException(

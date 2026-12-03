@@ -17,6 +17,7 @@ import dev.friendai.client.voice.VoiceSubmission;
 import dev.friendai.client.voice.WakeWordHandler;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.foundation.diagnostics.IntegratedPauseWatch;
+import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.menu.FriendaiMenus;
 import dev.friendai.transport.payload.ProtocolAcceptC2SPayload;
 import net.fabricmc.api.ClientModInitializer;
@@ -34,7 +35,13 @@ public class FriendaiClient implements ClientModInitializer {
         return RUNTIME;
     }
 
-    private static dev.friendai.debug.LogWriterService fileLog;
+    private static volatile dev.friendai.debug.LogWriterService fileLog;
+
+    /** Speech workers send billing records to the client writer, including in an integrated world. */
+    public static void logSpeechUsage(LogRecord record) {
+        var writer = fileLog;
+        if (writer != null) writer.accept(record);
+    }
 
     private static void startFileLog() {
         try {

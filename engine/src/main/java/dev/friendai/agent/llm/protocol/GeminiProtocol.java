@@ -203,10 +203,14 @@ public final class GeminiProtocol implements LlmProtocol {
                 text.toString(),
                 calls,
                 stop,
-                new Usage(
-                        ProtocolSupport.intOr(usage, "promptTokenCount", 0),
-                        ProtocolSupport.intOr(usage, "candidatesTokenCount", 0),
-                        ProtocolSupport.intOr(usage, "cachedContentTokenCount", 0),
-                        0));
+                usage == null
+                        ? null
+                        : new Usage(
+                                ProtocolSupport.tokenCount(usage, "promptTokenCount"),
+                                Usage.including(
+                                        ProtocolSupport.tokenCount(usage, "candidatesTokenCount"),
+                                        ProtocolSupport.tokenCount(usage, "thoughtsTokenCount")),
+                                ProtocolSupport.tokenCount(usage, "cachedContentTokenCount"),
+                                null));
     }
 }

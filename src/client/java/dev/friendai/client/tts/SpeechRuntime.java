@@ -72,7 +72,8 @@ public final class SpeechRuntime {
     });
     private static final HttpClient HTTP =
             HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build();
-    private static final TtsClient TTS = TtsClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(20)));
+    private static final TtsClient TTS =
+            TtsClient.withBuiltins(new VoiceHttp(HTTP, Duration.ofSeconds(20)), FriendaiClient::logSpeechUsage);
     private static final SpeechOutput OUTPUT = new SpeechOutput();
 
     private static final SpeechPrefetch<Chunk> QUEUE = new SpeechPrefetch<>(SpeechRuntime::submitSynthesis);

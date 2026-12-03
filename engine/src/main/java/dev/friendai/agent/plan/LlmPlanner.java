@@ -1,5 +1,6 @@
 package dev.friendai.agent.plan;
 
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -41,6 +42,7 @@ public final class LlmPlanner implements Planner {
     private final UnaryOperator<String> redact;
     private final int timeoutSec, maxSteps, maxArgs, maxTotal, attempts;
     private final Consumer<Event> observer;
+    private final Supplier<RequestTelemetry> telemetry;
 
     public LlmPlanner(
             Supplier<LlmGateway> gateway,
@@ -61,6 +63,19 @@ public final class LlmPlanner implements Planner {
             int maxTotal,
             int attempts,
             Consumer<Event> observer) {
+        this(gateway, redact, timeoutSec, maxSteps, maxArgs, maxTotal, attempts, observer, () -> RequestTelemetry.NONE);
+    }
+
+    public LlmPlanner(
+            Supplier<LlmGateway> gateway,
+            UnaryOperator<String> redact,
+            int timeoutSec,
+            int maxSteps,
+            int maxArgs,
+            int maxTotal,
+            int attempts,
+            Consumer<Event> observer,
+            Supplier<RequestTelemetry> telemetry) {
         this.gateway = gateway;
         this.redact = redact;
         this.timeoutSec = timeoutSec;
@@ -69,6 +84,7 @@ public final class LlmPlanner implements Planner {
         this.maxTotal = maxTotal;
         this.attempts = Math.clamp(attempts, 1, 4);
         this.observer = observer;
+        this.telemetry = telemetry;
     }
 
     @Override
@@ -103,7 +119,8 @@ public final class LlmPlanner implements Planner {
         }
         CompletableFuture<LlmResponse> request;
         try {
-            request = Objects.requireNonNull(gateway.get().completeJson(system, messages, OUTPUT_MULTIPLIER));
+            request = Objects.requireNonNull(
+                    gateway.get().completeJson(system, messages, OUTPUT_MULTIPLIER, telemetry.get()));
         } catch (RuntimeException error) {
             transportFailed(error, input, system, messages, number, cancelled, result);
             return;

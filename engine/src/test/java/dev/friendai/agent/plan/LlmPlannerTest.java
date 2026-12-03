@@ -94,6 +94,44 @@ class LlmPlannerTest {
     }
 
     @Test
+    void plannerTransportReceivesFreshRequestTelemetryForEachSend() throws Exception {
+        var requestIds = new ArrayList<Long>();
+        var nextId = new java.util.concurrent.atomic.AtomicLong(40L);
+        LlmGateway provider = new LlmGateway() {
+            @Override
+            public CompletableFuture<LlmResponse> complete(
+                    String system, List<Message> messages, List<dev.friendai.agent.llm.model.ToolSpec> tools) {
+                return CompletableFuture.completedFuture(FakeGateway.text(GOOD));
+            }
+
+            @Override
+            public CompletableFuture<LlmResponse> completeJson(
+                    String system,
+                    List<Message> messages,
+                    int outputMultiplier,
+                    dev.friendai.agent.llm.RequestTelemetry telemetry) {
+                requestIds.add(telemetry.requestId());
+                return requestIds.size() == 1
+                        ? CompletableFuture.failedFuture(new LlmException(LlmErrorKind.TIMEOUT, "fixture timeout"))
+                        : complete(system, messages, List.of());
+            }
+        };
+        var metered = new LlmPlanner(
+                () -> provider,
+                text -> text,
+                5,
+                12,
+                8192,
+                49152,
+                2,
+                event -> {},
+                () -> new dev.friendai.agent.llm.RequestTelemetry(nextId.incrementAndGet(), 4L, 1, null));
+
+        assertEquals("r", metered.propose(input()).get(5, TimeUnit.SECONDS).rationale());
+        assertEquals(List.of(41L, 42L), requestIds);
+    }
+
+    @Test
     void aRejectedReplyIsNotRequestedASecondTime() {
         gateway.enqueue(FakeGateway.text("{\"steps\": []}"));
         ExecutionException e = assertThrows(

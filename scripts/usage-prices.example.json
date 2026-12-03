@@ -1,0 +1,80 @@
+{
+  "providers": {
+    "anthropic": {
+      "claude-opus-5-5": {
+        "input": 4.00,
+        "cacheRead": 0.20,
+        "cacheWrite": 5.00,
+        "output": 20.00,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+        "asOf": "2026-12-03",
+        "notes": "Standard API; 5-minute cache writes."
+      },
+      "claude-sonnet-5-5": {
+        "input": 2.00,
+        "cacheRead": 0.10,
+        "cacheWrite": 2.50,
+        "output": 10.00,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+        "asOf": "2026-12-03",
+        "notes": "Standard API; 5-minute cache writes."
+      },
+      "claude-haiku-4-5-20251001": {
+        "input": 1.00,
+        "cacheRead": 0.10,
+        "cacheWrite": 1.25,
+        "output": 5.00,
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing#model-pricing",
+        "asOf": "2026-12-03",
+        "notes": "Standard API; 5-minute cache writes."
+      }
+    },
+    "gemini": {
+      "gemini-3.5-flash-lite": {
+        "input": 0.30,
+        "cacheRead": 0.03,
+        "cacheWrite": null,
+        "output": 2.50,
+        "source": "https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite",
+        "asOf": "2026-12-03",
+        "notes": "Standard paid tier; separate cache storage charges are outside the report."
+      }
+    },
+    "openai": {
+      "gpt-5.4-mini": {
+        "input": 0.75,
+        "cacheRead": 0.075,
+        "cacheWrite": null,
+        "output": 4.50,
+        "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+        "asOf": "2026-12-03"
+      },
+      "gpt-transcribe": {
+        "input": null,
+        "cacheRead": null,
+        "cacheWrite": null,
+        "output": null,
+        "audioPerMinute": 0.0045,
+        "source": "https://developers.openai.com/api/docs/models/gpt-transcribe",
+        "asOf": "2026-12-03"
+      }
+    },
+    "openai_realtime": {
+      "gpt-realtime-2.1-mini": {
+        "input": 0.60,
+        "cacheRead": 0.06,
+        "cacheWrite": null,
+        "output": 2.40,
+        "audio": {
+          "input": 10.00,
+          "cacheRead": 0.30,
+          "cacheWrite": null,
+          "output": 20.00
+        },
+        "source": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini",
+        "asOf": "2026-12-03",
+        "notes": "Text and audio token rates for Friendai TTS."
+      }
+    }
+  }
+}

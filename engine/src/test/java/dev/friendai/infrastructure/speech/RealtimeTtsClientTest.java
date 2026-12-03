@@ -3,6 +3,7 @@ package dev.friendai.infrastructure.speech;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.tts.TtsClip;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogJson;
+import dev.friendai.foundation.diagnostics.LogRecord;
+import dev.friendai.foundation.diagnostics.LogSink;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import java.io.BufferedInputStream;
@@ -24,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -54,6 +60,55 @@ class RealtimeTtsClientTest {
                 TtsClip result = clip.get(5, TimeUnit.SECONDS);
                 assertArrayEquals(new byte[] {1, 2, 3, 4}, result.pcm16le());
                 assertEquals(24_000, result.sampleRate());
+            }
+        }
+    }
+
+    @Test
+    void recordsTextInputAndAudioOutputUsageFromTheTerminalEvent() throws Exception {
+        List<LogRecord> records = new ArrayList<>();
+        try (var server = new LoopbackSocket()) {
+            var clip = speak(
+                    "http://127.0.0.1:" + server.socket.getLocalPort() + "/v1/", Duration.ofSeconds(5), records::add);
+            try (var peer = server.acceptSpeech()) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                // Usage from https://developers.openai.com/api/reference/resources/realtime/server-events#response-done
+                try (var fixture = getClass().getResourceAsStream("/speech-usage/openai-realtime-done.json")) {
+                    String event = new String(fixture.readAllBytes(), StandardCharsets.UTF_8);
+                    for (int offset = 0; offset < event.length(); offset += 100) {
+                        int end = Math.min(event.length(), offset + 100);
+                        peer.send(end == event.length(), offset == 0 ? 1 : 0, event.substring(offset, end));
+                    }
+                }
+                assertArrayEquals(
+                        new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+                assertEquals(1, records.size());
+                var record = records.getFirst();
+                assertEquals(LogCategory.SPEECH, record.category());
+                assertEquals("llm.usage", record.event());
+                var data = record.data();
+                assertEquals("TTS", data.get("route"));
+                assertEquals("openai_realtime", data.get("provider"));
+                assertEquals("gpt-realtime-2.1-mini", data.get("model"));
+                assertEquals("132", data.get("inputTokens"));
+                assertEquals("121", data.get("outputTokens"));
+                assertEquals("119", data.get("inputTextTokens"));
+                assertEquals("13", data.get("inputAudioTokens"));
+                assertEquals("30", data.get("outputTextTokens"));
+                assertEquals("91", data.get("outputAudioTokens"));
+                assertEquals("64", data.get("cacheReadTokens"));
+                assertEquals("64", data.get("cacheReadTextTokens"));
+                assertEquals("0", data.get("cacheReadAudioTokens"));
+                assertEquals(Integer.toString(peer.lastReadBytes), data.get("requestBytes"));
+                assertTrue(data.containsKey("cacheWriteTokens"));
+                assertNull(data.get("cacheWriteTokens"));
+                var jsonData = JsonParser.parseString(LogJson.encode(record))
+                        .getAsJsonObject()
+                        .getAsJsonObject("data");
+                assertEquals(data.size(), jsonData.size());
+                assertTrue(jsonData.get("cacheWriteTokens").isJsonNull());
+                assertFalse(record.toString().contains(LINE));
+                assertFalse(record.toString().contains("synthetic"));
             }
         }
     }
@@ -102,6 +157,10 @@ class RealtimeTtsClientTest {
     }
 
     private static CompletableFuture<TtsClip> speak(String baseUrl, Duration timeout) {
+        return speak(baseUrl, timeout, null);
+    }
+
+    private static CompletableFuture<TtsClip> speak(String baseUrl, Duration timeout, LogSink usageLog) {
         var section = new ClientConfig.TtsSection();
         section.provider = "openai_realtime";
         var openai = new ClientConfig.CloudSettings();
@@ -109,7 +168,7 @@ class RealtimeTtsClientTest {
         openai.apiKey = "synthetic";
         section.cloud.put(section.provider, openai);
         var settings = VoiceConfig.resolveTts(section, "en_us", name -> null);
-        var tts = TtsClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), timeout));
+        var tts = TtsClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), timeout), usageLog);
         return new CloudTtsEngine(settings, tts).synthesize(LINE);
     }
 
@@ -184,6 +243,7 @@ class RealtimeTtsClientTest {
     private static final class Peer implements AutoCloseable {
         private final Socket socket;
         private final DataInputStream input;
+        private int lastReadBytes;
 
         Peer(Socket socket) throws IOException {
             this.socket = socket;
@@ -203,6 +263,7 @@ class RealtimeTtsClientTest {
             if (size == 126) size = input.readUnsignedShort();
             byte[] mask = input.readNBytes(4);
             byte[] bytes = input.readNBytes(size);
+            lastReadBytes = bytes.length;
             for (int i = 0; i < bytes.length; i++) bytes[i] ^= mask[i % 4];
             return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8))
                     .getAsJsonObject();

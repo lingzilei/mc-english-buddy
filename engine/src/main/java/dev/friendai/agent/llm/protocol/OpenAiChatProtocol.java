@@ -108,19 +108,18 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
                         });
             }
         }
-        JsonObject usage = ProtocolSupport.obj(chunk, "usage");
-        if (usage != null) {
-            Integer input =
-                    usage.has("prompt_tokens") ? usage.get("prompt_tokens").getAsInt() : null;
-            Integer output = usage.has("completion_tokens")
-                    ? usage.get("completion_tokens").getAsInt()
-                    : null;
-            JsonObject details = ProtocolSupport.obj(usage, "prompt_tokens_details");
-            Integer cached = details != null && details.has("cached_tokens")
-                    ? details.get("cached_tokens").getAsInt()
-                    : null;
-            assembly.usage(input, output, cached);
-        }
+        assembly.usage(usage(ProtocolSupport.obj(chunk, "usage")));
+    }
+
+    private static Usage usage(JsonObject counts) {
+        if (counts == null) return null;
+        return new Usage(
+                ProtocolSupport.tokenCount(counts, "prompt_tokens"),
+                ProtocolSupport.tokenCount(counts, "completion_tokens"),
+                ProtocolSupport.tokenCount(ProtocolSupport.obj(counts, "prompt_tokens_details"), "cached_tokens"),
+                null,
+                ProtocolSupport.tokenCount(
+                        ProtocolSupport.obj(counts, "completion_tokens_details"), "reasoning_tokens"));
     }
 
     public JsonObject toWire(LlmRequest r) {
@@ -231,15 +230,6 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
             case "length" -> StopReason.MAX_TOKENS;
             default -> StopReason.OTHER;
         };
-        JsonObject usage = ProtocolSupport.obj(o, "usage");
-        return new LlmResponse(
-                text,
-                calls,
-                stop,
-                new Usage(
-                        ProtocolSupport.intOr(usage, "prompt_tokens", 0),
-                        ProtocolSupport.intOr(usage, "completion_tokens", 0),
-                        ProtocolSupport.intOr(ProtocolSupport.obj(usage, "prompt_tokens_details"), "cached_tokens", 0),
-                        0));
+        return new LlmResponse(text, calls, stop, usage(ProtocolSupport.obj(o, "usage")));
     }
 }

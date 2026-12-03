@@ -3,18 +3,23 @@ package dev.friendai.infrastructure.speech;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.speech.ResolvedStt;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.stt.OpenAiSttProtocol;
+import dev.friendai.foundation.diagnostics.LogCategory;
+import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import dev.friendai.testutil.MockHttpServer;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.AfterEach;
@@ -123,6 +128,63 @@ class SttClientTest {
         assertEquals("hello", text);
         assertEquals("/v1/audio/transcriptions", server.requests().get(0).path());
         assertEquals("Bearer " + KEY, server.requests().get(0).header("authorization"));
+    }
+
+    @Test
+    void reportsProviderTokenUsageWithoutTranscribingItIntoTheLog() throws Exception {
+        server.enqueue(200, usageFixture("tokens"));
+        List<LogRecord> records = new ArrayList<>();
+        var text = SttClient.withBuiltins(
+                        new VoiceHttp(HttpClient.newHttpClient(), Duration.ofSeconds(5)), records::add)
+                .transcribe(openAi(KEY), new byte[] {1}, new byte[] {2})
+                .get();
+        assertEquals("A fixture transcript.", text);
+        assertEquals(1, records.size());
+        var record = records.getFirst();
+        assertEquals(LogCategory.SPEECH, record.category());
+        assertEquals("llm.usage", record.event());
+        var data = record.data();
+        assertEquals("STT", data.get("route"));
+        assertEquals("openai", data.get("provider"));
+        assertEquals("gpt-transcribe", data.get("model"));
+        assertEquals("14", data.get("inputTokens"));
+        assertEquals("45", data.get("outputTokens"));
+        assertEquals("0", data.get("inputTextTokens"));
+        assertEquals("14", data.get("inputAudioTokens"));
+        assertEquals("0", data.get("toolCount"));
+        assertEquals(
+                Integer.toString(server.requests().getFirst().body().getBytes(StandardCharsets.UTF_8).length),
+                data.get("requestBytes"));
+        assertTrue(data.containsKey("durationSeconds"));
+        assertNull(data.get("durationSeconds"));
+        assertFalse(record.toString().contains(text));
+        assertFalse(record.toString().contains(KEY));
+    }
+
+    @Test
+    void reportsTheProviderDurationAndLeavesUnavailableTokenCountsNull() throws Exception {
+        server.enqueue(200, usageFixture("duration"));
+        List<LogRecord> records = new ArrayList<>();
+        SttClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), Duration.ofSeconds(5)), records::add)
+                .transcribe(openAi(KEY), new byte[] {1}, new byte[] {2})
+                .get();
+        assertEquals(1, records.size());
+        var data = records.getFirst().data();
+        assertEquals("2.75", data.get("durationSeconds"));
+        for (String field :
+                List.of("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens")) {
+            assertTrue(data.containsKey(field), field);
+            assertNull(data.get(field), field);
+        }
+    }
+
+    private static String usageFixture(String variant) throws Exception {
+        // Usage shapes from
+        // https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create
+        try (var input =
+                SttClientTest.class.getResourceAsStream("/speech-usage/openai-transcription-" + variant + ".json")) {
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Test

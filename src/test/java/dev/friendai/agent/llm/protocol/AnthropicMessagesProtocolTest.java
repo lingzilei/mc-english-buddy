@@ -148,7 +148,7 @@ class AnthropicMessagesProtocolTest {
                 {"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],
                  "usage":{"input_tokens":30,"output_tokens":8,
                           "cache_read_input_tokens":1000,"cache_creation_input_tokens":250}}"""));
-        assertEquals(new Usage(30, 8, 1000, 250), r.usage());
+        assertEquals(new Usage(1280, 8, 1000, 250), r.usage());
     }
 
     @Test
@@ -235,7 +235,7 @@ class AnthropicMessagesProtocolTest {
                         {"content":[{"type":"thinking","thinking":"..."}],"stop_reason":"max_tokens",
                          "usage":{"input_tokens":17,"output_tokens":8192,"cache_read_input_tokens":23}}
                         """)));
-        assertEquals(new Usage(17, 8192, 23, 0), failure.usage());
+        assertEquals(new Usage(40, 8192, 23, null), failure.usage());
     }
 
     @Test

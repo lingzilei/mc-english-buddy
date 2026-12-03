@@ -10,6 +10,7 @@ import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.TtsProtocol;
 import dev.friendai.features.speech.tts.YandexTtsProtocol;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.diagnostics.LogSink;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.Map;
@@ -19,25 +20,32 @@ import java.util.concurrent.CompletableFuture;
 public final class TtsClient {
     private final VoiceHttp http;
     private final Map<String, TtsProtocol> protocols;
+    private final LogSink usageLog;
 
-    private TtsClient(VoiceHttp http, Map<String, TtsProtocol> protocols) {
+    private TtsClient(VoiceHttp http, Map<String, TtsProtocol> protocols, LogSink usageLog) {
         this.http = http;
         this.protocols = protocols;
+        this.usageLog = usageLog;
     }
 
     public static TtsClient withBuiltins(VoiceHttp http) {
+        return withBuiltins(http, null);
+    }
+
+    public static TtsClient withBuiltins(VoiceHttp http, LogSink usageLog) {
         return new TtsClient(
                 http,
                 Map.of(
                         OpenAiTtsProtocol.ID, new OpenAiTtsProtocol(),
                         ElevenLabsTtsProtocol.ID, new ElevenLabsTtsProtocol(),
                         GoogleTtsProtocol.ID, new GoogleTtsProtocol(),
-                        YandexTtsProtocol.ID, new YandexTtsProtocol()));
+                        YandexTtsProtocol.ID, new YandexTtsProtocol()),
+                usageLog);
     }
 
     public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text) {
         if (TtsPresets.OPENAI_REALTIME.equals(settings.protocol())) {
-            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text);
+            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text, usageLog);
         }
         TtsProtocol protocol = protocols.get(settings.protocol());
         if (protocol == null) {

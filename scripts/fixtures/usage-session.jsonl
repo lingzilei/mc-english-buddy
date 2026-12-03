@@ -1,0 +1,13 @@
+{"schema":1,"kind":"header","boot":"fixture","started":1600000000000}
+{"schema":1,"event":"turn.start","timeMillis":1700000000000}
+{"schema":1,"event":"llm.usage","timeMillis":1700000010000,"data":{"provider":"anthropic","model":"claude-sonnet-5-5","route":"CHAT","request":"4","attempt":"1","inputTokens":null,"outputTokens":null,"cacheReadTokens":null,"cacheWriteTokens":null}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000011000,"data":{"provider":"anthropic","model":"claude-sonnet-5-5","route":"CHAT","request":"4","attempt":"2","inputTokens":"10000","outputTokens":"1000","cacheReadTokens":"7000","cacheWriteTokens":"1000","reasoningTokens":null,"requestBytes":"42000","toolCount":"0"}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000020000,"data":{"provider":"anthropic","model":"claude-sonnet-5-5","route":"ACTION","inputTokens":"100","outputTokens":"5","cacheReadTokens":"0","cacheWriteTokens":"20"}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000030000,"data":{"provider":"openai","model":"gpt-5.4-mini","route":"EVENT","inputTokens":1000,"outputTokens":20,"cacheReadTokens":400,"cacheWriteTokens":null,"reasoningTokens":10}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000040000,"data":{"provider":"openai_compat","model":"gpt-5.4-mini","route":"EVENT","inputTokens":1000,"outputTokens":20,"cacheReadTokens":400}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000050000,"data":{"provider":"gemini","model":"gemini-3.5-flash-lite","route":"PLANNER","inputTokens":"1000","outputTokens":"10","cacheReadTokens":null}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000060000,"data":{"provider":"openai_realtime","model":"gpt-realtime-2.1-mini","route":"TTS","inputTokens":"120","outputTokens":"210","cacheReadTokens":"65","inputTextTokens":"100","outputTextTokens":"10","inputAudioTokens":"20","outputAudioTokens":"200","cacheReadTextTokens":"60","cacheReadAudioTokens":"5"}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000070000,"data":{"provider":"openai","model":"gpt-transcribe","route":"STT","inputTokens":"456","outputTokens":"12","durationSeconds":"30"}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000080000,"data":{"provider":"openai","model":"gpt-transcribe","route":"STT","inputTokens":"100","outputTokens":"3","durationSeconds":null}}
+{"schema":1,"event":"llm.usage","timeMillis":1700000090000,"data":{"trace":"fixture"},"msg":"provider usage preview"}
+{"schema":1,"event":"turn.end","timeMillis":1700001800000}

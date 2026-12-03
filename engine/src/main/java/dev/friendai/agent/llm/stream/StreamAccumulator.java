@@ -84,7 +84,7 @@ public final class StreamAccumulator {
         StopReason reason = toolCalls.isEmpty() ? fallback : StopReason.TOOL_USE;
         Usage usage = inputTokens < 0 && outputTokens < 0
                 ? null
-                : new Usage(Math.max(0, inputTokens), Math.max(0, outputTokens));
+                : new Usage(inputTokens < 0 ? null : inputTokens, outputTokens < 0 ? null : outputTokens);
         return new LlmResponse(text.toString(), toolCalls, reason, usage);
     }
 

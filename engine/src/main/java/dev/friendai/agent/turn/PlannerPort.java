@@ -1,5 +1,6 @@
 package dev.friendai.agent.turn;
 
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.plan.PlanProposal;
 import dev.friendai.agent.plan.PlanSubject;
 import dev.friendai.agent.plan.PlannerInput;
@@ -8,6 +9,7 @@ import dev.friendai.execution.tool.ToolResult;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * What the brain needs to consult the planner: build the input for one subject from the world, ask, and queue the
@@ -80,6 +82,11 @@ public interface PlannerPort {
      */
     default CompletableFuture<PlanProposal> propose(PlannerInput input, BooleanSupplier cancelled) {
         return propose(input);
+    }
+
+    default CompletableFuture<PlanProposal> propose(
+            PlannerInput input, BooleanSupplier cancelled, Supplier<RequestTelemetry> telemetry) {
+        return propose(input, cancelled);
     }
 
     /**

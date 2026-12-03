@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+
+- Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
+
 ### Fixed
 
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.

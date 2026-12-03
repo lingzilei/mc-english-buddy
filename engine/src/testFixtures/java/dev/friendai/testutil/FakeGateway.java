@@ -194,7 +194,10 @@ public final class FakeGateway implements LlmGateway {
             previousCompletionFailed = true;
             return;
         }
-        if (response != null && response.usage() != null) {
+        if (response != null
+                && response.usage() != null
+                && response.usage().inputTokens() != null
+                && response.usage().outputTokens() != null) {
             usageSources++;
             inputTokens += response.usage().inputTokens();
             outputTokens += response.usage().outputTokens();
