@@ -149,20 +149,23 @@ public final class HungerWatcher {
         return 0;
     }
 
-    /** "I'm hungry (6/20) and have no food; <owner> is 5 blocks away", with who the owner is and how far. */
+    /**
+     * "You (the companion) are hungry (6/20) and have no food; your owner <owner> is 5 blocks away". Written from the
+     * model's point of view: a first-person "I'm hungry" was read as the player speaking (12-03 in game).
+     */
     private String hungerNotice(int food) {
-        String prefix = "I'm hungry (" + food + "/20) and have no food; ";
+        String prefix = "You (the companion) are hungry (" + food + "/20) and have no food; ";
         Optional<ServerPlayer> online = companion.owner();
         if (online.isEmpty()) {
-            return prefix + "my owner is offline";
+            return prefix + "your owner is offline";
         }
         ServerPlayer owner = online.get();
         String name = owner.getName().getString();
         boolean sameLevel = owner.level() == companion.level();
         double distance = Math.sqrt(companion.distanceToSqr(owner));
         if (sameLevel && distance <= NOTICE_REACH) {
-            return prefix + name + " is " + Math.round(distance) + " blocks away";
+            return prefix + "your owner " + name + " is " + Math.round(distance) + " blocks away";
         }
-        return prefix + name + " is far away";
+        return prefix + "your owner " + name + " is far away";
     }
 }

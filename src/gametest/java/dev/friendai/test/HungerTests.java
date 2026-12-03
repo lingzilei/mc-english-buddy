@@ -656,7 +656,7 @@ public class HungerTests {
         h.runAfterDelay(100, () -> {
             long near = n.notices.stream()
                     .filter(text ->
-                            text.startsWith("I'm hungry (6/20) and have no food; ") && text.endsWith("blocks away"))
+                            text.startsWith("You (the companion) are hungry (6/20) and have no food; ") && text.endsWith("blocks away"))
                     .count();
             h.assertValueEqual(near, 1L, "notices " + n.notices);
             h.assertValueEqual(n.notices.size(), 1, "the stage notice must come once: " + n.notices);
@@ -682,7 +682,7 @@ public class HungerTests {
         h.succeedWhen(() -> {
             h.assertTrue(n.notices.contains("starving: going to get food myself"), "notices " + n.notices);
             h.assertTrue(
-                    n.notices.stream().anyMatch(text -> text.startsWith("I'm hungry (3/20) and have no food; ")),
+                    n.notices.stream().anyMatch(text -> text.startsWith("You (the companion) are hungry (3/20) and have no food; ")),
                     "no starving notice: " + n.notices);
             h.assertTrue(
                     n.getFoodSuccesses == 1,
@@ -733,7 +733,7 @@ public class HungerTests {
         int[] fedAt = {-1};
         h.succeedWhen(() -> {
             if (fedAt[0] < 0) {
-                if (n.notices.stream().anyMatch(text -> text.startsWith("I'm hungry (3/20) and have no food; "))) {
+                if (n.notices.stream().anyMatch(text -> text.startsWith("You (the companion) are hungry (3/20) and have no food; "))) {
                     // Food arrived and was eaten between two watcher samples, so no item is left to be seen.
                     c.hunger().load(5, 0.0f, 0.0f);
                     fedAt[0] = c.tickCount;
