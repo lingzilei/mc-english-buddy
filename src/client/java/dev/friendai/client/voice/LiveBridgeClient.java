@@ -323,6 +323,7 @@ final class LiveBridgeClient {
             if (acceptedGeneration <= 0 || (generation != 0 && generation != acceptedGeneration)) return false;
         }
         String caption = status.has("caption") ? requiredString(status, "caption") : "";
+        String childCaption = status.has("child_caption") ? requiredString(status, "child_caption") : "";
         micReleased = released && !requested;
         generation = acceptedGeneration;
         if (actual == Phase.ERROR || (openRequested && !requested)) {
@@ -332,7 +333,7 @@ final class LiveBridgeClient {
         } else if (!openRequested && (actual == Phase.LIVE || actual == Phase.CONNECTING)) {
             show(Phase.STOPPING);
         } else {
-            show(actual, caption);
+            show(actual, caption, childCaption);
         }
         return true;
     }
@@ -364,10 +365,10 @@ final class LiveBridgeClient {
     }
 
     private void show(Phase next) {
-        show(next, "");
+        show(next, "", "");
     }
 
-    private void show(Phase next, String caption) {
+    private void show(Phase next, String caption, String childCaption) {
         phase = next;
         if (isLive()) {
             liveGeneration = generation;
@@ -384,7 +385,7 @@ final class LiveBridgeClient {
                     : openRequested && next == Phase.CONNECTING
                             ? VoiceState.Kind.LIVE_CONNECTING
                             : VoiceState.Kind.LIVE_STOPPING;
-            VoiceState.setLiveMicrophone(kind, kind == VoiceState.Kind.LIVE ? caption : "");
+            VoiceState.setLiveMicrophone(kind, kind == VoiceState.Kind.LIVE ? caption : "", childCaption);
             return;
         }
         boolean released = mic.releaseLiveReservation();

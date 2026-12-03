@@ -268,6 +268,7 @@
   "friendai.voice.hud.live_stopping": "Aguardando o Live liberar o microfone",
   "friendai.voice.hud.live": "Microfone ao vivo · Pressione Compartilhar duas vezes",
   "friendai.voice.hud.live_disconnected": "Voz ao vivo desconectada · A voz local está disponível novamente",
+  "friendai.voice.hud.live_child_caption": "Você: %s",
   "friendai.voice.hud.live_unavailable": "Voz ao vivo indisponível · Autorize primeiro a página de teste",
   "friendai.voice.hud.transcribing": "Transcrevendo…",
   "friendai.voice.hud.sent": "Enviado ao seu companheiro",

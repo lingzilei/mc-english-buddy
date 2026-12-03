@@ -16,22 +16,60 @@ final class SpeechCaptionHud {
     static void render(
             GuiGraphicsExtractor graphics, Font font, VoiceState.Snapshot state, float statusAlpha, int statusTop) {
         String liveText = state.kind() == VoiceState.Kind.LIVE ? state.partial() : null;
-        SpeechCaption.Visible line = SpeechCaption.visible(
-                FriendaiClient.clientConfig().voice.tts.captions, liveText, statusAlpha, SpeechCaption.nowMillis());
-        if (line == null || line.alpha() <= 0f) return;
+        boolean enabled = FriendaiClient.clientConfig().voice.tts.captions;
+        long now = SpeechCaption.nowMillis();
+        SpeechCaption.Visible line = SpeechCaption.visible(enabled, liveText, statusAlpha, now);
+        int top = statusTop - STATUS_GAP;
+        if (line != null && line.alpha() > 0f) {
+            top = draw(
+                    graphics,
+                    font,
+                    Component.literal(line.text()),
+                    top,
+                    liveText != null ? LIVE_LINES : SPOKEN_LINES,
+                    true,
+                    0xFFFFFFFF,
+                    line.alpha());
+        }
+        SpeechCaption.Visible child = SpeechCaption.visibleLiveChild(enabled, state.childCaption(), statusAlpha, now);
+        if (child != null && child.alpha() > 0f) {
+            draw(
+                    graphics,
+                    font,
+                    Component.translatable("friendai.voice.hud.live_child_caption", child.text()),
+                    top,
+                    1,
+                    false,
+                    0xFFD0D0D0,
+                    child.alpha());
+        }
+    }
+
+    private static int draw(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            Component caption,
+            int bottom,
+            int maxLines,
+            boolean keepTail,
+            int color,
+            float alpha) {
         int available = Math.max(24, graphics.guiWidth() - 24);
-        var lines = font.split(Component.literal(line.text()), available);
-        int first = Math.max(0, lines.size() - (liveText != null ? LIVE_LINES : SPOKEN_LINES));
+        var lines = font.split(caption, available);
+        int count = Math.min(maxLines, lines.size());
+        int first = keepTail ? lines.size() - count : 0;
         int rowHeight = font.lineHeight + 4;
-        int y = statusTop - STATUS_GAP - (lines.size() - first) * rowHeight;
-        for (int index = first; index < lines.size(); index++) {
+        int top = bottom - count * rowHeight;
+        int y = top;
+        for (int index = first; index < first + count; index++) {
             var text = lines.get(index);
             int width = font.width(text);
             int x = (graphics.guiWidth() - width) / 2;
-            graphics.fill(x - 4, y, x + width + 4, y + rowHeight, withAlpha(0xDD141920, line.alpha()));
-            graphics.text(font, text, x, y + 2, withAlpha(0xFFFFFFFF, line.alpha()), false);
+            graphics.fill(x - 4, y, x + width + 4, y + rowHeight, withAlpha(0xDD141920, alpha));
+            graphics.text(font, text, x, y + 2, withAlpha(color, alpha), false);
             y += rowHeight;
         }
+        return top;
     }
 
     private static int withAlpha(int argb, float factor) {

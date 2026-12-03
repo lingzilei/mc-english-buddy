@@ -2,6 +2,7 @@ package dev.friendai.client.voice;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -70,6 +71,7 @@ class LiveBridgeClientTest {
                 Thread.sleep(10);
             }
             assertEquals("Ready?", VoiceState.current().partial());
+            assertNull(VoiceState.current().childCaption(), "older bridges do not supply a player line");
             assertTrue(VoiceState.liveOwnsMicrophone(), "the local wake listener is gated for this state");
             VoiceState.set(VoiceState.Kind.SENT, null);
             assertEquals(VoiceState.Kind.LIVE, VoiceState.current().kind(), "late local status cannot hide Live");
@@ -84,6 +86,75 @@ class LiveBridgeClientTest {
             }
             assertEquals(VoiceState.Kind.IDLE, VoiceState.current().kind());
             assertNull(VoiceState.current().partial());
+        }
+    }
+
+    @Test
+    void playerAndCompanionCaptionsUpdateIndependentlyAndEndWithLive() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", mic, ignored -> {});
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false,
+                    "caption":"Ready?","child_caption":"Let's build a house."}
+                    """);
+            client.open(0);
+            await(() -> {
+                client.tick(0);
+                return client.isLive();
+            });
+            var firstChild = VoiceState.current().childCaption();
+            assertNotNull(firstChild, "first Live response should display the player caption");
+            assertEquals("Let's build a house.", firstChild.text());
+            assertEquals("Ready?", VoiceState.current().partial());
+
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false,
+                    "caption":"","child_caption":"Let's build a house."}
+                    """);
+            await(() -> {
+                client.tick(300);
+                return VoiceState.current().partial() == null;
+            });
+            assertEquals(
+                    "Let's build a house.", VoiceState.current().childCaption().text());
+
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false,"caption":"Good idea!"}
+                    """);
+            await(() -> {
+                client.tick(600);
+                return "Good idea!".equals(VoiceState.current().partial());
+            });
+            var fading = VoiceState.current().childCaption();
+            assertEquals(
+                    0.5f,
+                    SpeechCaption.visibleLiveChild(true, fading, 1f, fading.hideAtMillis() - 125)
+                            .alpha());
+            assertNull(SpeechCaption.visibleLiveChild(false, fading, 1f, fading.hideAtMillis() - 125));
+            assertNull(SpeechCaption.visibleLiveChild(true, fading, 1f, fading.hideAtMillis()));
+            assertEquals("Good idea!", VoiceState.current().partial());
+
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":3,"mic_released":false,
+                    "caption":"Good idea!","child_caption":"Use oak."}
+                    """);
+            await(() -> {
+                client.tick(900);
+                var child = VoiceState.current().childCaption();
+                return child != null && "Use oak.".equals(child.text());
+            });
+            server.enqueue(200, """
+                    {"phase":"idle","requested":false,"generation":3,"mic_released":true,
+                    "caption":"Stale","child_caption":"Stale player text"}
+                    """);
+            client.close();
+            assertNull(VoiceState.current().childCaption());
+            await(() -> {
+                client.tick(900);
+                return !client.audioMayStillBeActive();
+            });
+            assertEquals(VoiceState.Kind.IDLE, VoiceState.current().kind());
+            assertNull(VoiceState.current().childCaption());
         }
     }
 

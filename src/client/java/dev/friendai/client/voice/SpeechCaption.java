@@ -12,6 +12,8 @@ public final class SpeechCaption {
 
     record Visible(String text, float alpha) {}
 
+    public record LiveChild(String text, long hideAtMillis) {}
+
     private static SpeechCaption current;
 
     private final String text;
@@ -51,10 +53,30 @@ public final class SpeechCaption {
             current = null;
             return null;
         }
-        float alpha = current.hideAtMillis == Long.MAX_VALUE
-                ? 1f
-                : Math.min(1f, (current.hideAtMillis - nowMillis) / (float) FADE_MILLIS);
-        return new Visible(current.text, alpha);
+        return new Visible(current.text, fadeAlpha(current.hideAtMillis, nowMillis));
+    }
+
+    static LiveChild updateLiveChild(LiveChild previous, String text, long nowMillis) {
+        if (!text.isBlank()) {
+            if (previous != null
+                    && previous.hideAtMillis() == Long.MAX_VALUE
+                    && previous.text().equals(text)) {
+                return previous;
+            }
+            return new LiveChild(text, Long.MAX_VALUE);
+        }
+        if (previous == null || nowMillis >= previous.hideAtMillis()) return null;
+        if (previous.hideAtMillis() != Long.MAX_VALUE) return previous;
+        return new LiveChild(previous.text(), nowMillis + FADE_MILLIS);
+    }
+
+    static Visible visibleLiveChild(boolean enabled, LiveChild child, float liveAlpha, long nowMillis) {
+        if (!enabled || child == null || nowMillis >= child.hideAtMillis()) return null;
+        return new Visible(child.text(), liveAlpha * fadeAlpha(child.hideAtMillis(), nowMillis));
+    }
+
+    private static float fadeAlpha(long hideAtMillis, long nowMillis) {
+        return hideAtMillis == Long.MAX_VALUE ? 1f : Math.min(1f, (hideAtMillis - nowMillis) / (float) FADE_MILLIS);
     }
 
     static long nowMillis() {

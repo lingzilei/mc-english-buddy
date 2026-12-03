@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Added
 
 - Show subtitles for synthesized companion speech. One setting controls synthesized and Live subtitles and is on by default.
+- In Live voice, see what you just said in a dimmer line above the companion’s reply.
 - Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
 - Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
 - Companion speech can switch between 19 speaking styles within a sentence in OpenAI Realtime. Each change starts a new clip, with very short fragments joined to a neighboring clip. The mood mark follows the clip currently playing. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.

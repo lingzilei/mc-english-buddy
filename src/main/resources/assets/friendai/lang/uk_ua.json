@@ -268,6 +268,7 @@
   "friendai.voice.hud.live_stopping": "Очікування звільнення мікрофона режимом Live",
   "friendai.voice.hud.live": "Мікрофон увімкнено · Двічі натисніть «Поділитися»",
   "friendai.voice.hud.live_disconnected": "Голосовий зв’язок перервано · Локальний голос знову доступний",
+  "friendai.voice.hud.live_child_caption": "Ти: %s",
   "friendai.voice.hud.live_unavailable": "Голосовий зв’язок недоступний · Спочатку дозвольте тестову сторінку",
   "friendai.voice.hud.transcribing": "Розшифрування…",
   "friendai.voice.hud.sent": "Надіслано компаньйону",

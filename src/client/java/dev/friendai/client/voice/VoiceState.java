@@ -23,7 +23,12 @@ public final class VoiceState {
     public static final int MAX_PARTIAL_CHARS = 240;
 
     /** @param partial current local recognition or Live caption; never a translation key or a turn */
-    public record Snapshot(Kind kind, UserMessage message, long sinceMillis, String partial) {}
+    public record Snapshot(
+            Kind kind, UserMessage message, long sinceMillis, String partial, SpeechCaption.LiveChild childCaption) {
+        public Snapshot(Kind kind, UserMessage message, long sinceMillis, String partial) {
+            this(kind, message, sinceMillis, partial, null);
+        }
+    }
 
     private static volatile Snapshot current = new Snapshot(Kind.IDLE, null, System.currentTimeMillis(), null);
 
@@ -55,13 +60,19 @@ public final class VoiceState {
         return liveMicrophone != null;
     }
 
-    static void setLiveMicrophone(Kind kind, String caption) {
+    static void setLiveMicrophone(Kind kind, String caption, String childCaption) {
         Snapshot shown = liveMicrophone;
         long now = System.currentTimeMillis();
         if (shown == null) current = new Snapshot(Kind.IDLE, null, now, null);
         long since = shown != null && shown.kind() == kind ? shown.sinceMillis() : now;
         String capped = TranscriptText.cap(caption, MAX_PARTIAL_CHARS);
-        liveMicrophone = new Snapshot(kind, null, since, capped.isBlank() ? null : capped);
+        SpeechCaption.LiveChild child = null;
+        if (kind == Kind.LIVE) {
+            String childText = TranscriptText.cap(childCaption, MAX_PARTIAL_CHARS);
+            SpeechCaption.LiveChild previous = shown == null ? null : shown.childCaption();
+            child = SpeechCaption.updateLiveChild(previous, childText, SpeechCaption.nowMillis());
+        }
+        liveMicrophone = new Snapshot(kind, null, since, capped.isBlank() ? null : capped, child);
     }
 
     static void releaseLiveMicrophone() {
