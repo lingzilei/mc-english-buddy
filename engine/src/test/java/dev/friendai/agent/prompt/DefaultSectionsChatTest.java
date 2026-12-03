@@ -42,17 +42,16 @@ class DefaultSectionsChatTest {
     }
 
     @Test
-    void englishPracticeAllowsOnlyOneShortConditionalChineseHint() {
+    void englishPracticeUsesAShortSpokenChineseBridge() {
         Persona persona = new Gson().fromJson("""
                 {"name":"Max","description":"A friend","language":"en","hintLanguage":"zh"}
                 """, Persona.class);
         String prompt = assemble(DefaultSections.chat(), context(AccessLevel.OWNER, persona));
-        assertTrue(prompt.contains("Always reply in English"), prompt);
-        assertTrue(
-                prompt.contains("only if the player writes or speaks Chinese or clearly does not understand"), prompt);
-        assertTrue(prompt.contains("one very short Chinese hint in square brackets"), prompt);
+        assertTrue(prompt.contains("Reply mainly in English"), prompt);
+        assertTrue(prompt.contains("the English, a few words of Chinese meaning, then the English again"), prompt);
+        assertTrue(prompt.contains("not in brackets, and never translate a whole reply"), prompt);
         assertFalse(assemble(DefaultSections.chat(), context(AccessLevel.OWNER, new Persona("Max", "A friend", "en")))
-                .contains("Chinese hint"));
+                .contains("Chinese bridge"));
     }
 
     @Test

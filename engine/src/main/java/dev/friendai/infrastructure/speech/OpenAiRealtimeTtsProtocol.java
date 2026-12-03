@@ -44,7 +44,8 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                     + " delivery: a warm smile in the voice, natural rises and falls, clear and unhurried, like a real friend"
                     + " and not an announcer. Let the feeling follow each sentence: real excitement on wins and good news,"
                     + " gentle worry on warnings, a playful bounce on questions, calm kindness when the kid is stuck. Vary"
-                    + " the melody from line to line.";
+                    + " the melody from line to line. Some lines mix in short Chinese for the kid: read the Chinese words"
+                    + " in natural, clear Mandarin, then switch straight back to English, all in the same friendly voice.";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OpenAiRealtimeTtsProtocol.class);
     private static final Gson GSON = new Gson();

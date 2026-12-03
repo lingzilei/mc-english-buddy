@@ -148,9 +148,13 @@ public final class DefaultSections {
             String ownerLanguage = p.ownerLanguage();
             String languageRule;
             if ("en".equalsIgnoreCase(configured) && "zh".equalsIgnoreCase(p.hintLanguage())) {
-                languageRule = "Always reply in English. After the English reply, only if the player writes or speaks "
-                        + "Chinese or clearly does not understand, you may add one very short Chinese hint in square "
-                        + "brackets. Use a few words at most, with no full translation.";
+                // Beginners need their first language as a bridge; the sandwich technique (English, short Chinese
+                // meaning, English again) keeps the reply in English while making it understood. Plain text, not
+                // brackets, so the speech engine says the Chinese aloud.
+                languageRule = "Reply mainly in English. When the player writes or speaks Chinese, meets a new word, "
+                        + "or clearly does not understand, add a short spoken Chinese bridge: the English, a few words "
+                        + "of Chinese meaning, then the English again. Write the Chinese as plain text, not in "
+                        + "brackets, and never translate a whole reply.";
             } else if (!auto) {
                 languageRule = "Always reply in " + configured + ".";
             } else if (ownerLanguage != null && ctx.caller().access() == AccessLevel.OWNER) {
