@@ -1,11 +1,13 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LiveVoiceTurn;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -48,6 +51,8 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 /** Exact owner orders run through the tool registry even when the model is unavailable. */
@@ -264,17 +269,7 @@ public class LocalOrderTests {
         GameTestSupport.platformAt(h, 76, 16);
         var owner = GameTestSupport.onlinePlayer(h, "local-language", 2, 77, 2, true);
         var player = owner.player();
-        var options = player.clientInformation();
-        player.updateOptions(new ClientInformation(
-                "zh_cn",
-                options.viewDistance(),
-                options.chatVisibility(),
-                options.chatColors(),
-                options.modelCustomisation(),
-                options.mainHand(),
-                options.textFilteringEnabled(),
-                options.allowsListing(),
-                options.particleStatus()));
+        useChineseClient(player);
         var runtime = GameTestSupport.runtime(h);
         runtime.config().companion.language = "en";
         var requests = recordRequests(h, owner);
@@ -283,23 +278,30 @@ public class LocalOrderTests {
 
         var live = new ArrayList<LiveVoiceTurn.Result>();
         String followKey = "friendai.local_order.follow";
+        String comeKey = "friendai.local_order.come";
         String stayKey = "friendai.local_order.stay";
         String englishFollow = shippedText("en_us", followKey);
+        String englishCome = shippedText("en_us", comeKey);
         String englishStay = shippedText("en_us", stayKey);
         String chineseFollow = shippedText("zh_cn", followKey);
+        String chineseCome = shippedText("zh_cn", comeKey);
         String chineseStay = shippedText("zh_cn", stayKey);
 
         Language previous = Language.getInstance();
         // An integrated server shares the client's global Language. Swap it for only these synchronous orders.
-        Language.inject(new ConfirmationLanguage(previous, Map.of(followKey, chineseFollow, stayKey, chineseStay)));
+        Language.inject(new ConfirmationLanguage(
+                previous, Map.of(followKey, chineseFollow, comeKey, chineseCome, stayKey, chineseStay)));
         try {
+            ChatRouter.onChat(runtime, player, "@ 过来。");
+            h.assertValueEqual(currentTask(runtime.companions().find(owner.id()).orElseThrow()), "go_to", "come task");
+            assertChatText(h, owner, englishCome);
             TestMenuRequests.voice(player, "跟着我。");
             assertSpeech(h, owner, englishFollow);
-            h.assertValueEqual(assertMessage(h, owner, followKey).getString(), chineseFollow, "Chinese system chat");
+            assertChatText(h, owner, englishFollow);
             runtime.protocolConnections().voiceLimiter().forget(owner.id());
             VoiceTranscriptHandler.handleDelegated(runtime, player, "等一下。", new LiveVoiceTurn(List.of(), live::add));
             h.assertValueEqual(live, List.of(new LiveVoiceTurn.Result(true, englishStay)), "English Live confirmation");
-            h.assertValueEqual(assertMessage(h, owner, stayKey).getString(), chineseStay, "Chinese system chat");
+            assertChatText(h, owner, englishStay);
         } finally {
             Language.inject(previous);
         }
@@ -308,12 +310,12 @@ public class LocalOrderTests {
         runtime.protocolConnections().voiceLimiter().forget(owner.id());
         TestMenuRequests.voice(player, "Follow me.");
         assertSpeech(h, owner, chineseFollow);
-        assertMessage(h, owner, followKey);
+        assertChatText(h, owner, chineseFollow);
         live.clear();
         runtime.protocolConnections().voiceLimiter().forget(owner.id());
         VoiceTranscriptHandler.handleDelegated(runtime, player, "Stay here.", new LiveVoiceTurn(List.of(), live::add));
         h.assertValueEqual(live, List.of(new LiveVoiceTurn.Result(true, chineseStay)), "Chinese Live confirmation");
-        assertMessage(h, owner, stayKey);
+        assertChatText(h, owner, chineseStay);
 
         h.startSequence()
                 .thenIdle(10)
@@ -330,10 +332,87 @@ public class LocalOrderTests {
                             .toList();
                     h.assertValueEqual(
                             history,
-                            List.of(englishFollow, englishStay, chineseFollow, chineseStay),
+                            List.of(englishCome, englishFollow, englishStay, chineseFollow, chineseStay),
                             "the player's private history retains the confirmations in their reply languages");
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200,
+            environment = "friendai-gametest:plan_receipt_language")
+    public void aCommittedLiveOrderUsesTheSameCompanionLineInChatAndLive(GameTestHelper h) throws IOException {
+        GameTestSupport.platformAt(h, 76, 16);
+        h.setBlock(7, 77, 4, Blocks.STONE);
+        h.setBlock(8, 77, 4, Blocks.STONE);
+        h.setBlock(9, 77, 4, Blocks.STONE);
+        var owner = GameTestSupport.onlinePlayer(h, "plan-language", 2, 77, 2, true);
+        var bystander = GameTestSupport.onlinePlayer(h, "plan-bystander", 3, 77, 3, true);
+        useChineseClient(owner.player());
+        var runtime = GameTestSupport.runtime(h);
+        runtime.config().companion.language = "en";
+        var companion = runtime.companions().summon(owner.player());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        enableSpeech(h, owner);
+
+        String json = """
+                {"goal":"Mine three stone blocks","steps":[{"tool":"mine_blocks","args":"{\\"block\\":\\"stone\\",\\"count\\":3}"}]}
+                """;
+        var queueAdd = new ToolCall(
+                "queued-stone", "queue_add", JsonParser.parseString(json).getAsJsonObject(), json, null);
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner.id(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("", List.of(queueAdd), StopReason.TOOL_USE, new Usage(0, 0))));
+        var live = new ArrayList<LiveVoiceTurn.Result>();
+        VoiceTranscriptHandler.handleDelegated(
+                runtime, owner.player(), "Mine 3 stone.", new LiveVoiceTurn(List.of(), live::add));
+        String key = "friendai.agent.plan_queued";
+        String chinese = shippedText("zh_cn", key);
+        String expected = shippedText("en_us", key);
+        String name = companion.getName().getString();
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertFalse(live.isEmpty(), "waiting for the committed order"))
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            companion.executionCoordinator().queue().plans().stream()
+                                    .anyMatch(plan -> plan.goal().equals("Mine three stone blocks")),
+                            "the actual queue_add tool committed the mining order");
+                    h.assertFalse(
+                            expected.toLowerCase(Locale.ROOT).matches(".*\\b(plan|queue|queued|report|progress)\\b.*"),
+                            "the receipt uses everyday language");
+                    Language previous = Language.getInstance();
+                    Language.inject(new ConfirmationLanguage(previous, Map.of(key, chinese)));
+                    try {
+                        assertSpeech(h, owner);
+                        assertChatText(h, owner, "<" + name + "> " + expected);
+                        h.assertTrue(
+                                bystander.drainSystemMessages().stream()
+                                        .noneMatch(line -> line.getString().startsWith("<" + name + "> ")),
+                                "the Live order's receipt stays private");
+                    } finally {
+                        Language.inject(previous);
+                    }
+                    h.assertValueEqual(live, List.of(new LiveVoiceTurn.Result(true, expected)), "the same Live reply");
+                })
+                .thenSucceed();
+    }
+
+    private static void useChineseClient(net.minecraft.server.level.ServerPlayer player) {
+        var options = player.clientInformation();
+        player.updateOptions(new ClientInformation(
+                "zh_cn",
+                options.viewDistance(),
+                options.chatVisibility(),
+                options.chatColors(),
+                options.modelCustomisation(),
+                options.mainHand(),
+                options.textFilteringEnabled(),
+                options.allowsListing(),
+                options.particleStatus()));
     }
 
     private static final class ConfirmationLanguage extends Language {
@@ -390,7 +469,7 @@ public class LocalOrderTests {
                 "speech handshake");
     }
 
-    private static void assertSpeech(GameTestHelper h, GameTestSupport.OnlinePlayer owner, String expected) {
+    private static void assertSpeech(GameTestHelper h, GameTestSupport.OnlinePlayer owner, String... expected) {
         var replies = new ArrayList<String>();
         for (Object packet : owner.channel().outboundMessages()) {
             if (packet instanceof ClientboundCustomPayloadPacket custom
@@ -400,7 +479,13 @@ public class LocalOrderTests {
                 replies.add(result.value().text());
             }
         }
-        h.assertValueEqual(replies, List.of(expected), "native confirmation in the speech payload");
+        h.assertValueEqual(replies, List.of(expected), "confirmation in the speech payload");
+    }
+
+    private static void assertChatText(GameTestHelper h, GameTestSupport.OnlinePlayer player, String expected) {
+        List<String> messages =
+                player.drainSystemMessages().stream().map(Component::getString).toList();
+        h.assertTrue(messages.contains(expected), "expected " + expected + " in " + messages);
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)

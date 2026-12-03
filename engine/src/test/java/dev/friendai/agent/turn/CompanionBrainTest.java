@@ -332,6 +332,84 @@ class CompanionBrainTest {
     }
 
     @Test
+    void theTwoChineseQuestionsReachDialogueButTheOrderCanUseGameTools() {
+        routedToolbox(true);
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        dialogue.enqueue(text("Let’s stay where it’s safe."));
+        dialogue.enqueue(text("We could light up the shelter."));
+        gateway.enqueue(text("I’ll look for trees."));
+
+        brain.post(said("你不进来吗？外面很危险。"));
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Owner", "Max，Max，我们晚上应该干什么？", BrainEvent.Source.VOICE));
+        brain.post(said("帮我砍点树"));
+
+        assertEquals(
+                List.of("Let’s stay where it’s safe.", "We could light up the shelter.", "I’ll look for trees."),
+                speaker.said);
+        assertEquals(List.of(Audience.PUBLIC, Audience.PRIVATE, Audience.PUBLIC), speaker.audiences);
+        assertEquals(2, dialogue.requests.size());
+        assertTrue(
+                dialogue.requests.stream().allMatch(request -> request.tools().isEmpty()));
+        assertEquals(1, gateway.requests.size());
+        assertTrue(toolNames(gateway.requests.getFirst()).contains("request_tools"));
+    }
+
+    @Test
+    void aSilentActionGetsOneDialogueReplyAfterAReadOnlyTool() {
+        routedToolbox(true);
+        tools.available.add(spec("player_view"));
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        gateway.enqueue(calls("", call("view", "player_view")));
+        gateway.enqueue(text("[silent]"));
+        dialogue.enqueue(calls("Could you tell me which trees?", call("forged", "mine_blocks")));
+
+        brain.post(said("帮我砍点树"));
+
+        assertEquals(List.of("Could you tell me which trees?"), speaker.said);
+        assertEquals(List.of("player_view"), tools.executed);
+        assertTrue(dialogue.requests.getFirst().tools().isEmpty());
+        assertTrue(dialogue.requests.getFirst().messages().stream()
+                .anyMatch(
+                        message -> message.role() == Role.USER && message.text().contains("帮我砍点树")));
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void aChineseActionCanStartWorkWithoutAnExtraDialogueRequest() {
+        routedToolbox(false);
+        FakeGateway dialogue = new FakeGateway();
+        brain.setDialogueGateway(() -> dialogue);
+        tools.results.put("mine_blocks", new java.util.ArrayDeque<>(List.of(ToolResult.accepted("working"))));
+        gateway.enqueue(calls("", call("mine", "mine_blocks")));
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(said("帮我砍点树"));
+
+        assertEquals(2, gateway.requests.size());
+        assertEquals(List.of("mine_blocks"), tools.executed);
+        assertTrue(dialogue.requests.isEmpty());
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void twoSilentResponsesGetOnePrivateRequestToRepeatAndEndTheTurn() {
+        gateway.enqueue(text(""));
+        gateway.enqueue(text("[silent]"));
+
+        brain.post(new BrainEvent.PlayerSaid(OWNER, "Owner", "你不进来吗？外面很危险。", BrainEvent.Source.VOICE));
+
+        assertEquals(2, gateway.requests.size());
+        assertTrue(gateway.requests.getLast().tools().isEmpty());
+        assertEquals(List.of(UserMessage.of("friendai.agent.reply_retry")), speaker.messages);
+        assertEquals(List.of(Audience.PRIVATE), speaker.messageAudiences);
+        assertFalse(brain.isThinking());
+    }
+
+    @Test
     void requestToolsAddsTheGroupOnTheNextStep() {
         routedToolbox(true);
         gateway.enqueue(calls("", requestTools("r1", "gathering")));
@@ -1505,10 +1583,13 @@ class CompanionBrainTest {
     }
 
     @Test
-    void aPlayerTurnStaysSilentWhenTheModelSaysSo() {
+    void aPlayerTurnThatAlreadyAnsweredCanFinishSilently() {
+        gateway.enqueue(calls("Where should I wait?", call("stay", "stay")));
         gateway.enqueue(text("[silent]"));
-        brain.post(said("just checking in"));
-        assertTrue(speaker.messages.isEmpty(), "the fallback belongs to goal nudges only: " + speaker.messages);
+        brain.post(said("Wait a second."));
+        assertEquals(List.of("Where should I wait?"), speaker.said);
+        assertTrue(speaker.messages.isEmpty());
+        assertEquals(2, gateway.requests.size());
     }
 
     @Test
@@ -1562,7 +1643,7 @@ class CompanionBrainTest {
         });
         gateway.enqueue(text("[silent]"));
 
-        brain.post(said("just checking in"));
+        brain.post(new BrainEvent.WorldNotice("The rain stopped.", false));
 
         assertEquals(List.of("silent"), ends, "a silent turn is still a started turn");
         assertTrue(speaker.messages.isEmpty(), "silence is the answer here, not a fallback line");

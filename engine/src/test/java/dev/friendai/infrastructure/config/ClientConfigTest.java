@@ -53,12 +53,14 @@ class ClientConfigTest {
         c.voice.stt.inputDevice = "Mic 1";
         c.voice.stt.enabled = false;
         c.voice.tts.volume = 0.5;
+        c.voice.tts.captions = false;
         store.save(c);
         ClientConfig again = store.load();
         assertEquals("small", again.voice.stt.local.model);
         assertEquals("Mic 1", again.voice.stt.inputDevice);
         assertFalse(again.voice.stt.enabled);
         assertEquals(0.5, again.voice.tts.volume);
+        assertFalse(again.voice.tts.captions);
     }
 
     @Test
@@ -235,5 +237,17 @@ class ClientConfigTest {
         ConfigStore<ClientConfig> store =
                 new ConfigStore<>(file, ClientConfig.class, ClientConfig::defaults, ClientConfig.CURRENT_VERSION);
         assertTrue(store.load().voice.tts.spatial);
+    }
+
+    @Test
+    void captionsDefaultToOnWhenTheFieldIsAbsent() throws IOException {
+        Path file = dir.resolve("friendai-client.json");
+        Files.writeString(file, """
+            {"version":%d,"voice":{"tts":{"enabled":false}}}""".formatted(ClientConfig.CURRENT_VERSION));
+        ConfigStore<ClientConfig> store =
+                new ConfigStore<>(file, ClientConfig.class, ClientConfig::defaults, ClientConfig.CURRENT_VERSION);
+        ClientConfig c = store.load();
+        assertFalse(c.voice.tts.enabled);
+        assertTrue(c.voice.tts.captions);
     }
 }

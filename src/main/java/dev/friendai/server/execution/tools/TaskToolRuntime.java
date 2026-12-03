@@ -85,7 +85,7 @@ public final class TaskToolRuntime {
                                     caller,
                                     definition.creativeSensitive(),
                                     ExecutionCoordinator.ORIGIN_COMMAND);
-                    return ToolResult.ok(
+                    return ToolResult.accepted(
                             "task #" + companion.executionCoordinator().currentId() + " started: " + task.describe());
                 }
 
@@ -127,7 +127,7 @@ public final class TaskToolRuntime {
                         .active()
                         .map(job -> job.id() == id)
                         .orElse(false);
-                return ToolResult.ok(
+                return ToolResult.accepted(
                         active
                                 ? "task #" + id + " started: " + task.describe()
                                 : "job #" + id + " queued behind "

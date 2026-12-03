@@ -6,8 +6,6 @@ import com.google.gson.JsonObject;
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
 import dev.friendai.features.speech.VoiceAuth;
-import dev.friendai.foundation.text.UserFacingException;
-import dev.friendai.foundation.text.UserMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
@@ -38,24 +36,25 @@ public final class GoogleSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
-        try {
-            JsonArray results = response.getAsJsonArray("results");
-            JsonObject alternative = results.get(0)
-                    .getAsJsonObject()
-                    .getAsJsonArray("alternatives")
-                    .get(0)
-                    .getAsJsonObject();
-            JsonElement transcript = alternative.get("transcript");
-            if (transcript == null || transcript.getAsString().isBlank()) {
-                throw failed();
-            }
-            return transcript.getAsString().strip();
-        } catch (RuntimeException e) {
-            throw failed();
+        if (response == null) {
+            throw SttResponse.failed();
         }
-    }
-
-    private static UserFacingException failed() {
-        return new UserFacingException(UserMessage.of("friendai.voice.error.failed"));
+        // A successful response with no recognition results can omit the results array.
+        JsonElement results = response.get("results");
+        if (response.size() == 0
+                || (results != null
+                        && results.isJsonArray()
+                        && results.getAsJsonArray().isEmpty())) {
+            throw SttResponse.noWords();
+        }
+        JsonElement transcript;
+        try {
+            JsonArray alternatives =
+                    results.getAsJsonArray().get(0).getAsJsonObject().getAsJsonArray("alternatives");
+            transcript = alternatives.get(0).getAsJsonObject().get("transcript");
+        } catch (RuntimeException e) {
+            throw SttResponse.failed();
+        }
+        return SttResponse.transcript(transcript);
     }
 }

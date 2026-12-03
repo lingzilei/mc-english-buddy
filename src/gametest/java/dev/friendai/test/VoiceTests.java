@@ -175,6 +175,36 @@ public class VoiceTests {
                 "the delegated reply must not also be sent to in-game speech");
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aSilentDelegatedQuestionStillGetsAPrivateAnswer(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 85, 16);
+        var requester = GameTestSupport.onlinePlayer(h, "voice-reply-owner", 2, 86, 2);
+        var bystander = GameTestSupport.onlinePlayer(h, "voice-reply-guest", 3, 86, 2);
+        var player = requester.player();
+        var recorder = setUp(h, player);
+        enableSpeech(h, player);
+        recorder.beforeReply = new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0));
+        recorder.reply = "I can wait inside with you.";
+        var replies = new ArrayList<LiveVoiceTurn.Result>();
+
+        VoiceTranscriptHandler.handleDelegated(
+                GameTestSupport.runtime(h), player, "你不进来吗？外面很危险。", new LiveVoiceTurn(List.of(), replies::add));
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(replies, List.of(new LiveVoiceTurn.Result(true, recorder.reply)), "Live answer");
+            h.assertValueEqual(recorder.requests.size(), 2, "one reply request after silence");
+            h.assertTrue(
+                    requester.drainSystemMessages().stream()
+                            .anyMatch(line -> line.getString().endsWith("> " + recorder.reply)),
+                    "owner chat");
+            h.assertTrue(
+                    bystander.drainSystemMessages().stream()
+                            .noneMatch(line -> line.getString().contains(recorder.reply)),
+                    "the private answer did not reach the bystander");
+            assertNoDelegatedSpeech(h, requester);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aSpokenStopOrderRunsWithoutAModel(GameTestHelper h) {
         var owner = online(h, "voice-stop", 71);

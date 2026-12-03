@@ -25,6 +25,8 @@ import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class SttClientTest {
     private static final String KEY = "sk-secret-123";
@@ -188,13 +190,52 @@ class SttClientTest {
     }
 
     @Test
-    void emptyAnswerIsOnePlayerFacingFailure() {
+    void openAiAnswerWithoutATranscriptFieldIsOnePlayerFacingFailure() {
         server.enqueue(200, "{}");
         CompletionException e = assertThrows(
                 CompletionException.class,
                 () -> client.transcribe(openAi(KEY), new byte[0], new byte[0]).join());
         UserFacingException cause = assertInstanceOf(UserFacingException.class, e.getCause());
         assertEquals("friendai.voice.error.failed", cause.userMessage().key());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "openai | {\"text\":\"\"}",
+                "openai | {\"text\":\"  \"}",
+                "groq | {\"text\":\"\"}",
+                "yandex | {\"result\":\"\"}",
+                "deepgram | {\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"\"}]}]}}",
+                "google | {\"results\":[{\"alternatives\":[{\"transcript\":\"\"}]}]}",
+                "google | {\"results\":[]}",
+                "google | {}",
+            })
+    void successfulRecognitionWithoutWordsAsksThePlayerToRepeat(String provider, String body) {
+        server.enqueue(200, body);
+        ResolvedStt settings = VoiceConfig.resolveStt(section(provider), "en_us", name -> null);
+        CompletionException error = assertThrows(
+                CompletionException.class,
+                () -> client.transcribe(settings, new byte[] {1}, new byte[] {2})
+                        .join());
+
+        assertEquals(
+                "friendai.voice.error.empty", VoiceErrors.userMessage(error).key());
+        assertEquals(1, server.requests().size());
+    }
+
+    @Test
+    void serviceUnavailableKeepsTheServiceErrorEvenWithBlankText() {
+        server.enqueue(503, "{\"text\":\"\"}");
+        CompletionException error = assertThrows(
+                CompletionException.class,
+                () -> client.transcribe(openAi(KEY), new byte[] {1}, new byte[] {2})
+                        .join());
+
+        assertEquals(
+                "friendai.voice.error.try_again", VoiceErrors.userMessage(error).key());
+        assertEquals(1, server.requests().size());
     }
 
     @Test

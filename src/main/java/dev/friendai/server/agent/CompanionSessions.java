@@ -98,7 +98,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -623,10 +622,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         if (disposition.failure()) {
             ServerPlayer requester = server.getPlayerList().getPlayer(local.requester());
             if (requester != null) {
-                requester.sendSystemMessage(Component.translatable("friendai.local_order.failed", detail));
-                if (local.source() == BrainEvent.Source.VOICE) {
-                    speaker.speakLocalOrder(requester, "I couldn't finish that move.");
-                }
+                speaker.reportLocalMoveFailure(requester, local.source() == BrainEvent.Source.VOICE);
             }
         }
     }

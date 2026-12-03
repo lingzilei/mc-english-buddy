@@ -5,6 +5,7 @@ import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.audio.LocalTtsEngine;
 import dev.friendai.client.audio.VoiceModelManager;
 import dev.friendai.client.ui.ClientToasts;
+import dev.friendai.client.voice.SpeechCaption;
 import dev.friendai.client.voice.VoiceRuntime;
 import dev.friendai.client.voice.VoiceState;
 import dev.friendai.common.Components;
@@ -245,6 +246,7 @@ public final class SpeechRuntime {
             sourceMix = null;
             currentPlan = null;
             speakingEntity = null;
+            SpeechCaption.clear();
             OUTPUT.stop();
         }
         reportIncompleteStream();
@@ -278,6 +280,7 @@ public final class SpeechRuntime {
             sourceMix = null;
             currentPlan = null;
             speakingEntity = null;
+            SpeechCaption.clear();
             OUTPUT.stop();
         }
     }
@@ -571,10 +574,7 @@ public final class SpeechRuntime {
                 }
                 QUEUE.playing(work, prefetch);
             }
-            ClientConfig.TtsSection settings = section();
-            long caption = settings != null && settings.captions
-                    ? dev.friendai.client.voice.SpeechCaption.show(chunk.segment().text(), System.currentTimeMillis())
-                    : 0L;
+            SpeechCaption caption = new SpeechCaption(chunk.segment().text());
             try {
                 OUTPUT.play(
                         clip,
@@ -587,10 +587,16 @@ public final class SpeechRuntime {
                                 plan.spatial() ? () -> currentMix(plan.privateOwner()) : null,
                                 plan.companionId(),
                                 plan.range(),
-                                () -> updateSpeakingMood(chunk, gen, true)),
+                                () -> {
+                                    synchronized (LOCK) {
+                                        if (!isCurrentLocked(gen, chunk.sessionId())) return;
+                                        caption.started();
+                                    }
+                                    updateSpeakingMood(chunk, gen, true);
+                                }),
                         permit);
             } finally {
-                dev.friendai.client.voice.SpeechCaption.finish(caption, System.currentTimeMillis());
+                caption.finished();
                 updateSpeakingMood(chunk, gen, false);
             }
         } finally {

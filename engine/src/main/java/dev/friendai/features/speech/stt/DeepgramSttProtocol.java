@@ -1,12 +1,11 @@
 package dev.friendai.features.speech.stt;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
 import dev.friendai.features.speech.VoiceAuth;
-import dev.friendai.foundation.text.UserFacingException;
-import dev.friendai.foundation.text.UserMessage;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -33,26 +32,19 @@ public final class DeepgramSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
+        JsonElement transcript;
         try {
             JsonArray channels = response.getAsJsonObject("results").getAsJsonArray("channels");
             JsonObject first = channels.get(0).getAsJsonObject();
             JsonArray alternatives = first.getAsJsonArray("alternatives");
-            String transcript =
-                    alternatives.get(0).getAsJsonObject().get("transcript").getAsString();
-            if (transcript.isBlank()) {
-                throw failed();
-            }
-            return transcript.strip();
+            transcript = alternatives.get(0).getAsJsonObject().get("transcript");
         } catch (RuntimeException e) {
-            throw failed();
+            throw SttResponse.failed();
         }
+        return SttResponse.transcript(transcript);
     }
 
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
-    }
-
-    private static UserFacingException failed() {
-        return new UserFacingException(UserMessage.of("friendai.voice.error.failed"));
     }
 }

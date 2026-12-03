@@ -113,7 +113,7 @@ public final class TrustTools implements FeatureToolContributor {
             return ToolResult.ok(trustPlayer ? targetName + " is already trusted" : targetName + " is not trusted");
         }
         TrustRequest request = trust.request(companion, target, targetName, trustPlayer);
-        return ToolResult.ok("asked the owner to confirm (request #" + request.id() + ", expires in 60 s)");
+        return ToolResult.accepted("asked the owner to confirm (request #" + request.id() + ", expires in 60 s)");
     }
 
     private static ToolMeta metadata(String name) {

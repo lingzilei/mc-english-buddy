@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- Show subtitles for synthesized companion speech. One setting controls synthesized and Live subtitles and is on by default.
 - Model requests and supported cloud speech report available usage counters in the existing logs. An offline report estimates cost and prompt cache savings.
 - Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
 - Companion speech can switch between 19 speaking styles within a sentence in OpenAI Realtime. Each change starts a new clip, with very short fragments joined to a neighboring clip. The mood mark follows the clip currently playing. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
@@ -21,6 +22,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Recognize Chinese question marks, keep direct orders on the action route and answer a silent player turn that started no work.
+- Use the companion's configured language for short movement and accepted-work replies.
+- Ask the player to repeat when cloud recognition returns no words.
 - Live voice and local recording wait for exclusive access to the microphone, including during settings previews. A late Live status leaves the newest local recording indicator visible.
 - Waiting deliveries let their gathering work start. Replacing a delivery removes its obsolete gathering dependency, and pausing or cancelling its plan also pauses or cancels its trip to recover death drops.
 - A tool exchange finishes with the provider that started it when the active profile changes. Test connection applies the same profile validation as ordinary requests.

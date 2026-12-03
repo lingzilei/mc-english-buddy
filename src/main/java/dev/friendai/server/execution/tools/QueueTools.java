@@ -533,7 +533,7 @@ public final class QueueTools implements FeatureToolContributor {
                 .toList();
         var result = PlanPatch.apply(
                 companion.executionCoordinator().queue(), planId, expected, route, index, remove, nodes);
-        return result.ok() ? ToolResult.ok(result.text()) : error(result.text());
+        return result.ok() ? ToolResult.accepted(result.text()) : error(result.text());
     }
 
     private static ToolResult validateTool(
@@ -950,7 +950,7 @@ public final class QueueTools implements FeatureToolContributor {
                     if (action.equals("resume")) {
                         q.release(key);
                         runner.wakeQueue();
-                        return ToolResult.ok("resumed " + key.describe());
+                        return ToolResult.accepted("resumed " + key.describe());
                     }
                     if (action.equals("pause")) {
                         q.setHold(key, QueueHold.pause(heldBy));
@@ -1001,7 +1001,10 @@ public final class QueueTools implements FeatureToolContributor {
             return error("invalid queue edit arguments");
         }
         runner.wakeQueue();
-        return ToolResult.ok("queue updated");
+        return switch (action) {
+            case "retry", "replace" -> ToolResult.accepted("queue updated");
+            default -> ToolResult.ok("queue updated");
+        };
     }
 
     /**

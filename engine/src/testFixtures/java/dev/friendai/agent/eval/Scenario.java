@@ -111,10 +111,14 @@ public record Scenario(
      * One scripted tool answer: entries for the same {@code tool} are consumed in call order, so a fixture can give
      * the first {@code queue_add} an error and the next one a plan id.
      */
-    public record ToolScript(String tool, boolean error, String content) {
+    public record ToolScript(String tool, boolean error, String content, boolean handlesOrder) {
         public ToolScript {
             tool = tool == null ? "" : tool;
             content = content == null ? "" : content;
+        }
+
+        public ToolScript(String tool, boolean error, String content) {
+            this(tool, error, content, false);
         }
     }
 

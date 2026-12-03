@@ -5,6 +5,7 @@ import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** How the companion talks to the player. */
 public interface Speaker {
@@ -76,6 +77,12 @@ public interface Speaker {
     /** The same composed line, delivered to the audience the turn belongs to. */
     default void say(UserMessage message, Audience audience, UUID addressee) {
         say(message);
+    }
+
+    /** A composed reply with its rendered text available to an external voice channel. */
+    default void say(
+            UserMessage message, Audience audience, UUID addressee, boolean chatOnly, Consumer<String> rendered) {
+        say(message, audience, addressee);
     }
 
     void thinking(boolean on);

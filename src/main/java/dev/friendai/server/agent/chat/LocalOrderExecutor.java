@@ -7,6 +7,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.movement.PaceMode;
+import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,10 +37,11 @@ public final class LocalOrderExecutor {
             result = runtime.sessions().runTool(owner, order, caller, line.source());
         }
         String confirmationKey = confirmationKey(order, caller.access(), result.error());
-        sender.sendSystemMessage(message(result, caller.access(), confirmationKey));
-        String reply = confirmationKey == null
-                ? ""
-                : LocalOrderTranslations.resolve(confirmationKey, runtime.config().companion.language);
+        Component confirmation = confirmationKey == null
+                ? null
+                : CompanionTranslations.resolve(UserMessage.of(confirmationKey), runtime.config().companion.language);
+        sender.sendSystemMessage(message(result, caller.access(), confirmation));
+        String reply = confirmation == null ? "" : confirmation.getString();
         if (line.liveVoice() != null && reply.isEmpty()) reply = result.content();
         if (!reply.isEmpty()) {
             runtime.sessions().recordLocalExchange(owner, line, caller.access(), reply);
@@ -81,16 +83,17 @@ public final class LocalOrderExecutor {
         return key != null && failed ? "friendai.local_order.confirmation_failed" : key;
     }
 
-    private static Component message(ToolResult result, AccessLevel access, String confirmationKey) {
+    private static Component message(ToolResult result, AccessLevel access, Component confirmation) {
         if (result.error() && access == AccessLevel.GUEST) {
             return Component.translatable("friendai.error.access");
+        }
+        if (confirmation != null) {
+            return confirmation;
         }
         if (result.error()) {
             return Component.translatable("friendai.local_order.failed", result.content());
         }
-        return confirmationKey != null
-                ? Component.translatable(confirmationKey)
-                : Component.translatable("friendai.local_order.result", result.content());
+        return Component.translatable("friendai.local_order.result", result.content());
     }
 
     private static AccessLevel access(ServerRuntime runtime, UUID owner, ServerPlayer sender) {

@@ -6,6 +6,7 @@ import dev.friendai.foundation.text.UserMessage;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Speaks only while the owner is in the game. A companion whose owner is away (free time keeps it working) has
@@ -101,6 +102,14 @@ public final class OwnerPresentSpeaker implements Speaker {
     public void say(UserMessage message, Audience audience, UUID addressee) {
         if (ownerOnline.getAsBoolean()) {
             inner.say(message, audience, addressee);
+        }
+    }
+
+    @Override
+    public void say(
+            UserMessage message, Audience audience, UUID addressee, boolean chatOnly, Consumer<String> rendered) {
+        if (ownerOnline.getAsBoolean()) {
+            inner.say(message, audience, addressee, chatOnly, rendered);
         }
     }
 

@@ -1,6 +1,5 @@
 package dev.friendai.features.speech.stt;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.features.speech.MultipartBody;
 import dev.friendai.features.speech.PreparedRequest;
@@ -52,7 +51,7 @@ public final class OpenAiSttProtocol implements SttProtocol {
         for (String keyword : settings.keywords().split(",")) {
             String value = keyword.strip();
             if (value.isEmpty()) continue;
-            if (INVALID_KEYWORD.matcher(value).find()) throw failed();
+            if (INVALID_KEYWORD.matcher(value).find()) throw SttResponse.failed();
             body.field("keywords[]", value);
         }
         if (!settings.prompt().isBlank()) body.field("prompt", settings.prompt());
@@ -60,14 +59,7 @@ public final class OpenAiSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
-        JsonElement text = response == null ? null : response.get("text");
-        if (text == null
-                || !text.isJsonPrimitive()
-                || !text.getAsJsonPrimitive().isString()
-                || text.getAsString().isBlank()) {
-            throw failed();
-        }
-        return text.getAsString().strip();
+        return SttResponse.transcript(response == null ? null : response.get("text"));
     }
 
     static URI join(String baseUrl, String path) {
@@ -76,9 +68,5 @@ public final class OpenAiSttProtocol implements SttProtocol {
             base = base.substring(0, base.length() - 1);
         }
         return URI.create(base + path);
-    }
-
-    private static UserFacingException failed() {
-        return new UserFacingException(UserMessage.of("friendai.voice.error.failed"));
     }
 }

@@ -21,7 +21,7 @@ public final class TopicBank {
     public static final String DEFAULT_CODE = "en";
 
     /** Latin and full-width question marks; Spanish also opens a question with an inverted one. */
-    private static final char[] QUESTION_MARKS = {'?', '？'};
+    private static final char[] QUESTION_MARKS = {'?', '？', '﹖'};
 
     /** The two-letter code for the names the detector can produce, so a name and a code both work. */
     private static final Map<String, String> BY_NAME = Map.of(

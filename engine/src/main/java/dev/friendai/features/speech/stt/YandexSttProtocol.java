@@ -1,6 +1,5 @@
 package dev.friendai.features.speech.stt;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
@@ -36,21 +35,10 @@ public final class YandexSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
-        JsonElement result = response == null ? null : response.get("result");
-        if (result == null
-                || !result.isJsonPrimitive()
-                || !result.getAsJsonPrimitive().isString()
-                || result.getAsString().isBlank()) {
-            throw failed();
-        }
-        return result.getAsString().strip();
+        return SttResponse.transcript(response == null ? null : response.get("result"));
     }
 
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
-    }
-
-    private static UserFacingException failed() {
-        return new UserFacingException(UserMessage.of("friendai.voice.error.failed"));
     }
 }

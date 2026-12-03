@@ -26,6 +26,17 @@ class TurnRouterTest {
     }
 
     @Test
+    void chineseQuestionMarksOpenConversationEvenBeforeTheEndOfTheMessage() {
+        for (String text : List.of("你不进来吗？外面很危险。", "Max，Max，我们晚上应该干什么？", "外面危险吗﹖")) {
+            assertEquals(TurnMode.CHAT, player(text, false).mode(), text);
+            assertFalse(router.explicitlyRequestsGameAction(text), text);
+        }
+        assertEquals(TurnMode.ACTION, player("帮我砍点树", false).mode());
+        assertTrue(router.explicitlyRequestsGameAction("帮我砍点树"));
+        assertEquals(TurnMode.ACTION, player("你能给我一把剑吗？", false).mode());
+    }
+
+    @Test
     void separateDialogueRequiresADirectGameOrder() {
         var router = new TurnRouter(IntentVocabulary.load());
         for (String order : new String[] {
@@ -474,7 +485,7 @@ class TurnRouterTest {
             true|别挖了
             true|我需要一把斧头
             true|你好 Max！
-            true|你喜欢什么颜色？
+            false|你喜欢什么颜色？
             """, delimiter = '|', quoteCharacter = '"')
     void routesChildrensRequestsAndKeepsEnglishSmallTalkInDialogue(boolean executor, String line) {
         assertEquals(executor, router.explicitlyRequestsGameAction(line), line);

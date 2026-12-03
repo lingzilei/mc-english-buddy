@@ -20,6 +20,7 @@ public final class VoiceHud {
     private static final long SENT_MILLIS = 2_000;
 
     private static final int HEIGHT = 18;
+    private static final int BOTTOM_MARGIN = 44;
     private static final int PADDING = 6;
     private static final int INDICATOR_WIDTH = 10;
     private static final int INDICATOR_GAP = 4;
@@ -64,33 +65,13 @@ public final class VoiceHud {
         fade += (target - fade) * Math.min(1f, dt * (active ? FADE_IN_PER_SECOND : FADE_OUT_PER_SECOND));
         if (target == 0f && fade < 0.01f) {
             fade = 0f;
-            return;
-        }
-        if (shownText == null) {
-            return;
         }
         Font font = Minecraft.getInstance().font;
-        draw(graphics, font, shownText, shownKind, fade);
-        if (state.kind() == VoiceState.Kind.LIVE && state.partial() != null && SpeechCaptionHud.enabled()) {
-            drawCaption(graphics, font, state.partial(), fade);
+        int statusTop = graphics.guiHeight() - BOTTOM_MARGIN - HEIGHT;
+        if (shownText != null && fade > 0f) {
+            draw(graphics, font, shownText, shownKind, fade, statusTop);
         }
-    }
-
-    private static void drawCaption(GuiGraphicsExtractor graphics, Font font, String caption, float visibility) {
-        int available = Math.max(24, graphics.guiWidth() - 24);
-        var lines = font.split(Component.literal(caption), available);
-        int first = Math.max(0, lines.size() - 2);
-        int rowHeight = font.lineHeight + 4;
-        int bottom = graphics.guiHeight() - 44 - HEIGHT - 5;
-        int y = bottom - (lines.size() - first) * rowHeight;
-        for (int index = first; index < lines.size(); index++) {
-            var line = lines.get(index);
-            int width = font.width(line);
-            int x = (graphics.guiWidth() - width) / 2;
-            graphics.fill(x - 4, y, x + width + 4, y + rowHeight, withAlpha(0xDD141920, visibility));
-            graphics.text(font, line, x, y + 2, withAlpha(0xFFFFFFFF, visibility), false);
-            y += rowHeight;
-        }
+        SpeechCaptionHud.render(graphics, font, state, fade, statusTop);
     }
 
     private static boolean isActive(VoiceState.Snapshot state) {
@@ -120,7 +101,12 @@ public final class VoiceHud {
     }
 
     private static void draw(
-            GuiGraphicsExtractor graphics, Font font, Component text, VoiceState.Kind kind, float visibility) {
+            GuiGraphicsExtractor graphics,
+            Font font,
+            Component text,
+            VoiceState.Kind kind,
+            float visibility,
+            int statusTop) {
         boolean transcribing = kind == VoiceState.Kind.TRANSCRIBING
                 || kind == VoiceState.Kind.LIVE_CONNECTING
                 || kind == VoiceState.Kind.LIVE_STOPPING;
@@ -134,7 +120,7 @@ public final class VoiceHud {
         int width = PADDING * 2 + INDICATOR_WIDTH + INDICATOR_GAP + font.width(text);
         width = Math.min(width, graphics.guiWidth() - 16);
         int x = (graphics.guiWidth() - width) / 2;
-        int y = graphics.guiHeight() - 44 - HEIGHT + Math.round((1f - visibility) * 4f);
+        int y = statusTop + Math.round((1f - visibility) * 4f);
 
         drawPanel(graphics, x, y, width, HEIGHT, visibility);
 

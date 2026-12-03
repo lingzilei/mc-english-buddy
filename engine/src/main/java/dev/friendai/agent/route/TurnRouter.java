@@ -3,6 +3,7 @@ package dev.friendai.agent.route;
 import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.turn.TurnKind;
+import dev.friendai.features.social.TopicBank;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -26,6 +27,7 @@ public final class TurnRouter {
     private static final Pattern ENGLISH_REQUEST =
             Pattern.compile("^(?:(?:can|could|would|will) you(?: please)?|please)\\s+");
     private static final Pattern HAN = Pattern.compile("\\p{IsHan}");
+    private static final Pattern HAN_REQUEST = Pattern.compile("(?:^|[，,]\\s*)(?:你?(?:能(?:不能)?|可以|可不可以))?(?:帮我|给我)");
     private static final Pattern ACTION_REQUEST = Pattern.compile("^(?:let['’]s|help me(?: to)?)\\s+");
     private static final Pattern ITEM_REQUEST =
             Pattern.compile("^i (?:want|need) (?:(?:you )?to |(?:a|an|some|the|\\d+) )");
@@ -71,11 +73,12 @@ public final class TurnRouter {
         return vocabulary.isAffirmativeTradeInstruction(playerText);
     }
 
-    /** Keep Han text and direct requests for world actions on the tool-capable gateway. */
+    /** Keep unrecognized Han orders and direct requests for world actions on the tool-capable gateway. */
     public boolean explicitlyRequestsGameAction(String playerText) {
         if (playerText == null || playerText.isBlank()) return false;
-        if (HAN.matcher(playerText).find()) return true;
         String text = playerText.length() > MAX_TEXT ? playerText.substring(0, MAX_TEXT) : playerText;
+        if (HAN.matcher(text).find())
+            return !TopicBank.asks(text) || HAN_REQUEST.matcher(text).find();
         text = ENGLISH_ADDRESS.matcher(text.strip().toLowerCase(Locale.ROOT)).replaceFirst("");
         if (vocabulary.isAdviceQuestion(text)) return false;
         var request = ENGLISH_REQUEST.matcher(text);
@@ -93,7 +96,7 @@ public final class TurnRouter {
                             || vocabulary.hasActionWord(word)
                             || !vocabulary.topicGroupsIn(List.of(word)).isEmpty());
         }
-        if (!direct && (text.endsWith("?") || DECLARATIVE.matcher(text).find())) return false;
+        if (!direct && (TopicBank.asks(text) || DECLARATIVE.matcher(text).find())) return false;
         if (TASK_CONTROL.matcher(text).find()) return true;
         var firstWord = FIRST_WORD.matcher(text);
         if (!firstWord.find()) return false;
@@ -155,7 +158,7 @@ public final class TurnRouter {
                     plan(mode, TurnMode.ACTION, s, text, kinds, complex, planRequest, proposeOnly),
                     "a request for a plan without starting work");
         }
-        boolean question = lower.endsWith("?") || vocabulary.startsWithQuestionMarker(lower, tokens);
+        boolean question = TopicBank.asks(lower) || vocabulary.startsWithQuestionMarker(lower, tokens);
         if (question && vocabulary.isAdviceQuestion(lower)) {
             return new RouteDecision(
                     TurnMode.CHAT,
@@ -172,7 +175,7 @@ public final class TurnRouter {
                     plan(mode, TurnMode.CHAT, s, text, 0, false, false, false),
                     "a question about remembered market facts, not an order");
         }
-        if (question && verbs.isEmpty()) {
+        if (question && verbs.isEmpty() && !HAN_REQUEST.matcher(lower).find()) {
             Set<ToolGroup> chatGroups = ToolCatalog.questionGroups();
             if (groups.contains(ToolGroup.TRADING)) chatGroups.add(ToolGroup.TRADING);
             return new RouteDecision(

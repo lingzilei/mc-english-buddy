@@ -76,6 +76,10 @@ public final class CompanionSpeaker implements Speaker {
      */
     private void emit(String text, Audience audience, UUID addressee, List<Cue> emotions) {
         emitChat(text, AudienceOrigin.chatFor(audience), addressee);
+        emitSpeech(text, audience, addressee, emotions);
+    }
+
+    private void emitSpeech(String text, Audience audience, UUID addressee, List<Cue> emotions) {
         if (text.isBlank()) {
             return;
         }
@@ -133,16 +137,22 @@ public final class CompanionSpeaker implements Speaker {
         }
     }
 
-    /** The same typed audio reply, limited to the caller of a local order. */
-    public void speakLocalOrder(ServerPlayer player, String text) {
-        speakLocalOrder(
-                ServerRuntimeRegistry.getOrCreate(server),
-                player,
-                name.get(),
-                text,
-                companionId.get(),
-                audibleRange.getAsInt(),
-                owner.equals(player.getUUID()));
+    /** Reports a move that failed after an accepted local order, only to its requester. */
+    public void reportLocalMoveFailure(ServerPlayer player, boolean speak) {
+        var runtime = ServerRuntimeRegistry.getOrCreate(server);
+        Component line = CompanionTranslations.resolve(
+                UserMessage.of("friendai.local_order.move_failed"), runtime.config().companion.language);
+        player.sendSystemMessage(line);
+        if (speak) {
+            speakLocalOrder(
+                    runtime,
+                    player,
+                    name.get(),
+                    line.getString(),
+                    companionId.get(),
+                    audibleRange.getAsInt(),
+                    owner.equals(player.getUUID()));
+        }
     }
 
     static void speakLocalOrder(
@@ -298,7 +308,7 @@ public final class CompanionSpeaker implements Speaker {
         return end == text.length() ? text : text.substring(0, end);
     }
 
-    /** A line the mod composed itself: sent to the owner as a translatable component, so it follows their language. */
+    /** A chat notice composed by the mod for the owner. */
     @Override
     public void say(UserMessage message) {
         say(message, Audience.PRIVATE, owner);
@@ -306,8 +316,27 @@ public final class CompanionSpeaker implements Speaker {
 
     @Override
     public void say(UserMessage message, Audience audience, UUID addressee) {
+        emitComposedChat(compose(message), audience, addressee);
+    }
+
+    @Override
+    public void say(
+            UserMessage message, Audience audience, UUID addressee, boolean chatOnly, Consumer<String> rendered) {
+        Component line = compose(message);
+        emitComposedChat(line, audience, addressee);
+        String text = line.getString();
+        if (!chatOnly) emitSpeech(text, audience, addressee, List.of());
+        rendered.accept(text);
+    }
+
+    private Component compose(UserMessage message) {
+        return CompanionTranslations.resolve(
+                message, ServerRuntimeRegistry.getOrCreate(server).config().companion.language);
+    }
+
+    private void emitComposedChat(Component line, Audience audience, UUID addressee) {
         for (ServerPlayer player : recipients(AudienceOrigin.chatFor(audience), addressee)) {
-            player.sendSystemMessage(chatLine(name.get(), "").copy().append(Components.of(message)));
+            player.sendSystemMessage(chatLine(name.get(), "").copy().append(line));
         }
     }
 

@@ -3,6 +3,9 @@
   "access": "owner",
   "playerSays": "Get me 3 iron ingots.",
   "followUpEvent": "plan #3 obtain iron failed: no reachable iron ore after the bounded search; one remedy was already tried",
+  "toolResults": [
+    {"tool": "obtain_item", "handlesOrder": true, "content": "started looking for iron"}
+  ],
   "replies": [
     {"text": "", "tools": ["obtain_item"]},
     {"text": "[silent]", "tools": []},

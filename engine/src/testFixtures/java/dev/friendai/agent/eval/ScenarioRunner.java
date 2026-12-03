@@ -201,9 +201,14 @@ public final class ScenarioRunner {
             if (scripted.tool().isBlank()) {
                 continue;
             }
+            ToolResult result = scripted.error()
+                    ? ToolResult.error(scripted.content())
+                    : scripted.handlesOrder()
+                            ? ToolResult.accepted(scripted.content())
+                            : ToolResult.ok(scripted.content());
             tools.results
                     .computeIfAbsent(scripted.tool(), name -> new ArrayDeque<>())
-                    .add(scripted.error() ? ToolResult.error(scripted.content()) : ToolResult.ok(scripted.content()));
+                    .add(result);
         }
         RecordingSpeaker speaker = new RecordingSpeaker();
         Set<UUID> trusted = new HashSet<>();

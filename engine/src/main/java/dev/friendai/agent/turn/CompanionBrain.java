@@ -183,6 +183,8 @@ public final class CompanionBrain {
     /** The owner was spoken to during the current turn, so its end is reported as {@code delivered}. */
     private boolean turnReplyDelivered;
 
+    private boolean turnOrderHandled;
+
     private long lastTurnEnd;
     private int generation;
 
@@ -1107,6 +1109,7 @@ public final class CompanionBrain {
         long startedTurn = ++turnSeq;
         turnEndReported = false;
         turnReplyDelivered = false;
+        turnOrderHandled = false;
         repeatedCalls.clear();
         turnEvent = batch.get(0);
         speechEvents = List.copyOf(batch);
@@ -1310,6 +1313,7 @@ public final class CompanionBrain {
             return "The owner approved the plan you proposed, but it could not be queued (" + applied.content()
                     + "); read the queue, then tell them what is blocking it.";
         }
+        turnOrderHandled = true;
         long planId = planIdIn(applied.content());
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(pending.order(), 1, "delivered", "", 0L, planId)));
         return "The owner approved the plan you proposed (" + applied.content()
@@ -1580,6 +1584,7 @@ public final class CompanionBrain {
                     observe(o ->
                             o.onPlannerAttempt(new PlannerAttempt(subject, 1, "fallback", "rejected", durationMs, 0L)));
                 } else {
+                    turnOrderHandled = true;
                     observe(o ->
                             o.onPlannerAttempt(new PlannerAttempt(subject, 1, "delivered", "", durationMs, planId)));
                 }
@@ -1782,8 +1787,9 @@ public final class CompanionBrain {
             return "\n\nThis turn is conversation only. React to the events in one short, grounded line or reply "
                     + "exactly [silent]. You have no game controls.";
         }
-        return "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
-                + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
+        return "\n\nThis turn is conversation only. Always answer the player's latest line. Keep it natural, brief, "
+                + "and grounded in the game, in your persona's reply language. If the player hints at a task, "
+                + "ask what exactly they want you to do. Do not "
                 + "claim or promise a game action in this turn. You have no game controls.";
     }
 
@@ -2119,6 +2125,10 @@ public final class CompanionBrain {
                         .filter(java.util.Objects::nonNull)
                         .map(ToolCall::normalized)
                         .toList();
+        if (calls.isEmpty() && spoken == null) {
+            answerIdleGoal();
+            if (replyAfterSilence(gen)) return;
+        }
         Message heldAssistant = null;
         if (!raw.isBlank() || !calls.isEmpty()) {
             String remembered = spoken != null ? spoken : (raw.isBlank() ? raw : ReplyGuard.SILENT);
@@ -2129,7 +2139,6 @@ public final class CompanionBrain {
             if (spoken != null) {
                 deliverTurnReply(guardedReply, reply.utterance(), fallback);
             }
-            answerIdleGoal(spoken);
             endTurn();
             return;
         }
@@ -2176,6 +2185,7 @@ public final class CompanionBrain {
             // repeated-call guard keep the whole result.
             memory.add(Message.toolResult(call.id(), call.name(), ToolResultText.of(result.content())));
             queuedByModel |= !result.error() && "queue_add".equals(call.name());
+            turnOrderHandled |= result.handlesOrder() || queuedByModel;
             activityChosen |= !result.error() && CHOOSE_ACTIVITY.equals(call.name());
             anyCallFailed |= result.error();
             onlyQueueAdd &= "queue_add".equals(call.name());
@@ -2215,12 +2225,7 @@ public final class CompanionBrain {
                 && decision.mode() != TurnMode.CHAT) {
             // The plan is committed and carries its own work, so a second request would only restate the same fact.
             // The owner hears the acknowledgement now and the task events report the outcome.
-            speakSafely(
-                    "plan queued",
-                    () -> speaker.say(UserMessage.of("friendai.agent.plan_queued"), turnAudience, turnCaller.uuid()));
-            observe(o -> o.onDirectLine("friendai.agent.plan_queued"));
-            if (liveVoice != null) liveVoiceReply = "The plan is queued.";
-            turnReplyDelivered = true;
+            deliverComposedReply("friendai.agent.plan_queued");
             endTurn();
             return;
         }
@@ -2233,6 +2238,39 @@ public final class CompanionBrain {
         // next response, which has the real tool results in hand. A failure is never narrated from the response that
         // produced it.
         requestStep(gen);
+    }
+
+    /** A silent player turn has one chance to answer in the same conversation without starting new work. */
+    private boolean replyAfterSilence(int gen) {
+        if (turnKind != TurnKind.PLAYER
+                || turnReplyDelivered
+                || turnOrderHandled
+                || (streamedTurn && earlySequence > 0)) {
+            return false;
+        }
+        if (turnSpeechGateway == null && step < settings.get().maxToolSteps()) {
+            LlmGateway dialogue = dialogueGateway.get();
+            turnSpeechGateway = dialogue == null ? turnGateway : dialogue;
+            turnGateway = turnSpeechGateway;
+            decision = new RouteDecision(
+                    TurnMode.CHAT, Set.of(), PlanningDecision.none("reply without game actions"), "silent player turn");
+            observe(o -> o.onRouteDecision(decision));
+            requestStep(gen);
+        } else {
+            deliverComposedReply("friendai.agent.reply_retry");
+            endTurn();
+        }
+        return true;
+    }
+
+    private void deliverComposedReply(String key) {
+        speakSafely(
+                "composed reply",
+                () -> speaker.say(UserMessage.of(key), turnAudience, turnCaller.uuid(), liveVoice != null, reply -> {
+                    if (liveVoice != null) liveVoiceReply = reply;
+                }));
+        observe(o -> o.onDirectLine(key));
+        turnReplyDelivered = true;
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
@@ -2445,8 +2483,8 @@ public final class CompanionBrain {
      * model answers silently the owner sees a companion that stands still and says nothing, so the blocked
      * line comes from the mod instead.
      */
-    private void answerIdleGoal(String spoken) {
-        if (spoken != null || !(turnEvent instanceof BrainEvent.GoalTick tick)) {
+    private void answerIdleGoal() {
+        if (!(turnEvent instanceof BrainEvent.GoalTick tick)) {
             return;
         }
         // The blocker names the owner's own goal, so it stays owner-only even when the turn was not private.
