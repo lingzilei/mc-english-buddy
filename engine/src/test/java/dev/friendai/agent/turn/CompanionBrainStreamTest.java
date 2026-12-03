@@ -34,6 +34,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class CompanionBrainStreamTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -187,8 +189,9 @@ class CompanionBrainStreamTest {
         return new LlmResponse(text, List.of(), StopReason.END, null);
     }
 
-    @Test
-    void splitEmotionTagsReachSpeechWithoutLeakingToChatOrChineseHints() {
+    @ParameterizedTest
+    @CsvSource({"'<emo', 'tion:excited', '>'", "'［　Emo', 'TION　=　EXCITED', '　］'"})
+    void splitEmotionTagsReachSpeechWithoutLeakingToChatOrChineseHints(String start, String value, String close) {
         ScriptedStreamingGateway gateway = new ScriptedStreamingGateway();
         var answer = new CompletableFuture<LlmResponse>();
         gateway.answers.add(answer);
@@ -198,18 +201,18 @@ class CompanionBrainStreamTest {
         scheduler.drain();
 
         var delta = gateway.deltas.getFirst();
-        delta.accept(new StreamDelta.Text("<emo"));
+        delta.accept(new StreamDelta.Text(start));
         scheduler.drain();
         assertTrue(speaker.streamed.isEmpty());
-        delta.accept(new StreamDelta.Text("tion:excited"));
+        delta.accept(new StreamDelta.Text(value));
         scheduler.drain();
         assertTrue(speaker.streamed.isEmpty());
-        delta.accept(new StreamDelta.Text("> We made it!"));
+        delta.accept(new StreamDelta.Text(close + " We made it!"));
         scheduler.drain();
         assertEquals("We made it!", speaker.streamed.getFirst().text());
         assertEquals(List.of(new Cue(0, SpeechEmotion.EXCITED)), speaker.streamEmotions.getFirst());
         delta.accept(new StreamDelta.Text(" <emotion:unknown> Let's rest. [休息]"));
-        answer.complete(reply("<emotion:excited> We made it! <emotion:unknown> Let's rest. [休息]"));
+        answer.complete(reply(start + value + close + " We made it! <emotion:unknown> Let's rest. [休息]"));
         scheduler.drain();
 
         assertEquals(List.of("We made it! Let's rest. [休息]"), speaker.said);
@@ -217,6 +220,130 @@ class CompanionBrainStreamTest {
         assertEquals(
                 "FRIENDLY", speaker.streamEmotions.get(1).getFirst().emotion().name());
         assertEquals(0, speaker.streamEmotions.get(1).getFirst().offset());
+    }
+
+    @Test
+    void streamingRecoversSpeechAfterAnUnclosedTagBeforeTheReplyEnds() {
+        var gateway = new ScriptedStreamingGateway();
+        var answer = new CompletableFuture<LlmResponse>();
+        gateway.answers.add(answer);
+        var speaker = new RecordingSpeaker();
+        var scheduler = new QueueingScheduler();
+        brain(gateway, new FakeToolExecutor(), speaker, scheduler).post(said("How are you?"));
+        scheduler.drain();
+
+        var delta = gateway.deltas.getFirst();
+        delta.accept(new StreamDelta.Text("< emotion:cheerful"));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text(" Hi there!"));
+        scheduler.drain();
+        assertEquals(1, speaker.streamed.size());
+        assertEquals("Hi there!", speaker.streamed.getFirst().text());
+        assertEquals(List.of(new Cue(0, SpeechEmotion.CHEERFUL)), speaker.streamEmotions.getFirst());
+
+        answer.complete(reply("< emotion:cheerful Hi there!"));
+        scheduler.drain();
+        assertEquals(List.of("Hi there!"), speaker.said);
+        assertTrue(speaker.streamed.getLast().last());
+        assertEquals("", speaker.streamed.getLast().text());
+    }
+
+    @Test
+    void streamingGivesUpWaitingAfterThirtyTwoCharacters() {
+        var gateway = new ScriptedStreamingGateway();
+        var answer = new CompletableFuture<LlmResponse>();
+        gateway.answers.add(answer);
+        var speaker = new RecordingSpeaker();
+        var scheduler = new QueueingScheduler();
+        brain(gateway, new FakeToolExecutor(), speaker, scheduler).post(said("Did you find it?"));
+        scheduler.drain();
+
+        String prefix = "We found it! [emotion:" + "x".repeat(22);
+        var delta = gateway.deltas.getFirst();
+        delta.accept(new StreamDelta.Text(prefix));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text("x"));
+        scheduler.drain();
+        assertEquals(1, speaker.streamed.size());
+        assertEquals("We found it!", speaker.streamed.getFirst().text());
+
+        delta.accept(new StreamDelta.Text(" All is well!"));
+        scheduler.drain();
+        assertEquals(2, speaker.streamed.size());
+        assertEquals(" All is well!", speaker.streamed.get(1).text());
+        assertEquals(List.of(new Cue(0, SpeechEmotion.FRIENDLY)), speaker.streamEmotions.get(1));
+        answer.complete(reply(prefix + "x All is well!"));
+        scheduler.drain();
+        assertEquals(List.of("We found it! All is well!"), speaker.said);
+        assertTrue(speaker.streamed.getLast().last());
+        assertEquals("", speaker.streamed.getLast().text());
+    }
+
+    @Test
+    void finalChatAndSpeechRemoveATagExposedByTheReplyGuard() {
+        var gateway = new StreamingGateway();
+        String raw = "Look at [minecraft:emotion=sad] the furnace. [熔炉] </emotion>";
+        gateway.steps.add(new Step(List.of(new StreamDelta.Text(raw)), reply(raw)));
+        var speaker = new RecordingSpeaker();
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("Where is the furnace?"));
+
+        String text = "Look at the furnace. [熔炉]";
+        assertEquals(List.of(text), speaker.said);
+        assertEquals(text, speaker.streamed.getFirst().text());
+        assertTrue(speaker.streamed.getFirst().last());
+    }
+
+    @Test
+    void anInlineTagSplitAcrossDeltasChangesTheRestOfTheSentenceAndTheNextSentence() {
+        var gateway = new ScriptedStreamingGateway();
+        var answer = new CompletableFuture<LlmResponse>();
+        gateway.answers.add(answer);
+        var speaker = new RecordingSpeaker();
+        var scheduler = new QueueingScheduler();
+        brain(gateway, new FakeToolExecutor(), speaker, scheduler).post(said("Did you see that?"));
+        scheduler.drain();
+
+        var delta = gateway.deltas.getFirst();
+        delta.accept(new StreamDelta.Text("Just dirt, <emo"));
+        scheduler.drain();
+        delta.accept(new StreamDelta.Text("tion:exc"));
+        scheduler.drain();
+        assertTrue(speaker.streamed.isEmpty());
+        delta.accept(new StreamDelta.Text("ited> wait, those are diamonds!"));
+        scheduler.drain();
+        assertEquals(
+                "Just dirt, wait, those are diamonds!",
+                speaker.streamed.getFirst().text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.FRIENDLY), new Cue(11, SpeechEmotion.EXCITED)),
+                speaker.streamEmotions.getFirst());
+
+        delta.accept(new StreamDelta.Text(" We found them, <emotion:proud> good work!"));
+        scheduler.drain();
+        assertEquals(" We found them, good work!", speaker.streamed.get(1).text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.EXCITED), new Cue(16, SpeechEmotion.PROUD)),
+                speaker.streamEmotions.get(1));
+        answer.complete(reply(
+                "Just dirt, <emotion:excited> wait, those are diamonds! We found them, <emotion:proud> good work!"));
+        scheduler.drain();
+        assertEquals(List.of("Just dirt, wait, those are diamonds! We found them, good work!"), speaker.said);
+    }
+
+    @Test
+    void theFinalReplyKeepsAnInlineChangeAfterTheGuardRedactsText() {
+        var gateway = new FakeGateway();
+        gateway.enqueue(reply("<emotion:calm>I see minecraft:stone, <emotion:excited> but look at those diamonds!"));
+        var speaker = new RecordingSpeaker();
+        brain(gateway, new FakeToolExecutor(), speaker).post(said("What do you see?"));
+
+        String text = "I see stone, but look at those diamonds!";
+        assertEquals(List.of(text), speaker.said);
+        assertEquals(
+                List.of(List.of(new Cue(0, SpeechEmotion.CALM), new Cue(text.indexOf("but"), SpeechEmotion.EXCITED))),
+                speaker.replyEmotions);
     }
 
     @Test

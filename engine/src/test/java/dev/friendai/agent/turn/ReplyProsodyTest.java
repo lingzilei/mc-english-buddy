@@ -8,20 +8,21 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ReplyProsodyTest {
     @Test
-    void eachSentenceUsesItsOwnTagOrTheSceneFallback() {
+    void aTagCarriesAcrossSentencesUntilAnotherTagReplacesIt() {
         var reply = ReplyProsody.parse(
                 "<emotion:curious> What is that? Keep back. <emotion:fearful> A creeper! [苦力怕]", SpeechEmotion.URGENT);
         String text = "What is that? Keep back. A creeper! [苦力怕]";
-        assertEquals(text, reply.text());
-        List<Cue> cues = reply.forDelivery(text, 0, SpeechEmotion.URGENT);
+        assertEquals(text, reply.utterance().text());
+        List<Cue> cues = reply.utterance().emotions();
         assertEquals(
-                List.of(0, text.indexOf("Keep"), text.indexOf("A creeper")),
+                List.of(0, text.indexOf("A creeper")),
                 cues.stream().map(Cue::offset).toList());
         assertEquals(
-                List.of("CURIOUS", "URGENT", "FEARFUL"),
+                List.of("CURIOUS", "FEARFUL"),
                 cues.stream().map(cue -> cue.emotion().name()).toList());
     }
 
@@ -36,13 +37,58 @@ class ReplyProsodyTest {
     })
     void earlierTagsResolveToTheCurrentStyleOrTheSceneFallback(String tag, String expected) {
         var reply = ReplyProsody.parse("<emotion:" + tag + "> Come here.", SpeechEmotion.URGENT);
-        assertEquals("Come here.", reply.text());
+        assertEquals("Come here.", reply.utterance().text());
         assertEquals(
-                expected,
-                reply.forDelivery(reply.text(), 0, SpeechEmotion.URGENT)
-                        .getFirst()
-                        .emotion()
-                        .name());
+                List.of(new Cue(0, SpeechEmotion.valueOf(expected))),
+                reply.utterance().emotions());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<EMOTION:SaD>",
+                "< emotion : sad >",
+                "<emotion=sad>",
+                "[emotion:sad]",
+                "＜emotion:sad＞",
+                "［　EmOtIoN　＝　SAD　］",
+                "【emotion:sad】"
+            })
+    void alternateTagFormatsSetTheSameEmotion(String tag) {
+        var reply = ReplyProsody.parse(tag + " It fell. [熔炉]", SpeechEmotion.URGENT);
+        assertEquals("It fell. [熔炉]", reply.utterance().text());
+        assertEquals(List.of(new Cue(0, SpeechEmotion.SAD)), reply.utterance().emotions());
+    }
+
+    @Test
+    void unknownAlternateTagResetsAPreviousEmotionToTheSceneFallback() {
+        var reply =
+                ReplyProsody.parse("<emotion:sad> It fell. ［ Emotion = unknown ］ We're safe!", SpeechEmotion.RELIEVED);
+        String text = "It fell. We're safe!";
+        assertEquals(text, reply.utterance().text());
+        assertEquals(
+                List.of(new Cue(0, SpeechEmotion.SAD), new Cue(text.indexOf("We're"), SpeechEmotion.RELIEVED)),
+                reply.utterance().emotions());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'<emotion:cheerful Hi there!', 'Hi there!'",
+        "'[emotion:cheerful! Hi there!', '! Hi there!'",
+        "'<emotion: Hi there!', 'Hi there!'"
+    })
+    void unclosedTagsStopAtTheFirstWhitespaceOrSentenceBoundary(String raw, String text) {
+        assertEquals(
+                text,
+                ReplyProsody.parse(raw, SpeechEmotion.FRIENDLY).utterance().text());
+    }
+
+    @Test
+    void ordinaryBracketedHintsRemainPlainText() {
+        String text = "Check the furnace [熔炉], crafting table ［工作台］ and cave 【矿洞】.";
+        assertEquals(
+                text,
+                ReplyProsody.parse(text, SpeechEmotion.FRIENDLY).utterance().text());
     }
 
     @Test

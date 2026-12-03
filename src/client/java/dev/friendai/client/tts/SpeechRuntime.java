@@ -19,14 +19,14 @@ import dev.friendai.features.speech.tts.PlaybackGate;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.SpeechGate;
 import dev.friendai.features.speech.tts.SpeechText;
+import dev.friendai.features.speech.tts.SpeechText.Segment;
 import dev.friendai.features.speech.tts.TtsClip;
-import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.VoiceModel;
 import dev.friendai.features.speech.tts.VoiceModels;
 import dev.friendai.foundation.concurrent.CancelLink;
 import dev.friendai.foundation.session.ClientSessionId;
-import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
@@ -118,8 +118,8 @@ public final class SpeechRuntime {
             boolean privateOwner,
             SpatialAudio.Mix initialMix) {}
 
-    /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
-    record Chunk(String text, Plan plan, ClientSessionId sessionId, SpeechEmotion emotion) {}
+    /** One clip; the plan travels with it so a newer reply cannot repoint older chunks. */
+    record Chunk(Segment segment, Plan plan, ClientSessionId sessionId) {}
 
     /** Where local voices are downloaded to and loaded from. */
     public static VoiceModelManager models() {
@@ -152,7 +152,7 @@ public final class SpeechRuntime {
         ClientSessionId session = currentSession();
         enqueue(
                 chunks.stream()
-                        .map(chunk -> new Chunk(chunk, plan, session, null))
+                        .map(textChunk -> List.of(new Chunk(new Segment(textChunk, null), plan, session)))
                         .toList(),
                 session);
     }
@@ -185,7 +185,7 @@ public final class SpeechRuntime {
                 SpeechPrefetch.Work<Chunk> work;
                 synchronized (LOCK) {
                     if (!isCurrentLocked(gen, expectedSession)) return;
-                    work = QUEUE.begin(new Chunk(sample, plan, expectedSession, null));
+                    work = QUEUE.begin(new Chunk(new Segment(sample, null), plan, expectedSession));
                 }
                 playOne(work, gen, permit, false);
                 if (isCurrent(gen, expectedSession)) {
@@ -226,7 +226,7 @@ public final class SpeechRuntime {
             return true;
         }
         synchronized (LOCK) {
-            return QUEUE.size() > 0 || QUEUE.isSynthesizing();
+            return QUEUE.hasQueued() || QUEUE.isSynthesizing();
         }
     }
 
@@ -414,29 +414,14 @@ public final class SpeechRuntime {
                 ? mixFor(minecraft.player, source, range, ownerReply)
                 : SpatialAudio.CENTER;
         Plan plan = resolve(cfg, cfg.spatial, companionId, range, ownerReply, initial);
-        List<Chunk> chunks = new ArrayList<>();
-        if (cfg.speechEmotions
-                && !emotions.isEmpty()
-                && TtsPresets.OPENAI_REALTIME.equals(plan.settings().providerId())) {
-            for (int i = 0; i < emotions.size(); i++) {
-                Cue cue = emotions.get(i);
-                int end = i + 1 < emotions.size() ? emotions.get(i + 1).offset() : text.length();
-                for (String chunk :
-                        SpeechText.cleanAndSplit(text.substring(cue.offset(), end), cfg.maxChars, chineseHints)) {
-                    chunks.add(new Chunk(chunk, plan, expectedSession, cue.emotion()));
-                }
-            }
-        } else {
-            SpeechEmotion emotion = !cfg.speechEmotions
-                    ? null
-                    : emotions.isEmpty()
-                            ? SpeechEmotion.CALM
-                            : emotions.getFirst().emotion();
-            for (String chunk : SpeechText.cleanAndSplit(text, cfg.maxChars, chineseHints)) {
-                chunks.add(new Chunk(chunk, plan, expectedSession, emotion));
-            }
-        }
-        if (!chunks.isEmpty()) enqueue(chunks, expectedSession);
+        List<List<Chunk>> batches = SpeechText.cleanAndSplit(
+                        new SpeechUtterance(text, emotions), cfg.maxChars, chineseHints, cfg.speechEmotions)
+                .stream()
+                .map(utterance -> SpeechText.splitByEmotion(utterance).stream()
+                        .map(segment -> new Chunk(segment, plan, expectedSession))
+                        .toList())
+                .toList();
+        if (!batches.isEmpty()) enqueue(batches, expectedSession);
     }
 
     /**
@@ -468,12 +453,12 @@ public final class SpeechRuntime {
         }
     }
 
-    private static void enqueue(List<Chunk> chunks, ClientSessionId expectedSession) {
+    private static void enqueue(List<List<Chunk>> batches, ClientSessionId expectedSession) {
         synchronized (LOCK) {
             if (closed || externalPlaybackActive || expectedSession == null || !expectedSession.equals(sessionId)) {
                 return;
             }
-            QUEUE.addAll(chunks);
+            QUEUE.addAll(batches);
             if (draining) {
                 return;
             }
@@ -516,7 +501,7 @@ public final class SpeechRuntime {
         } finally {
             boolean resubmit;
             synchronized (LOCK) {
-                resubmit = QUEUE.size() > 0;
+                resubmit = QUEUE.hasQueued();
                 if (!resubmit) {
                     draining = false;
                 }
@@ -556,9 +541,7 @@ public final class SpeechRuntime {
         UserMessage readiness = VoiceReadiness.tts(settings, installed);
         if (readiness != null) throw new UserFacingException(readiness);
         SpeechEngine engine = engine(settings);
-        return chunk.emotion() == null
-                ? engine.synthesize(chunk.text())
-                : engine.synthesize(chunk.text(), chunk.emotion());
+        return engine.synthesize(chunk.segment().text(), chunk.segment().emotion());
     }
 
     private static void playOne(
@@ -588,9 +571,10 @@ public final class SpeechRuntime {
                             plan.spatial() ? SpeechRuntime::currentMix : null,
                             plan.companionId(),
                             plan.range(),
-                            () -> playbackStarted(chunk, gen)),
+                            () -> updateSpeakingMood(chunk, gen, true)),
                     permit);
         } finally {
+            updateSpeakingMood(chunk, gen, false);
             synchronized (LOCK) {
                 QUEUE.finished();
                 playingPlan = null;
@@ -598,21 +582,25 @@ public final class SpeechRuntime {
         }
     }
 
-    private static void playbackStarted(Chunk chunk, int gen) {
-        if (chunk.emotion() == null || chunk.plan().companionId() == null) return;
+    private static void updateSpeakingMood(Chunk chunk, int gen, boolean playing) {
+        if (chunk.segment().emotion() == null || chunk.plan().companionId() == null) return;
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.execute(() -> {
             if (minecraft.level == null || !isCurrent(gen, chunk.sessionId())) return;
-            SPEAKING_MOOD.pulseSpeech(chunk.emotion(), (int) minecraft.level.getGameTime());
-            speakingEntity = chunk.plan().companionId();
+            if (playing) {
+                SPEAKING_MOOD.speechStarted(chunk.segment().emotion());
+                speakingEntity = chunk.plan().companionId();
+            } else {
+                SPEAKING_MOOD.speechEnded();
+                speakingEntity = null;
+            }
         });
     }
 
-    /** The listener's speech mark, or null outside the pulse window. */
+    /** The listener's speech mark for the active clip, or null between clips. */
     public static Mood speakingMood(CompanionEntity companion) {
         if (!companion.getUUID().equals(speakingEntity)) return null;
-        return SPEAKING_MOOD.speakingMood(
-                companion.syncedMood(), (int) companion.level().getGameTime());
+        return SPEAKING_MOOD.speakingMood(companion.syncedMood());
     }
 
     private static SpatialAudio.Mix currentMix() {

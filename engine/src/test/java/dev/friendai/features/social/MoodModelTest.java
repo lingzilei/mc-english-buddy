@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dev.friendai.features.speech.tts.SpeechText;
 import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,12 +45,33 @@ class MoodModelTest {
         SpeechEmotion emotion = SpeechEmotion.byTag(tag, null);
         assertNotNull(emotion);
         var model = new MoodModel();
-        model.pulseSpeech(emotion, 100);
-        assertEquals(expected, model.speakingMood(Mood.CALM, 179));
-        assertEquals(Mood.WORRIED, model.speakingMood(Mood.WORRIED, 179));
-        assertEquals(Mood.COMBAT, model.speakingMood(Mood.COMBAT, 179));
-        assertNull(model.speakingMood(Mood.FOCUSED, 180));
+        model.speechStarted(emotion);
+        assertEquals(expected, model.speakingMood(Mood.CALM));
+        assertEquals(Mood.WORRIED, model.speakingMood(Mood.WORRIED));
+        assertEquals(Mood.COMBAT, model.speakingMood(Mood.COMBAT));
+        model.speechEnded();
+        assertNull(model.speakingMood(Mood.FOCUSED));
         assertEquals(instruction, emotion.instructions());
+    }
+
+    @Test
+    void theMarkFollowsEachPlayingSegmentAndClearsBetweenClips() {
+        var model = new MoodModel();
+        String text = "What is that, we found diamonds!";
+        var sentence = new SpeechUtterance(
+                text, List.of(new Cue(0, SpeechEmotion.CURIOUS), new Cue(text.indexOf("we"), SpeechEmotion.EXCITED)));
+        var segments = SpeechText.splitByEmotion(sentence);
+        assertEquals(2, segments.size());
+        var expectedMoods = List.of(Mood.FOCUSED, Mood.PLEASED);
+        for (int i = 0; i < segments.size(); i++) {
+            model.speechStarted(segments.get(i).emotion());
+            assertEquals(expectedMoods.get(i), model.speakingMood(Mood.CALM));
+            assertEquals(Mood.COMBAT, model.speakingMood(Mood.COMBAT));
+            model.speechEnded();
+            assertNull(model.speakingMood(Mood.CALM));
+        }
+        model.speechStarted(null);
+        assertNull(model.speakingMood(Mood.CALM));
     }
 
     @Test

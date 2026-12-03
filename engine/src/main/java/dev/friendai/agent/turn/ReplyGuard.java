@@ -1,15 +1,20 @@
 package dev.friendai.agent.turn;
 
+import dev.friendai.foundation.speech.SpeechUtterance;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Turns the model's assistant text into the text the player should see. Pure Java: no Minecraft
  * types, and it never throws.
  */
 public final class ReplyGuard {
+    private static final Logger LOGGER = LoggerFactory.getLogger("friendai/brain");
+
     /** The model's control token for "say nothing this turn". */
     public static final String SILENT = "[silent]";
 
@@ -91,13 +96,13 @@ public final class ReplyGuard {
     }
 
     /** The line to speak, or the reason there is none. */
-    public record Filtered(Optional<String> text, Silence silence) {
-        static Filtered spoken(String text) {
-            return new Filtered(Optional.of(text), null);
+    public record Filtered(SpeechUtterance utterance, Silence silence) {
+        public Optional<String> text() {
+            return Optional.ofNullable(utterance).map(SpeechUtterance::text);
         }
 
         static Filtered silent(Silence reason) {
-            return new Filtered(Optional.empty(), reason);
+            return new Filtered(null, reason);
         }
     }
 
@@ -107,55 +112,76 @@ public final class ReplyGuard {
      */
     public static Filtered filterDetailed(
             String reply, boolean coordinatesAllowed, List<String> recentSpoken, Set<String> internalNames) {
+        return filterDetailed(
+                SpeechUtterance.plain(reply == null ? "" : reply),
+                coordinatesAllowed,
+                recentSpoken,
+                internalNames,
+                false);
+    }
+
+    static Filtered filterDetailed(
+            SpeechUtterance reply, boolean coordinatesAllowed, List<String> recentSpoken, Set<String> internalNames) {
+        return filterDetailed(reply, coordinatesAllowed, recentSpoken, internalNames, true);
+    }
+
+    private static Filtered filterDetailed(
+            SpeechUtterance reply,
+            boolean coordinatesAllowed,
+            List<String> recentSpoken,
+            Set<String> internalNames,
+            boolean logResidualTagRemoval) {
         try {
-            if (reply == null) {
+            SpeechUtterance line = reply.strip();
+            if (line.text().isEmpty()) {
                 return Filtered.silent(Silence.EMPTY);
             }
-            String text = reply.strip();
-            if (text.isEmpty()) {
-                return Filtered.silent(Silence.EMPTY);
-            }
-            text = SENTINEL.matcher(text).replaceAll(" ").strip();
-            if (text.isEmpty()) {
+            line = line.replace(SENTINEL, " ").strip();
+            if (line.text().isEmpty()) {
                 return Filtered.silent(Silence.SENTINEL);
             }
-            text = stripToolMarkup(text).strip();
-            if (text.isEmpty()) {
+            line = stripToolMarkup(line).strip();
+            if (line.text().isEmpty()) {
                 return Filtered.silent(Silence.TOOL_MARKUP);
             }
 
-            text = TASK_ID.matcher(text).replaceAll(" ");
-            text = NAMESPACE.matcher(text).replaceAll("");
+            line = line.replace(TASK_ID, " ").replace(NAMESPACE, "");
             if (internalNames != null) {
                 for (String name : internalNames) {
                     if (name == null || !name.contains("_")) {
                         continue;
                     }
                     Pattern namePattern = Pattern.compile("(?<![\\w:])" + Pattern.quote(name) + "(?![\\w:])");
-                    text = namePattern.matcher(text).replaceAll(" ");
+                    line = line.replace(namePattern, " ");
                 }
             }
 
             if (!coordinatesAllowed) {
-                text = PAREN_TRIPLE.matcher(text).replaceAll(" ");
-                text = CONTEXT_TRIPLE.matcher(text).replaceAll(" ");
-                text = LABEL_TRIPLE.matcher(text).replaceAll(" ");
-                text = XYZ_TRIPLE.matcher(text).replaceAll(" ");
+                line = line.replace(PAREN_TRIPLE, " ")
+                        .replace(CONTEXT_TRIPLE, " ")
+                        .replace(LABEL_TRIPLE, " ")
+                        .replace(XYZ_TRIPLE, " ");
             }
 
-            text = EMPTY_BRACKETS.matcher(text).replaceAll(" ");
-            text = MULTI_SPACE.matcher(text).replaceAll(" ");
-            text = SPACE_BEFORE_PUNCT.matcher(text).replaceAll("$1");
-            text = LEADING_PUNCT.matcher(text).replaceAll("");
-            text = text.strip();
-
+            // An earlier edit (such as removing a namespace) can expose markup the prosody parser never saw.
+            SpeechUtterance withoutTags = ReplyProsody.stripResidualTags(line);
+            if (logResidualTagRemoval && withoutTags != line) {
+                LOGGER.warn("Removed residual emotion markup from a model reply");
+            }
+            line = withoutTags
+                    .replace(EMPTY_BRACKETS, " ")
+                    .replace(MULTI_SPACE, " ")
+                    .keepGroup(SPACE_BEFORE_PUNCT, 1)
+                    .replace(LEADING_PUNCT, "")
+                    .strip();
+            String text = line.text();
             if (text.isEmpty() || PUNCT_ONLY.matcher(text).matches()) {
                 return Filtered.silent(Silence.EMPTY);
             }
             if (recentSpoken != null && SpeechRepeat.repeatsAny(text, recentSpoken)) {
                 return Filtered.silent(Silence.REPEAT);
             }
-            return Filtered.spoken(text);
+            return new Filtered(line, null);
         } catch (RuntimeException e) {
             return Filtered.silent(Silence.EMPTY);
         }
@@ -165,11 +191,11 @@ public final class ReplyGuard {
      * Removes a tool call the model typed into its message instead of returning it as a call. Nothing here executes:
      * the markup is dropped so the player never reads it, and a reply that was only markup becomes silence.
      */
-    private static String stripToolMarkup(String text) {
-        String out = TOOL_MARKUP_BLOCK.matcher(text).replaceAll(" ");
-        out = TOOL_MARKUP_OPEN_TO_END.matcher(out).replaceAll(" ");
-        out = TOOL_MARKUP_TAG.matcher(out).replaceAll(" ");
-        return CONTROL_TOKEN.matcher(out).replaceAll(" ");
+    private static SpeechUtterance stripToolMarkup(SpeechUtterance line) {
+        return line.replace(TOOL_MARKUP_BLOCK, " ")
+                .replace(TOOL_MARKUP_OPEN_TO_END, " ")
+                .replace(TOOL_MARKUP_TAG, " ")
+                .replace(CONTROL_TOKEN, " ");
     }
 
     /** True when the player's message asks where something is. */

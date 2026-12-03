@@ -11,12 +11,16 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.features.speech.tts.SpeechEngine;
+import dev.friendai.features.speech.tts.SpeechText;
+import dev.friendai.features.speech.tts.SpeechText.Segment;
 import dev.friendai.features.speech.tts.TtsClip;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogJson;
 import dev.friendai.foundation.diagnostics.LogRecord;
 import dev.friendai.foundation.diagnostics.LogSink;
 import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
+import dev.friendai.foundation.speech.SpeechUtterance;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import java.io.BufferedInputStream;
@@ -140,6 +144,44 @@ class RealtimeTtsClientTest {
     }
 
     @Test
+    void eachPartOfASentenceSendsOnlyItsOwnWordsAndOneDeliveryInstruction() throws Exception {
+        String line = "Just dirt again, wait, what is that above us, whoa, diamonds!";
+        var utterance = new SpeechUtterance(
+                line,
+                List.of(
+                        new Cue(0, SpeechEmotion.CALM),
+                        new Cue(line.indexOf("wait"), SpeechEmotion.CURIOUS),
+                        new Cue(line.indexOf("whoa"), SpeechEmotion.EXCITED)));
+        var segments = SpeechText.cleanAndSplit(utterance, 150, false, true).stream()
+                .flatMap(sentence -> SpeechText.splitByEmotion(sentence).stream())
+                .toList();
+        var expected = List.of(
+                new Segment("Just dirt again,", SpeechEmotion.CALM),
+                new Segment("wait, what is that above us,", SpeechEmotion.CURIOUS),
+                new Segment("whoa, diamonds!", SpeechEmotion.EXCITED));
+        assertEquals(expected.size(), segments.size());
+
+        try (var server = new LoopbackSocket();
+                var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
+            for (int i = 0; i < segments.size(); i++) {
+                var segment = segments.get(i);
+                var clip = engine.synthesize(segment.text(), segment.emotion());
+                var want = expected.get(i);
+                try (var peer = server.acceptSpeech(
+                        OpenAiRealtimeTtsProtocol.INSTRUCTIONS + " "
+                                + want.emotion().instructions(),
+                        want.text())) {
+                    peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                    peer.send(true, 1, DONE);
+                    assertArrayEquals(
+                            new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+                    assertEquals(-1, peer.input.read(), "each clip completes its own request");
+                }
+            }
+        }
+    }
+
+    @Test
     void anIncompleteResponseDiscardsPartialAudioAndAsksForARepeat() throws Exception {
         try (var server = new LoopbackSocket()) {
             var clip = speak(server, Duration.ofSeconds(5));
@@ -223,6 +265,11 @@ class RealtimeTtsClientTest {
         }
 
         Peer acceptSpeech(String expectedInstructions) throws IOException, NoSuchAlgorithmException {
+            return acceptSpeech(expectedInstructions, LINE);
+        }
+
+        Peer acceptSpeech(String expectedInstructions, String expectedText)
+                throws IOException, NoSuchAlgorithmException {
             Peer peer = new Peer(socket.accept());
             try {
                 assertEquals("GET /v1/realtime?model=gpt-realtime-2.1-mini HTTP/1.1", peer.line());
@@ -261,7 +308,7 @@ class RealtimeTtsClientTest {
                 var item = response.getAsJsonArray("input").get(0).getAsJsonObject();
                 assertEquals(expectedInstructions, response.get("instructions").getAsString());
                 assertEquals(
-                        "<say>" + LINE + "</say>",
+                        "<say>" + expectedText + "</say>",
                         item.getAsJsonArray("content")
                                 .get(0)
                                 .getAsJsonObject()

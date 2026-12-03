@@ -1,5 +1,6 @@
 package dev.friendai.agent.turn;
 
+import dev.friendai.foundation.speech.SpeechUtterance;
 import java.util.regex.Pattern;
 
 /**
@@ -200,8 +201,12 @@ public final class StreamSpeechPolicy {
         return trimmed.substring(said.length()).strip();
     }
 
+    static SpeechUtterance normalize(SpeechUtterance line) {
+        return line.strip().replace(WHITESPACE, " ");
+    }
+
     private Decision speak(String candidate, boolean last) {
-        String text = WHITESPACE.matcher(candidate.strip()).replaceAll(" ");
+        String text = normalize(SpeechUtterance.plain(candidate)).text();
         pending.setLength(0);
         pendingUnverified = false;
         if (last) {
