@@ -1,5 +1,6 @@
 package dev.friendai.server.agent.chat;
 
+import dev.friendai.agent.chat.LocalOrders;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.conversation.*;
@@ -74,7 +75,12 @@ public final class CompanionRouting {
                 source,
                 audience,
                 OwnerFocusBuilder.capture(sender).orElse(null));
-        if (!LocalOrderExecutor.tryRun(runtime, sender, owner, line)) {
+        boolean deferWait = LocalOrders.isConversationalWait(text)
+                && runtime.companions()
+                        .find(owner)
+                        .filter(companion -> companion.executionCoordinator().hasActiveWork())
+                        .isPresent();
+        if (deferWait || !LocalOrderExecutor.tryRun(runtime, sender, owner, line)) {
             runtime.sessions().post(owner, line);
         }
     }

@@ -16,6 +16,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- Casual phrases like “wait a second” reach the model while work is active. An idle or following companion still waits in place on hearing them.
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.
 - Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.
 - The Live microphone indicator stays visible until release, and local wake listening waits for the same release.

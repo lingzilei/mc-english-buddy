@@ -715,6 +715,19 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 || (activeTask() != null && !activeTask().defaultActivity());
     }
 
+    /** Work that a casual wait should leave alone, including plans that are between actions. */
+    public boolean hasActiveWork() {
+        ActiveTask active = activeTask();
+        if (active != null
+                && !active.defaultActivity()
+                && (active.jobId() > 0 || !(active.task() instanceof FollowTask))) {
+            return true;
+        }
+        JobQueue queue = queueDriver.queue();
+        return queue.active().isPresent()
+                || (queue.planCount() > 0 && QueuePolicy.statuses(queue).containsValue(PlanStatus.ACTIVE));
+    }
+
     /** This companion's loop counters; the debug log writes {@link LoopMetrics#summary()} every twenty minutes. */
     public LoopMetrics loopMetrics() {
         return metrics.metrics();

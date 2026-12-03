@@ -34,23 +34,16 @@ public final class LocalOrders {
     private static final Set<String> STAY = Set.of(
             "stay",
             "stay here",
-            "wait",
             "wait here",
-            "wait a moment",
-            "wait a second",
-            "wait a bit",
             "оставайся",
             "оставайся здесь",
             "стой",
-            "жди",
             "жди здесь",
-            "подожди",
             "подожди здесь",
-            "等一下",
-            "等我一下",
-            "等一等",
             "在这里等",
             "原地等");
+    private static final Set<String> CONVERSATIONAL_WAIT =
+            Set.of("wait", "wait a moment", "wait a second", "wait a bit", "жди", "подожди", "等一下", "等我一下", "等一等");
     private static final Set<String> COME = Set.of(
             "come",
             "come here",
@@ -75,7 +68,8 @@ public final class LocalOrders {
             "прекрати",
             "停下",
             "停下来",
-            "停止");
+            "停止",
+            "别动");
     private static final Set<String> RUN =
             Set.of("hurry", "hurry up", "faster", "go faster", "speed up", "快点", "快一点", "走快点", "加快速度");
     private static final Set<String> WALK = Set.of("slow down", "slower", "go slower", "慢点", "慢一点", "走慢点", "放慢速度");
@@ -94,6 +88,11 @@ public final class LocalOrders {
 
     private LocalOrders() {}
 
+    /** These waits can be conversational, so the caller checks for active work before running them locally. */
+    public static boolean isConversationalWait(String text) {
+        return CONVERSATIONAL_WAIT.contains(normalize(text));
+    }
+
     public static Optional<ToolCall> parse(String text) {
         String normalized = normalize(text);
         if (normalized.isEmpty() || QUESTION_WORDS.stream().anyMatch(normalized::startsWith)) {
@@ -102,7 +101,7 @@ public final class LocalOrders {
         if (FOLLOW.contains(normalized)) {
             return Optional.of(call("follow_player", new JsonObject()));
         }
-        if (STAY.contains(normalized)) {
+        if (STAY.contains(normalized) || CONVERSATIONAL_WAIT.contains(normalized)) {
             return Optional.of(call("stay", new JsonObject()));
         }
         if (COME.contains(normalized)) {
