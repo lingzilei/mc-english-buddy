@@ -27,7 +27,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 
 - Let polite Chinese requests with question marks start work, and show a short companion reply when a model request fails.
-- Respawn near the living owner when there is safe ground in their current dimension, and point controller players to Summon in the pause menu.
+- Respawn near the living owner when there is safe ground in their current dimension, and point controller players to Summon in the pause menu. When hostiles stay close until the deadline, respawn a few blocks from the owner and follow them instead of returning at a distant bed; while the respawn is pending, say the companion will be right back instead of asking for a summon.
+- Direct replies near the edge of the directional range fade smoothly into centred full volume instead of jumping. Chinese ability questions such as “你会钓鱼吗？” stay conversation, while “你能来我这里吗？” and “我们去砍树吧？” start work. Oversized requests and cut-off speech get a short companion line instead of technical details; provider settings show the provider's rejection text again. The instruction skill budget can reach 10,000 characters.
 - Show only the network condition in Live weak-network captions.
 
 - Recognize Chinese question marks, keep direct orders on the action route and answer a silent player turn that started no work.

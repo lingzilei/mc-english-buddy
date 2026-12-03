@@ -58,6 +58,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -487,18 +488,123 @@ public class CompanionDeathTests {
                             replacement(manager, owner.getUUID(), dead).isPresent(),
                             "the configured deadline must allow a replacement"))
                     .thenExecute(() -> {
-                        BlockPos spawn = replacement(manager, owner.getUUID(), dead)
-                                .orElseThrow()
-                                .blockPosition();
+                        CompanionEntity revived =
+                                replacement(manager, owner.getUUID(), dead).orElseThrow();
+                        BlockPos spawn = revived.blockPosition();
                         var facing = h.getLevel().getBlockState(bed).getValue(BlockStateProperties.HORIZONTAL_FACING);
-                        h.assertTrue(
+                        // A live session: the deadline fell back to a bed hundreds of blocks away, then "too far".
+                        h.assertFalse(
                                 spawn.distSqr(bed) == 1 || spawn.distSqr(bed.relative(facing)) == 1,
-                                "the configured deadline must fall back to the bed");
+                                "an online owner's companion must not fall back to the bed at the deadline");
+                        double fromOwner =
+                                revived.position().subtract(owner.position()).horizontalDistance();
+                        h.assertTrue(
+                                fromOwner >= 6 && fromOwner <= 17,
+                                "the deadline landing must be in the eight-to-sixteen block ring by the owner, got "
+                                        + fromOwner);
+                        h.assertTrue(
+                                hostile.distanceTo(revived) > 5,
+                                "the relaxed radius still keeps the landing away from the hostile");
+                        assertFollowsOwner(h, revived);
                         hostile.discard();
                         h.getLevel().getServer().getPlayerList().remove(owner);
                     })
                     .thenSucceed();
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 140, environment = "friendai-gametest:respawn_deadline")
+    public void autoRespawnDeadlineLandsBesideAnOwnerWhenHostilesCoverTheRing(GameTestHelper h) {
+        GameTestSupport.platform(h, 28);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.companion.respawnDelaySec = 2;
+        config.companion.respawnTimeoutSec = 4;
+        config.companion.respawnThreatRadius = 32;
+        config.companion.respawnFallbackThreatRadius = 32;
+        config.chat.guestsEnabled = false;
+        runtime.applyConfig(config);
+        var owner = GameTestSupport.onlinePlayer(h, "deadline-respawn", 20.5, 2, 20.5, true)
+                .player();
+        BlockPos bed = setRespawnBed(h, owner);
+        var manager = runtime.companions();
+        var companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        // Every cell of the fallback ring lies inside the relaxed radius of this hostile, so only the last step lands.
+        var hostile = h.spawnWithNoFreeWill(EntityTypes.HUSK, 18, 2, 20);
+        hostile.setPersistenceRequired();
+        kill(companion, h);
+
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        replacement(manager, owner.getUUID(), dead).isPresent(),
+                        "the deadline must bring the companion back"))
+                .thenExecute(() -> {
+                    CompanionEntity revived =
+                            replacement(manager, owner.getUUID(), dead).orElseThrow();
+                    h.assertTrue(
+                            revived.level() == owner.level() && revived.distanceTo(owner) < 3,
+                            "with hostiles everywhere around, the nearest standing cell by the owner is used, got "
+                                    + revived.distanceTo(owner));
+                    h.assertTrue(
+                            revived.position().distanceTo(Vec3.atBottomCenterOf(bed)) > 8,
+                            "the bed is not used while the owner is online");
+                    assertFollowsOwner(h, revived);
+                    hostile.discard();
+                    h.getLevel().getServer().getPlayerList().remove(owner);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * The idle follow starts on the body's first tick. A forced follow on landing was tried and dropped: it kept a
+     * restored task and the walk back to the death drops from starting.
+     */
+    private static void assertFollowsOwner(GameTestHelper h, CompanionEntity revived) {
+        h.assertValueEqual(
+                revived.executionCoordinator().currentToolName(),
+                "follow",
+                "the respawned companion follows its owner");
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, environment = "friendai-gametest:respawn_deadline")
+    public void talkingWhileTheCompanionRespawnsSaysItIsComingBack(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        // Another test's companion must not answer as a guest's companion would.
+        config.chat.guestsEnabled = false;
+        runtime.applyConfig(config);
+        var owner = GameTestSupport.onlinePlayer(h, "respawn-talk", 2.5, 2, 2.5, true);
+        runtime.companionLife().setAutoRespawn(owner.id(), true);
+        CompanionEntity companion = runtime.companions().summon(owner.player());
+        kill(companion, h);
+        owner.drainSystemMessages();
+
+        ChatRouter.onChat(runtime, owner.player(), "@ where are you?");
+        TestMenuRequests.voice(owner.player(), "where are you");
+        List<String> waiting = translationKeys(owner.drainSystemMessages());
+        runtime.companionLife().setAutoRespawn(owner.id(), false);
+        ChatRouter.onChat(runtime, owner.player(), "@ where are you?");
+        List<String> gone = translationKeys(owner.drainSystemMessages());
+        h.getLevel().getServer().getPlayerList().remove(owner.player());
+
+        h.assertValueEqual(
+                waiting,
+                List.of("friendai.companion.respawning", "friendai.companion.respawning"),
+                "chat and voice say the companion is coming back instead of asking for a summon");
+        h.assertValueEqual(
+                gone, List.of("friendai.voice.need_companion"), "with no respawn coming, the summon path is shown");
+        h.succeed();
+    }
+
+    private static List<String> translationKeys(List<Component> messages) {
+        return messages.stream()
+                .map(Component::getContents)
+                .filter(TranslatableContents.class::isInstance)
+                .map(TranslatableContents.class::cast)
+                .map(TranslatableContents::getKey)
+                .toList();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 640)

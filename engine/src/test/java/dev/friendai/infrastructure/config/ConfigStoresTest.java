@@ -145,7 +145,31 @@ class ConfigStoresTest {
         assertEquals(11, companion.get("respawnDelaySec").getAsInt());
         assertEquals(16, companion.get("respawnThreatRadius").getAsInt());
         assertEquals(30, companion.get("respawnTimeoutSec").getAsInt());
+        assertEquals(16, companion.get("respawnFallbackMaxRadius").getAsInt());
         assertEquals("kept", companion.get("extension").getAsString());
+    }
+
+    @Test
+    void theRespawnDeadlineFallbackStaysARingAndNeverStricterThanTheThreatRadius() {
+        ServerConfig config = ServerConfig.defaults();
+        assertEquals(8, config.companion.respawnFallbackMinRadius);
+        assertEquals(16, config.companion.respawnFallbackMaxRadius);
+        assertEquals(6, config.companion.respawnFallbackThreatRadius);
+
+        config.companion.respawnThreatRadius = 10;
+        config.companion.respawnFallbackMaxRadius = 40;
+        config.companion.respawnFallbackMinRadius = 50;
+        config.companion.respawnFallbackThreatRadius = 20;
+        var problems = config.validate();
+
+        assertEquals(32, config.companion.respawnFallbackMaxRadius);
+        assertEquals(32, config.companion.respawnFallbackMinRadius, "the inner edge cannot pass the outer one");
+        assertEquals(10, config.companion.respawnFallbackThreatRadius, "relaxed is at most the regular radius");
+        assertEquals(
+                3,
+                problems.stream()
+                        .filter(problem -> problem.startsWith("companion.respawnFallback"))
+                        .count());
     }
 
     @Test

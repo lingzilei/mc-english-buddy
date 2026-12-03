@@ -106,10 +106,11 @@ class CompanionBrainBudgetTest {
         brain.post(said("x".repeat(20_000)));
 
         assertTrue(gateway.delegate.requests.isEmpty(), "nothing is sent");
-        assertEquals(1, speaker.errors.size(), speaker.errors.toString());
-        UserMessage error = speaker.errors.getFirst();
-        assertEquals("friendai.agent.request_too_large", error.key());
-        assertEquals(2, error.args().size(), "the estimate and the budget are named");
+        assertEquals(List.of(), speaker.errors, "no technical error line reaches the player");
+        assertEquals(
+                List.of(UserMessage.of("friendai.agent.request_too_large")),
+                speaker.messages,
+                "the companion asks for fewer words without token counts");
         assertEquals(List.of("friendai.agent.request_too_large"), direct, "the owner heard this line");
         assertFalse(brain.isThinking());
         assertFalse(brain.hasPendingWork());

@@ -37,7 +37,7 @@ public final class ConfigStores {
                     ADDITIVE, // 23 -> 24: optional Chinese hints
                     ADDITIVE, // 24 -> 25: proactive chat frequency, chatty by default
                     ADDITIVE, // 25 -> 26: queue decision reminder and automatic respawn settings
-                    ADDITIVE)); // 26 -> 27: remote owner contact and companion hunger
+                    ADDITIVE)); // 26 -> 27: remote owner contact, companion hunger and the respawn deadline fallback
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(

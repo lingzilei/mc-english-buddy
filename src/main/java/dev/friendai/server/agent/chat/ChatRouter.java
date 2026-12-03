@@ -61,6 +61,9 @@ public final class ChatRouter {
                 CompanionRouting.deliver(runtime, player, recipient.get(), addressed.get(), BrainEvent.Source.CHAT);
             } else if (CompanionRouting.hasOwnCompanion(runtime, player)) {
                 player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
+            } else if (runtime.companions().awaitingRespawn(player.getUUID())) {
+                // Summoning guidance would send the child to a menu while the companion is already on its way back.
+                player.sendSystemMessage(Component.translatable("friendai.companion.respawning"));
             } else if (cfg.chat.prefix != null
                     && !cfg.chat.prefix.isEmpty()
                     && text.stripLeading().startsWith(cfg.chat.prefix)) {

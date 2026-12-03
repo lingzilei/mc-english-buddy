@@ -38,6 +38,22 @@ class TurnRouterTest {
     }
 
     @Test
+    void chineseAbilityQuestionsAndTalkStayConversation() {
+        for (String text : List.of("你会做什么？", "你会钓鱼吗？", "你会做饭吗？", "你会打架吗？", "你能跟我说说话吗？")) {
+            assertEquals(TurnMode.CHAT, player(text, false).mode(), text);
+            assertFalse(router.explicitlyRequestsGameAction(text), text);
+        }
+    }
+
+    @Test
+    void chineseComeHereAndLetUsRequestsKeepTools() {
+        for (String text : List.of("你能来我这里吗？", "你在哪？快来！", "我们去砍树吧？", "我们一起去挖矿好吗？", "你能回来吗？", "你能到我这儿来吗？", "你能去下界吗？")) {
+            assertEquals(TurnMode.ACTION, player(text, false).mode(), text);
+            assertTrue(router.explicitlyRequestsGameAction(text), text);
+        }
+    }
+
+    @Test
     void chinesePoliteGameRequestsKeepToolsEvenWithQuestionMarks() {
         for (String text : List.of(
                 "你能不能去砍点树？",

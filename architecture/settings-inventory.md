@@ -16,6 +16,9 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Companion | companion.respawnDelaySec | int | 8 | 0..120 | companion.respawn_delay | yes |
 | Companion | companion.respawnTimeoutSec | int | 30 | delay..120 | companion.respawn_timeout | yes |
 | Companion | companion.respawnThreatRadius | int | 12 | 1..32 | companion.respawn_threat_radius | yes |
+| Companion | companion.respawnFallbackMaxRadius | int | 16 | 1..32 | — | no |
+| Companion | companion.respawnFallbackMinRadius | int | 8 | 1..max radius | — | no |
+| Companion | companion.respawnFallbackThreatRadius | int | 6 | 1..respawnThreatRadius | — | no |
 | Chat | chat.prefix | String | "@" |  | chat.prefix | no |
 | Chat | chat.respondToName | boolean | true |  | chat.respond_to_name | no |
 | Chat | chat.listenAll | boolean | false |  | chat.listen_all | yes |
@@ -114,7 +117,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Autonomy | autonomy.protectPlaces | boolean | true |  | autonomy.protect_places | no |
 | Autonomy | autonomy.allowBuilding | boolean | true |  | autonomy.allow_building | yes |
 | Skills | skills.enabled | boolean | true |  | skills.enabled | no |
-| Skills | skills.promptBudget | int | 4096 | 200..6000 | skills.budget | yes |
+| Skills | skills.promptBudget | int | 4096 | 200..10000 | skills.budget | yes |
 | Skills | skills.requireApproval | boolean | true |  | skills.approval | no |
 | Skills | skills.modelWritesPerHour | int | 6 | 0..60 | skills.hourly | yes |
 | Skills | skills.writesPerOutcome | int | 2 | 0..2 | skills.per_outcome | yes |

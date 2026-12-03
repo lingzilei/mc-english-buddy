@@ -1711,16 +1711,13 @@ public final class CompanionBrain {
             if (fitted instanceof RequestBudget.Refusal refusal) {
                 LOGGER.warn(
                         "Request did not fit: {} tokens over a {} token budget", refusal.tokens(), refusal.budget());
-                reportTurnEnd("error");
                 if (socialDelivery != null) {
+                    reportTurnEnd("error");
                     finishUnavailableOpening();
                     return;
                 }
-                UserMessage tooLarge =
-                        UserMessage.of("friendai.agent.request_too_large", refusal.tokens(), refusal.budget());
-                speakSafely("request too large", () -> speaker.error(tooLarge));
-                observe(o -> o.onDirectLine(tooLarge.key()));
-                endTurn();
+                // The token counts stay in the log; the child hears the companion ask for fewer words.
+                endFailedTurn("friendai.agent.request_too_large");
                 return;
             }
             RequestBudget.Fitted fit = (RequestBudget.Fitted) fitted;
@@ -1904,11 +1901,13 @@ public final class CompanionBrain {
             case StreamSpeechPolicy.StopIncomplete ignored -> {
                 earlyIncomplete = true;
                 if (earlySequence > 0) {
-                    speakSafely(
-                            "stream incomplete notice",
-                            () -> speaker.error(
-                                    dev.friendai.foundation.text.UserMessage.of("friendai.voice.stream_incomplete")));
-                    observe(o -> o.onDirectLine("friendai.voice.stream_incomplete"));
+                    LOGGER.info(
+                            "Early speech stopped incomplete after {} spoken sentence(s); the full reply goes to chat",
+                            earlySequence);
+                    // A companion line in chat, not an error and not more audio: the voice channel just broke off.
+                    UserMessage cut = UserMessage.of("friendai.voice.stream_incomplete");
+                    speakSafely("stream incomplete notice", () -> speaker.say(cut, turnAudience, turnCaller.uuid()));
+                    observe(o -> o.onDirectLine(cut.key()));
                 }
             }
             case StreamSpeechPolicy.Hold ignored -> {}
@@ -2267,8 +2266,13 @@ public final class CompanionBrain {
     }
 
     private void endFailedTurn() {
+        endFailedTurn("friendai.agent.reply_unavailable");
+    }
+
+    /** Ends a turn that cannot answer: a player hears a short companion line, the details stay in the log. */
+    private void endFailedTurn(String replyKey) {
         if (turnKind == TurnKind.PLAYER) {
-            deliverComposedReply("friendai.agent.reply_unavailable");
+            deliverComposedReply(replyKey);
         }
         // A Live delegation settles with the rendered reply even though the model turn failed.
         reportTurnEnd("error");

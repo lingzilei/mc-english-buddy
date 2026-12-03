@@ -64,7 +64,7 @@ const CATS = [
       "dropped_items|Show remembered drops from a death.", "recover_drops|Return to collect recoverable drops.", "forget_drops|Clear a remembered death drop record.",
       "~Hunger model|Food, saturation, exhaustion, regeneration, starvation.", "~Fire reflex|Reacts to nearby flames automatically.",
       "~Self-care reflex|Spends its own water bucket, milk, golden apples and potions to stay alive.",
-      "~Death and respawn|After a short wait, the companion looks for safe ground in its owner's current dimension. Its bed or world spawn is the fallback." ] },
+      "~Death and respawn|After a short wait, the companion looks for safe ground in its owner's current dimension. If hostiles stay close, it lands a few blocks from its owner at the deadline and follows. Its bed or world spawn is the fallback when the owner is away." ] },
   { id: "farming", domain: "hands", name: "Farming & Animals", icon: "🌾", color: COLORS.emerald,
     desc: "Plans a field, plants, tends and harvests; works with animals and fishing.",
     items: [

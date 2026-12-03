@@ -221,6 +221,7 @@ public final class VoiceSubmission {
             case RATE_LIMITED -> showError("friendai.voice.error.rate_limited");
             case NO_COMPANION -> showError("friendai.voice.need_companion");
             case TOO_FAR -> showError("friendai.companion.too_far");
+            case RESPAWNING -> showError("friendai.companion.respawning");
         }
     }
 

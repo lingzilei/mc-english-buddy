@@ -3,6 +3,7 @@ package dev.friendai.entity;
 import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.features.survival.minecraft.task.SleepTask;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.world.movement.LevelCellView;
@@ -257,23 +258,30 @@ public final class CompanionManager {
             if (elapsed < delay || (elapsed != timeout && (elapsed - delay) % SharedConstants.TICKS_PER_SECOND != 0)) {
                 continue;
             }
-            if (tryRespawn(owner, life, settings.respawnThreatRadius, elapsed >= timeout)) {
+            if (tryRespawn(owner, life, settings, elapsed >= timeout)) {
                 pendingDeaths.remove(owner);
             }
         }
+    }
+
+    /** Whether this owner's dead companion is waiting for its automatic respawn, so a summon is not the answer. */
+    public boolean awaitingRespawn(UUID owner) {
+        return pendingDeaths.containsKey(owner)
+                && canAutoRespawn(owner, runtime().companionLife());
     }
 
     private boolean canAutoRespawn(UUID owner, CompanionLifeData life) {
         return !server.isHardcore() && life.autoRespawn(owner);
     }
 
-    private boolean tryRespawn(UUID owner, CompanionLifeData life, int threatRadius, boolean deadline) {
+    private boolean tryRespawn(
+            UUID owner, CompanionLifeData life, ServerConfig.CompanionSection settings, boolean deadline) {
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player != null && player.isAlive()) {
             ServerLevel ownerLevel = player.level();
-            spawn = nearbySpawnSpot(ownerLevel, player.blockPosition(), threatRadius);
+            spawn = ownerSpawnSpot(ownerLevel, player, settings, deadline);
             if (spawn != null) {
                 level = ownerLevel;
             } else if (!deadline) {
@@ -320,28 +328,62 @@ public final class CompanionManager {
 
     private static final int OWNER_RESPAWN_RADIUS = 4;
 
-    /** Search near the owner's feet without loading chunks or mistaking the surface above a cave for nearby ground. */
+    /**
+     * A landing beside a living owner. Before the deadline only a cell outside the threat radius of every hostile will
+     * do. At the deadline the owner is usually still in the fight that killed the companion, and the bed or the world
+     * spawn can be hundreds of blocks away (a live session: a respawn there, then seven "too far" replies in a row), so
+     * the search widens to the configured ring with the relaxed threat radius and then takes the nearest standing cell.
+     */
     @Nullable
-    private static BlockPos nearbySpawnSpot(ServerLevel level, BlockPos feet, int threatRadius) {
-        List<Mob> hostiles = level.getEntitiesOfClass(
-                Mob.class,
-                new AABB(feet).inflate(OWNER_RESPAWN_RADIUS + threatRadius),
-                mob -> mob instanceof Enemy && mob.isAlive());
-        for (BlockPos pos :
-                BlockPos.withinBoxByManhattanDistance(feet, OWNER_RESPAWN_RADIUS, 1, OWNER_RESPAWN_RADIUS)) {
-            if (pos.getX() == feet.getX() && pos.getZ() == feet.getZ()) {
+    private static BlockPos ownerSpawnSpot(
+            ServerLevel level, ServerPlayer owner, ServerConfig.CompanionSection settings, boolean deadline) {
+        BlockPos feet = owner.blockPosition();
+        BlockPos spot = standingSpot(level, feet, 1, OWNER_RESPAWN_RADIUS, settings.respawnThreatRadius);
+        if (spot != null || !deadline) return spot;
+        spot = standingSpot(
+                level,
+                feet,
+                settings.respawnFallbackMinRadius,
+                settings.respawnFallbackMaxRadius,
+                settings.respawnFallbackThreatRadius);
+        if (spot == null) spot = standingSpot(level, feet, 1, settings.respawnFallbackMaxRadius, 0);
+        if (spot != null) return spot;
+        // On a one-block pillar the owner's own cell is the only ground; sharing it still beats a distant bed.
+        return owner.onGround() && standingGround(level, feet) && withinWorld(level, feet) ? feet : null;
+    }
+
+    /**
+     * The nearest loaded standing cell whose column is {@code minRadius} to {@code maxRadius} blocks from the feet, at
+     * most one block up or down so the surface above a cave never counts as nearby ground. A {@code threatRadius} of 0
+     * ignores hostiles.
+     */
+    @Nullable
+    private static BlockPos standingSpot(
+            ServerLevel level, BlockPos feet, int minRadius, int maxRadius, int threatRadius) {
+        List<Mob> hostiles = threatRadius <= 0
+                ? List.of()
+                : level.getEntitiesOfClass(
+                        Mob.class,
+                        new AABB(feet).inflate(maxRadius + threatRadius),
+                        mob -> mob instanceof Enemy && mob.isAlive());
+        for (BlockPos pos : BlockPos.withinBoxByManhattanDistance(feet, maxRadius, 1, maxRadius)) {
+            if (Math.max(Math.abs(pos.getX() - feet.getX()), Math.abs(pos.getZ() - feet.getZ())) < minRadius) {
                 continue;
             }
-            if (!level.isOutsideBuildHeight(pos.below())
-                    && !level.isOutsideBuildHeight(pos.above())
-                    && level.getWorldBorder().isWithinBounds(new AABB(pos))
+            if (withinWorld(level, pos)
                     && freeStandingCell(level, pos)
-                    && !LevelCellView.hazardous(level.getBlockState(pos.below()))
                     && clearOfHostiles(pos, hostiles, threatRadius)) {
                 return pos.immutable();
             }
         }
         return null;
+    }
+
+    private static boolean withinWorld(ServerLevel level, BlockPos pos) {
+        return !level.isOutsideBuildHeight(pos.below())
+                && !level.isOutsideBuildHeight(pos.above())
+                && level.getWorldBorder().isWithinBounds(new AABB(pos))
+                && !LevelCellView.hazardous(level.getBlockState(pos.below()));
     }
 
     private static boolean clearOfHostiles(BlockPos pos, List<Mob> hostiles, int threatRadius) {
@@ -439,14 +481,19 @@ public final class CompanionManager {
     }
 
     private static boolean freeStandingCell(ServerLevel level, BlockPos pos) {
+        return standingGround(level, pos)
+                && level.getEntities(null, new AABB(pos).expandTowards(0, 1, 0)).isEmpty();
+    }
+
+    /** Two loaded air blocks over a sturdy top face, whoever already stands there. */
+    private static boolean standingGround(ServerLevel level, BlockPos pos) {
         if (!level.hasChunkAt(pos)) {
             return false;
         }
         BlockPos below = pos.below();
         return level.getBlockState(pos).isAir()
                 && level.getBlockState(pos.above()).isAir()
-                && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                && level.getEntities(null, new AABB(pos).expandTowards(0, 1, 0)).isEmpty();
+                && level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
     }
 
     /** Spawns a companion next to the owner, or calls an existing companion over on foot. */

@@ -128,8 +128,8 @@ final class SettingsCategorySections {
                         .name(tr("friendai.config.skills.budget"))
                         .description(OptionDescription.of(tr("friendai.config.skills.budget.tooltip")))
                         .binding(4096, () -> server.skills.promptBudget, v -> server.skills.promptBudget = v)
-                        .controller(
-                                opt -> IntegerFieldControllerBuilder.create(opt).range(200, 6000))
+                        .controller(opt -> IntegerFieldControllerBuilder.create(opt)
+                                .range(200, ServerConfig.SkillsSection.MAX_PROMPT_BUDGET))
                         .build())
                 .option(Option.<Integer>createBuilder()
                         .name(tr("friendai.config.skills.hourly"))

@@ -537,7 +537,7 @@ const RU = {
   "Show scheduled routines.": "Показать запланированные распорядки.",
   "Remove a scheduled routine.": "Удалить запланированный распорядок.",
   "Hunger, food rules, sleep, fire handling and recovery of dropped inventory after death.": "Голод, правила питания, сон, тушение огня и возврат предметов, выпавших после гибели.",
-  "After a short wait, the companion looks for safe ground in its owner's current dimension. Its bed or world spawn is the fallback.": "После короткой паузы компаньон ищет безопасное место в текущем измерении владельца. Запасной вариант — кровать или точка возрождения мира.",
+  "After a short wait, the companion looks for safe ground in its owner's current dimension. If hostiles stay close, it lands a few blocks from its owner at the deadline and follows. Its bed or world spawn is the fallback when the owner is away.": "После короткой паузы компаньон ищет безопасное место в текущем измерении владельца. Если монстры не уходят, к сроку он появляется в нескольких блоках от владельца и идёт за ним. Если владельца нет, запасной вариант — кровать или точка возрождения мира.",
   "Status, health, hunger, task.": "Статус, здоровье, голод, задача.",
   "Toggles": "Переключатели",
   "Per-companion switches.": "Переключатели для компаньона.",

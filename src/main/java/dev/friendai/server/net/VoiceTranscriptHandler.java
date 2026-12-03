@@ -46,15 +46,21 @@ public final class VoiceTranscriptHandler {
                 result -> turn.respond(new LiveVoiceTurn.Result(
                         result.succeeded(), runtime.sessions().redactor().apply(result.text()))));
         handle(runtime, player, text, sanitized, outcome -> {
-            String key = switch (outcome) {
-                case ACCEPTED -> null;
-                case TOO_LONG -> "friendai.voice.error.too_long";
-                case RATE_LIMITED -> "friendai.voice.error.rate_limited";
-                case NO_COMPANION -> "friendai.voice.need_companion";
-                case TOO_FAR -> "friendai.companion.too_far";
-            };
+            String key = refusalKey(outcome);
             if (key != null) sanitized.fail(Component.translatable(key).getString());
         });
+    }
+
+    /** The line a refused transcript shows, or null when the transcript was accepted. */
+    private static String refusalKey(SpeechAcknowledgement.Outcome outcome) {
+        return switch (outcome) {
+            case ACCEPTED -> null;
+            case TOO_LONG -> "friendai.voice.error.too_long";
+            case RATE_LIMITED -> "friendai.voice.error.rate_limited";
+            case NO_COMPANION -> "friendai.voice.need_companion";
+            case TOO_FAR -> "friendai.companion.too_far";
+            case RESPAWNING -> "friendai.companion.respawning";
+        };
     }
 
     private static void handle(
@@ -89,11 +95,13 @@ public final class VoiceTranscriptHandler {
                 ? CompanionRouting.route(runtime, player)
                 : Optional.of(player.getUUID()).filter(ignored -> CompanionRouting.ownCanHear(runtime, player));
         if (owner.isEmpty()) {
-            boolean hasCompanion = CompanionRouting.hasOwnCompanion(runtime, player);
-            acknowledge.accept(
-                    hasCompanion ? SpeechAcknowledgement.Outcome.TOO_FAR : SpeechAcknowledgement.Outcome.NO_COMPANION);
-            player.sendSystemMessage(Component.translatable(
-                    hasCompanion ? "friendai.companion.too_far" : "friendai.voice.need_companion"));
+            SpeechAcknowledgement.Outcome refused;
+            if (CompanionRouting.hasOwnCompanion(runtime, player)) refused = SpeechAcknowledgement.Outcome.TOO_FAR;
+            else if (runtime.companions().awaitingRespawn(player.getUUID()))
+                refused = SpeechAcknowledgement.Outcome.RESPAWNING;
+            else refused = SpeechAcknowledgement.Outcome.NO_COMPANION;
+            acknowledge.accept(refused);
+            player.sendSystemMessage(Component.translatable(refusalKey(refused)));
             return;
         }
         // Accepted before the turn is delivered: the confirmation must not wait for a model reply.

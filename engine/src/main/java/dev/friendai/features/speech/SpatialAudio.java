@@ -11,6 +11,14 @@ public final class SpatialAudio {
     /** Both channels at centre and full distance level. */
     public static final Mix CENTER = new Mix(SQRT_HALF, SQRT_HALF, 1.0, 0.0);
 
+    /**
+     * Share of the range, at its far end, over which a direct owner reply blends into the centred full-level "phone"
+     * sound it has beyond the range. Without it the level sat at its floor and jumped to full and centre at the edge;
+     * a quarter (16 of the default 64 blocks, about three seconds of sprinting) keeps the change gradual while the
+     * nearer three quarters keep their direction.
+     */
+    static final double PHONE_BLEND_SHARE = 0.25;
+
     private SpatialAudio() {}
 
     /** One listener-relative result: channel gains, the attenuation on its own, and the distance. */
@@ -56,6 +64,15 @@ public final class SpatialAudio {
             double rightX = -Math.cos(yaw);
             double rightZ = -Math.sin(yaw);
             pan = Math.max(-1.0, Math.min(1.0, (dx * rightX + dz * rightZ) / horizontal));
+        }
+        if (minimumLevel > 0.0) {
+            double blendStart = range * (1.0 - PHONE_BLEND_SHARE);
+            if (distance > blendStart) {
+                double t = (distance - blendStart) / (range - blendStart);
+                double phone = t * t * (3.0 - 2.0 * t); // smoothstep: no kink where the blend starts or ends
+                level += (1.0 - level) * phone;
+                pan *= 1.0 - phone;
+            }
         }
         double angle = (pan + 1.0) * Math.PI / 4.0;
         return new Mix(Math.cos(angle) * level, Math.sin(angle) * level, level, distance);

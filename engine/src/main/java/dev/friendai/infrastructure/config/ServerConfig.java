@@ -86,6 +86,13 @@ public class ServerConfig {
     }
 
     public static class SkillsSection {
+        /**
+         * Three house rules and one skill card already come close to 6,000 characters, so a lower ceiling kept cutting
+         * the rules short. The skill block sits in the cached part of the prompt, so the extra room is mostly cache
+         * reads; {@code agent.promptBudget} still bounds the whole prompt.
+         */
+        public static final int MAX_PROMPT_BUDGET = 10_000;
+
         public boolean enabled = true;
         public int promptBudget = 4096;
         public boolean requireApproval = true;
@@ -131,6 +138,14 @@ public class ServerConfig {
         public static final int DEFAULT_RESPAWN_THREAT_RADIUS = 12;
         public static final int MAX_RESPAWN_WAIT_SEC = 120;
         public static final int MAX_RESPAWN_THREAT_RADIUS = 32;
+        /** Out of the melee right by the owner, still a few seconds' walk from them. */
+        public static final int DEFAULT_RESPAWN_FALLBACK_MIN_RADIUS = 8;
+
+        public static final int DEFAULT_RESPAWN_FALLBACK_MAX_RADIUS = 16;
+        /** Twice a creeper's three-block ignition distance and well outside a zombie's reach. */
+        public static final int DEFAULT_RESPAWN_FALLBACK_THREAT_RADIUS = 6;
+
+        public static final int MAX_RESPAWN_FALLBACK_RADIUS = 32;
 
         public String name = "Friendai";
         public String description = "A friendly and resourceful Minecraft companion. Keeps answers short and helpful.";
@@ -145,6 +160,15 @@ public class ServerConfig {
         public int respawnDelaySec = DEFAULT_RESPAWN_DELAY_SEC;
         public int respawnTimeoutSec = DEFAULT_RESPAWN_TIMEOUT_SEC;
         public int respawnThreatRadius = DEFAULT_RESPAWN_THREAT_RADIUS;
+        /**
+         * At the respawn deadline a living owner is usually still in the fight, and the bed or world spawn can be
+         * hundreds of blocks away. The landing then looks this many blocks around the owner with the relaxed threat
+         * radius, and takes the nearest standing cell by the owner when the ring has none.
+         */
+        public int respawnFallbackMinRadius = DEFAULT_RESPAWN_FALLBACK_MIN_RADIUS;
+
+        public int respawnFallbackMaxRadius = DEFAULT_RESPAWN_FALLBACK_MAX_RADIUS;
+        public int respawnFallbackThreatRadius = DEFAULT_RESPAWN_FALLBACK_THREAT_RADIUS;
     }
 
     /** Whether the companion keeps its chunk loaded, and how many chunks around it tick. */
@@ -433,7 +457,8 @@ public class ServerConfig {
         logging.maxSessionsPerOwner =
                 clamp(problems, "logging.maxSessionsPerOwner", logging.maxSessionsPerOwner, 1, 200);
         if (skills == null) skills = new SkillsSection();
-        skills.promptBudget = clamp(problems, "skills.promptBudget", skills.promptBudget, 200, 6000);
+        skills.promptBudget =
+                clamp(problems, "skills.promptBudget", skills.promptBudget, 200, SkillsSection.MAX_PROMPT_BUDGET);
         skills.modelWritesPerHour = clamp(problems, "skills.modelWritesPerHour", skills.modelWritesPerHour, 0, 60);
         skills.writesPerOutcome = clamp(problems, "skills.writesPerOutcome", skills.writesPerOutcome, 0, 2);
         skills.ownerCount = clamp(problems, "skills.ownerCount", skills.ownerCount, 1, 64);
@@ -475,6 +500,25 @@ public class ServerConfig {
                 companion.respawnThreatRadius,
                 1,
                 CompanionSection.MAX_RESPAWN_THREAT_RADIUS);
+        companion.respawnFallbackMaxRadius = clamp(
+                problems,
+                "companion.respawnFallbackMaxRadius",
+                companion.respawnFallbackMaxRadius,
+                1,
+                CompanionSection.MAX_RESPAWN_FALLBACK_RADIUS);
+        companion.respawnFallbackMinRadius = clamp(
+                problems,
+                "companion.respawnFallbackMinRadius",
+                companion.respawnFallbackMinRadius,
+                1,
+                companion.respawnFallbackMaxRadius);
+        // Relaxed means never stricter than the radius that already failed before the deadline.
+        companion.respawnFallbackThreatRadius = clamp(
+                problems,
+                "companion.respawnFallbackThreatRadius",
+                companion.respawnFallbackThreatRadius,
+                1,
+                companion.respawnThreatRadius);
         InteractionStyle interactionStyle = InteractionStyle.fromName(companion.interactionStyle);
         if (interactionStyle == null) {
             problems.add("companion.interactionStyle " + companion.interactionStyle

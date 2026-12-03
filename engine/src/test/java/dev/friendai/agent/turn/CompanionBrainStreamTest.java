@@ -639,12 +639,11 @@ class CompanionBrainStreamTest {
         late.getFirst().accept(new StreamDelta.Text("```unfinished"));
         pending.complete(new LlmResponse("Hello. ```unfinished", List.of(), StopReason.END, null));
 
+        assertEquals(List.of(), speaker.errors, "no technical error line reaches the player");
         assertEquals(
-                1,
-                speaker.errors.stream()
-                        .filter(m -> m.key().equals("friendai.voice.stream_incomplete"))
-                        .count(),
-                "errors=" + speaker.errors + " streamed=" + speaker.streamed);
+                List.of(UserMessage.of("friendai.voice.stream_incomplete")),
+                speaker.messages,
+                "the companion says in chat that its voice cut out; streamed=" + speaker.streamed);
         assertTrue(direct.contains("friendai.voice.stream_incomplete"), "direct=" + direct);
     }
 
