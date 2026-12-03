@@ -485,11 +485,6 @@ public sealed interface BrainEvent {
                             + " No tools, no task, no coordinates, never repeat yourself."
                             + " Ground your line in current perception, the observed facts below, or what the owner"
                             + " actually told you. Never invent a shared memory, danger or activity.");
-            if (!language.isBlank()) {
-                line.append(" Speak in the owner's known language: ")
-                        .append(language)
-                        .append('.');
-            }
             if (urgency == Urgency.DANGER) {
                 line.append(" Give only a brief, practical safety warning about the observed danger.");
             } else if (advancement) {

@@ -1,5 +1,6 @@
 package dev.friendai.agent.prompt;
 
+import dev.friendai.agent.turn.Persona;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.foundation.speech.SpeechEmotion;
@@ -153,7 +154,7 @@ public final class DefaultSections {
         return stableOf("identity", PromptSection.NEVER_CUT, ctx -> {
             var p = ctx.persona();
             String configured = p.language();
-            boolean auto = configured == null || configured.isBlank() || configured.equalsIgnoreCase("auto");
+            boolean auto = Persona.usesOwnerLanguage(configured);
             String ownerLanguage = p.ownerLanguage();
             String languageRule;
             if ("en".equalsIgnoreCase(configured) && "zh".equalsIgnoreCase(p.hintLanguage())) {

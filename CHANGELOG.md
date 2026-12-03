@@ -23,9 +23,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - Plan waits and blockers are explained in the companion's own words, with one gentle follow-up when a decision is still needed.
 - Exact voice orders are acknowledged in the companion's language even when the game interface uses another language.
-- The companion's knockout notice simply reports the knockout. Automatic respawn looks for a safe spot near an online owner in the same dimension.
 - Casual phrases like “wait a second” reach the model while work is active. An idle or following companion still waits in place on hearing them.
 - Alternate and unclosed speech emotion tags stay out of chat and narration, and the words following an unclosed tag can still be spoken.
+- Companions pause before respawning, avoid hostiles near their landing spot, and fall back to their bed or world spawn when the wait runs out. The knockout notice shows the summon command when manual return is required.
+- Proactive conversation and local fallback topics follow the companion's configured language, or the owner's learned language in automatic mode.
 - An owner's stop order ends current work and free time even while the companion is choosing an activity.
 - Deliveries use carried stock. After a death, the companion can recover its own drops and wait for matching gathering work before a delivery.
 - The Live microphone indicator stays visible until release, and local wake listening waits for the same release.

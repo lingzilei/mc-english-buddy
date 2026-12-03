@@ -64,7 +64,7 @@ const CATS = [
       "dropped_items|Show remembered drops from a death.", "recover_drops|Return to collect recoverable drops.", "forget_drops|Clear a remembered death drop record.",
       "~Hunger model|Food, saturation, exhaustion, regeneration, starvation.", "~Fire reflex|Reacts to nearby flames automatically.",
       "~Self-care reflex|Spends its own water bucket, milk, golden apples and potions to stay alive.",
-      "~Death and respawn|The companion remembers its drops and respawns near its owner when a safe spot is available in the same dimension." ] },
+      "~Death and respawn|After a short wait the companion looks for a spot away from hostiles near its owner. Its bed or world spawn is the fallback." ] },
   { id: "farming", domain: "hands", name: "Farming & Animals", icon: "🌾", color: COLORS.emerald,
     desc: "Plans a field, plants, tends and harvests; works with animals and fishing.",
     items: [
@@ -486,7 +486,7 @@ const MEM_CARDS = [
   { title: "Settings & caches", sub: "config/ and the game directory",
     hub: { label: "Settings", icon: "⚙️", color: COLORS.iron, desc: "API keys may be written as env:NAME so they never sit in a file." },
     color: COLORS.iron, items: [
-      "~Server config v25|Tasks, agent, places, autonomy, chunk loading, build pace and proactive chat.", "~Client config v9|Voice recognition and synthesis, UI.",
+      "~Server config v26|Tasks, agent, places, autonomy, chunk loading, build pace, proactive chat and respawn.", "~Client config v9|Voice recognition and synthesis, UI.",
       "~Automatic config upgrades|Validated upgrades with unique backups; unknown and future formats stay read-only.", "~Speech models|Whisper plus Parakeet, Nemotron and GigaAM; pinned hashes.",
       "~Piper voices|Five catalogued voices.", "~Skins|Fetched and cached by hash.", "~Atomic save|Temp file then move." ] },
   { title: "The memory book", sub: "What it remembers and who may see it",
@@ -803,7 +803,7 @@ const DOC = {
       { title: "Configuration", sub: "`config/friendai-server.json` and `config/friendai-client.json`", color: COLORS.gold,
         hub: { label: "Config", icon: "⚙️", color: COLORS.gold, desc: "A key may be written as `env:NAME` so it never sits in a file." },
         items: [
-          "~Server schema 26|Tasks, agent, places, autonomy, chunk loading, build pace, logging and proactive chat.",
+          "~Server schema 26|Tasks, agent, places, autonomy, chunk loading, build pace, logging, proactive chat and respawn.",
           "~Client schema 10|Voice recognition and synthesis, provider maps, UI preferences.",
           "~Adjacent migrations|`ConfigMigration` steps from every supported version; its tests are the source of truth.",
           "~Unknown and future|Left untouched; server startup uses in-memory defaults.",

@@ -533,7 +533,7 @@ const RU = {
   "Show scheduled routines.": "Показать запланированные распорядки.",
   "Remove a scheduled routine.": "Удалить запланированный распорядок.",
   "Hunger, food rules, sleep, fire handling and recovery of dropped inventory after death.": "Голод, правила питания, сон, тушение огня и возврат предметов, выпавших после гибели.",
-  "The companion remembers its drops and respawns near its owner when a safe spot is available in the same dimension.": "Компаньон запоминает выпавшие вещи и возрождается рядом с владельцем, если в том же измерении есть безопасное место.",
+  "After a short wait the companion looks for a spot away from hostiles near its owner. Its bed or world spawn is the fallback.": "После короткой паузы компаньон ищет рядом с владельцем место вдали от враждебных мобов. Запасной вариант — кровать или точка возрождения мира.",
   "Status, health, hunger, task.": "Статус, здоровье, голод, задача.",
   "Toggles": "Переключатели",
   "Per-companion switches.": "Переключатели для компаньона.",
@@ -1231,9 +1231,9 @@ Object.assign(RU, {
   "A key may be written as `env:NAME` so it never sits in a file.":
     "Ключ можно записать как `env:NAME`, чтобы он не лежал в файле.",
   "Server schema 26": "Схема сервера 26",
-  "Tasks, agent, places, autonomy, chunk loading, build pace, logging and proactive chat.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, журнал и инициативные реплики.",
-  "Server config v25": "Настройки сервера v25",
-  "Tasks, agent, places, autonomy, chunk loading, build pace and proactive chat.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства и инициативные реплики.",
+  "Tasks, agent, places, autonomy, chunk loading, build pace, logging, proactive chat and respawn.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, журнал, инициативные реплики и возрождение.",
+  "Server config v26": "Настройки сервера v26",
+  "Tasks, agent, places, autonomy, chunk loading, build pace, proactive chat and respawn.": "Задачи, агент, места, автономность, загрузка чанков, темп строительства, инициативные реплики и возрождение.",
   "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
     "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
   "Client schema 10": "Схема клиента 10",

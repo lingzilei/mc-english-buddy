@@ -11,6 +11,10 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.features.memory.CompanionDescription;
+import dev.friendai.features.memory.CompanionProfile;
+import dev.friendai.features.memory.OwnerProfile;
+import dev.friendai.features.social.TopicBank;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.testutil.MockHttpServer;
@@ -36,9 +40,11 @@ public class SocialOpeningTests {
     private static final class Script implements LlmGateway {
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
         final List<Integer> toolCounts = Collections.synchronizedList(new ArrayList<>());
+        final List<String> systemPrompts = Collections.synchronizedList(new ArrayList<>());
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            systemPrompts.add(system);
             requests.add(new ArrayList<>(messages));
             toolCounts.add(tools.size());
             return CompletableFuture.completedFuture(
@@ -518,6 +524,10 @@ public class SocialOpeningTests {
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         runtime.memory().book(owner.getUUID()).ensurePlayer(owner.getUUID(), "social-russian");
         runtime.memory().book(owner.getUUID()).setOwnerLanguage(owner.getUUID(), "Russian");
+        runtime.profiles()
+                .save(
+                        owner.getUUID(),
+                        new CompanionProfile(null, CompanionDescription.EMPTY, new OwnerProfile("en", "")));
         Script script = new Script();
         runtime.sessions().setGatewayOverride(owner.getUUID(), script);
         CompanionManager.get(h.getLevel().getServer()).summon(owner);
@@ -533,9 +543,12 @@ public class SocialOpeningTests {
                 h.assertFalse(opening.contains("вспоминаю"), "no fabricated recollection: " + opening);
                 h.assertFalse(opening.contains("копали"), "no fabricated shared work: " + opening);
                 h.assertTrue(
-                        opening.contains("Russian") && !opening.contains("Optional owner-reported topic:"),
-                        "the empty book supplies a language without supplying a canned topic: " + opening);
+                        !opening.contains("Optional owner-reported topic:"),
+                        "the empty book supplies no canned topic: " + opening);
             }
+            h.assertTrue(
+                    List.copyOf(script.systemPrompts).stream().anyMatch(prompt -> prompt.contains("reply in Russian")),
+                    "auto uses the learned language in the reply rules");
         });
     }
 
@@ -601,6 +614,108 @@ public class SocialOpeningTests {
                             "the opening should carry the retained happening: " + openings);
                 });
             });
+        });
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 400,
+            environment = "friendai-gametest:social_configured_language")
+    public void configuredEnglishWithChineseHintsGovernsProactiveWarnings(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var runtime = GameTestSupport.runtime(h);
+        runtime.config().companion.language = "en";
+        runtime.config().companion.hintLanguage = "zh";
+
+        var owner = GameTestSupport.onlinePlayer(h, "social-configured-warning", 2, 2, 2, true)
+                .player();
+        setOwnerLanguage(runtime, owner.getUUID(), "Chinese");
+        var script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(runtime.server()).summon(owner);
+        owner.setHealth(6.0F);
+
+        h.succeedWhen(() -> {
+            var openings = socialOpenings(script);
+            h.assertValueEqual(
+                    openingsAbout(openings, "your health is low"), 1, "a proactive warning reaches the model");
+            var prompt = script.systemPrompts.getFirst();
+            h.assertTrue(prompt.contains("Always reply in English"), "the persona sets the reply language");
+            h.assertTrue(prompt.contains("very short Chinese hint"), "the persona still allows a written hint");
+            h.assertFalse(
+                    openings.getFirst().contains("Speak in the owner's known language"),
+                    "the event must not contradict the persona by demanding Chinese");
+        });
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 400,
+            environment = "friendai-gametest:social_configured_language")
+    public void configuredLanguageAllowsWarningsBeforeAnOwnerSpeaks(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var runtime = GameTestSupport.runtime(h);
+        runtime.config().companion.language = "en";
+        runtime.config().companion.hintLanguage = "zh";
+
+        var owner = GameTestSupport.onlinePlayer(h, "social-configured-new-owner", 2, 2, 2, true)
+                .player();
+        h.assertTrue(
+                runtime.memory()
+                        .book(owner.getUUID())
+                        .ownerLanguage(owner.getUUID())
+                        .isEmpty(),
+                "the owner has never spoken");
+        var script = new Script();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        CompanionManager.get(runtime.server()).summon(owner);
+        owner.setHealth(6.0F);
+
+        h.succeedWhen(() -> h.assertValueEqual(
+                openingsAbout(socialOpenings(script), "your health is low"),
+                1,
+                "the configured language is enough for a proactive warning"));
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 5_500,
+            environment = "friendai-gametest:social_configured_language")
+    public void unavailableModelUsesTheConfiguredLanguageForSmallTalk(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        runtime.config().companion.language = "en";
+        runtime.config().companion.hintLanguage = "zh";
+        checkOfflineTopicLanguage(h, "en");
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5_500)
+    public void unavailableModelUsesTheLearnedLanguageInAutoMode(GameTestHelper h) {
+        checkOfflineTopicLanguage(h, "zh");
+    }
+
+    private static void checkOfflineTopicLanguage(GameTestHelper h, String expectedLanguage) {
+        GameTestSupport.platform(h, 12);
+        var runtime = GameTestSupport.runtime(h);
+        var online = GameTestSupport.onlinePlayer(h, "social-offline-" + expectedLanguage, 2, 2, 2, true);
+        var owner = online.player();
+        setOwnerLanguage(runtime, owner.getUUID(), "Chinese");
+        CompanionManager.get(runtime.server()).summon(owner);
+        keepWalking(h, owner);
+
+        var english = TopicBank.forLanguage("en");
+        var chinese = TopicBank.forLanguage("zh");
+        var expected = TopicBank.forLanguage(expectedLanguage);
+        var seen = new ArrayList<String>();
+        h.succeedWhen(() -> {
+            for (var line : online.drainSystemMessages()) {
+                String text = line.getString();
+                for (var bank : List.of(english, chinese)) {
+                    bank.stream().filter(text::contains).forEach(seen::add);
+                }
+            }
+            h.assertFalse(seen.isEmpty(), "the no-model topic should reach the owner");
+            h.assertTrue(
+                    expected.contains(seen.getFirst()), "the fallback should use " + expectedLanguage + ": " + seen);
         });
     }
 

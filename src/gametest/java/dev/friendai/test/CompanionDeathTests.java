@@ -52,13 +52,16 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -371,6 +374,11 @@ public class CompanionDeathTests {
         kill(companion, h);
 
         h.startSequence()
+                .thenExecuteAfter(
+                        159,
+                        () -> h.assertTrue(
+                                replacement(manager, owner.getUUID(), dead).isEmpty(),
+                                "the companion must wait a full eight seconds even when the owner is safe"))
                 .thenWaitUntil(() -> h.assertTrue(
                         replacement(manager, owner.getUUID(), dead).isPresent(), "the companion should respawn"))
                 .thenExecute(() -> {
@@ -390,7 +398,82 @@ public class CompanionDeathTests {
                 .thenSucceed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 260)
+    public void autoRespawnWaitsForTheHostileToLeave(GameTestHelper h) {
+        GameTestSupport.platform(h, 14);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "hostile-respawn", 3.5, 2, 3.5, true)
+                .player();
+        CompanionManager manager = GameTestSupport.runtime(h).companions();
+        CompanionEntity companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        var hostile = h.spawnWithNoFreeWill(EntityTypes.HUSK, 9, 2, 3);
+        hostile.setPersistenceRequired();
+        kill(companion, h);
+
+        h.runAfterDelay(200, () -> {
+            h.assertTrue(hostile.isAlive(), "the hostile fixture must survive the minimum wait");
+            h.assertTrue(
+                    replacement(manager, owner.getUUID(), dead).isEmpty(),
+                    "a hostile within the landing radius must keep the companion from respawning");
+            hostile.discard();
+            h.startSequence()
+                    .thenWaitUntil(() -> h.assertTrue(
+                            replacement(manager, owner.getUUID(), dead).isPresent(),
+                            "the companion should return once safe"))
+                    .thenExecute(() -> {
+                        CompanionEntity revived =
+                                replacement(manager, owner.getUUID(), dead).orElseThrow();
+                        h.assertTrue(revived.distanceTo(owner) < 5, "the replacement should appear beside the owner");
+                        h.getLevel().getServer().getPlayerList().remove(owner);
+                    })
+                    .thenSucceed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 105, environment = "friendai-gametest:respawn_settings")
+    public void autoRespawnUsesTheConfiguredWaitAndRadius(GameTestHelper h) {
+        GameTestSupport.platform(h, 28);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.companion.respawnDelaySec = 2;
+        config.companion.respawnTimeoutSec = 4;
+        config.companion.respawnThreatRadius = 18;
+        runtime.applyConfig(config);
+        var owner = GameTestSupport.onlinePlayer(h, "custom-respawn", 6.5, 2, 8.5, true)
+                .player();
+        BlockPos bed = setRespawnBed(h, owner);
+        var manager = runtime.companions();
+        var companion = manager.summon(owner);
+        UUID dead = companion.getUUID();
+        var hostile = h.spawnWithNoFreeWill(EntityTypes.HUSK, 19, 2, 8);
+        hostile.setPersistenceRequired();
+        kill(companion, h);
+
+        h.runAfterDelay(79, () -> {
+            h.assertTrue(hostile.isAlive(), "the hostile must still be present");
+            h.assertTrue(
+                    replacement(manager, owner.getUUID(), dead).isEmpty(),
+                    "the configured radius must reject landings still within eighteen blocks");
+            h.startSequence()
+                    .thenWaitUntil(() -> h.assertTrue(
+                            replacement(manager, owner.getUUID(), dead).isPresent(),
+                            "the configured deadline must allow a replacement"))
+                    .thenExecute(() -> {
+                        BlockPos spawn = replacement(manager, owner.getUUID(), dead)
+                                .orElseThrow()
+                                .blockPosition();
+                        var facing = h.getLevel().getBlockState(bed).getValue(BlockStateProperties.HORIZONTAL_FACING);
+                        h.assertTrue(
+                                spawn.distSqr(bed) == 1 || spawn.distSqr(bed.relative(facing)) == 1,
+                                "the configured deadline must fall back to the bed");
+                        hostile.discard();
+                        h.getLevel().getServer().getPlayerList().remove(owner);
+                    })
+                    .thenSucceed();
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 640)
     public void autoRespawnFallsBackToTheBedWhenTheOwnerHasNoNearbyGround(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         ServerPlayer owner = GameTestSupport.onlinePlayer(h, "bed-respawn", 5.5, 2, 5.5, true)
@@ -405,6 +488,11 @@ public class CompanionDeathTests {
         kill(companion, h);
 
         h.startSequence()
+                .thenExecuteAfter(
+                        599,
+                        () -> h.assertTrue(
+                                replacement(manager, owner.getUUID(), dead).isEmpty(),
+                                "the bed must wait until the nearby search reaches its thirty-second deadline"))
                 .thenWaitUntil(() -> h.assertTrue(
                         replacement(manager, owner.getUUID(), dead).isPresent(), "the companion should respawn"))
                 .thenExecute(() -> {
@@ -418,6 +506,37 @@ public class CompanionDeathTests {
                     h.getLevel().getServer().getPlayerList().remove(owner);
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void autoRespawnDeathNoticePromisesReturn(GameTestHelper h) {
+        assertDeathNotice(h, true, "friendai.companion.died.auto_respawn");
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void manualRespawnDeathNoticeExplainsSummoning(GameTestHelper h) {
+        assertDeathNotice(h, false, "friendai.companion.died");
+    }
+
+    private static void assertDeathNotice(GameTestHelper h, boolean autoRespawn, String expectedKey) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.onlinePlayer(h, "death-notice", 2.5, 2, 2.5, true);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        runtime.companionLife().setAutoRespawn(owner.id(), autoRespawn);
+        CompanionEntity companion = runtime.companions().summon(owner.player());
+        owner.drainSystemMessages();
+        kill(companion, h);
+
+        var notices = owner.drainSystemMessages().stream()
+                .map(component -> component.getContents())
+                .filter(TranslatableContents.class::isInstance)
+                .map(TranslatableContents.class::cast)
+                .map(TranslatableContents::getKey)
+                .filter(key -> key.startsWith("friendai.companion.died"))
+                .toList();
+        h.getLevel().getServer().getPlayerList().remove(owner.player());
+        h.assertValueEqual(notices, List.of(expectedKey), "the owner must receive the notice for their respawn mode");
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
@@ -752,7 +871,7 @@ public class CompanionDeathTests {
         kill(companion, h);
         store.setRefuseRecovery(owner.getUUID(), true);
 
-        h.runAfterDelay(100, () -> {
+        h.runAfterDelay(180, () -> {
             Optional<CompanionEntity> back = replacement(manager, owner.getUUID(), dead);
             h.assertTrue(back.isPresent(), "the companion still respawns when the owner refuses the trip");
             h.assertValueEqual(
@@ -1132,7 +1251,7 @@ public class CompanionDeathTests {
                 .entities()
                 .getFirst();
         var own = (ItemEntity) h.getLevel().getEntity(dropId);
-        own.setPickUpDelay(150);
+        own.setPickUpDelay(config.companion.respawnDelaySec * SharedConstants.TICKS_PER_SECOND + 150);
         var foreignPos = h.absoluteVec(new Vec3(28.5, 2.0, 6.5));
         var foreign = new ItemEntity(
                 h.getLevel(), foreignPos.x, foreignPos.y, foreignPos.z, new ItemStack(Items.AMETHYST_SHARD, 4));

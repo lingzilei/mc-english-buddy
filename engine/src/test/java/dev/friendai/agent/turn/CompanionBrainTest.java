@@ -52,6 +52,7 @@ class CompanionBrainTest {
     private long guestCooldown;
     private String perceptionText;
     private Supplier<LlmGateway> gatewaySupplier;
+    private Persona persona;
     private final Set<UUID> trusted = new HashSet<>();
     private CompanionBrain brain;
 
@@ -66,8 +67,9 @@ class CompanionBrainTest {
         guestCooldown = 0;
         perceptionText = "state-1";
         gatewaySupplier = () -> gateway;
+        persona = new Persona("Friendai", "friendly", "auto");
         brain = new CompanionBrain(
-                () -> new Persona("Friendai", "friendly", "auto"),
+                () -> persona,
                 () -> new BrainSettings(maxSteps, 30, cooldown, guestCooldown),
                 () -> gatewaySupplier.get(),
                 tools,
@@ -1845,6 +1847,18 @@ class CompanionBrainTest {
         assertTrue(tools.executed.isEmpty());
         assertTrue(speaker.said.isEmpty());
         assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void proactiveEnglishStillFiltersUnsolicitedSensitiveTopicsInTheChineseHint() {
+        persona = new Persona("Friendai", "friendly", "en", "Chinese", "zh");
+        FakeGateway dialogue = new FakeGateway();
+        dialogue.enqueue(text("Want to talk? [癌症]"));
+
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, ignored -> {}));
+
+        assertEquals(1, dialogue.requests.size());
+        assertTrue(speaker.said.isEmpty());
     }
 
     @Test

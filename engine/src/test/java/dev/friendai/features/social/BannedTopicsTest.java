@@ -11,6 +11,7 @@ class BannedTopicsTest {
         assertTrue(BannedTopics.banned("how is your illness", "en"));
         assertTrue(BannedTopics.banned("как твоя болезнь", "ru"));
         assertTrue(BannedTopics.banned("你的癌症", "zh"));
+        assertTrue(BannedTopics.banned("你的癌症", "zh-CN"));
     }
 
     @Test

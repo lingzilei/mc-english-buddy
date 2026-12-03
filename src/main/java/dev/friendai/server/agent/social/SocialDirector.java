@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.social;
 
 import dev.friendai.agent.turn.BrainEvent.SocialOpening;
+import dev.friendai.agent.turn.Persona;
 import dev.friendai.agent.verify.LoopMetrics;
 import dev.friendai.entity.CompanionCarryData;
 import dev.friendai.entity.CompanionEntity;
@@ -117,7 +118,10 @@ public final class SocialDirector {
         if (!canHear(runtime, companion, player)) return;
         State state = state(owner);
         state.observation.sample(runtime, player, (int) now, frequency, key -> firstVisit(owner, state, key));
-        String language = runtime.memory().book(owner).ownerLanguage(owner).orElse("");
+        String configured = runtime.config().companion.language;
+        String language = Persona.usesOwnerLanguage(configured)
+                ? runtime.memory().book(owner).ownerLanguage(owner).orElse("")
+                : configured;
         if (language.isEmpty()) return;
         if (state.pending != null && now - state.pending.raisedAt() > ANSWER_WINDOW_TICKS) {
             state.taste.ignored(state.pending.topic());
@@ -217,16 +221,17 @@ public final class SocialDirector {
             String language,
             long now) {
         boolean mayAsk = state.pace.mayAskQuestion();
-        List<TopicCandidate> grounded =
-                SocialTopics.fromFacts(runtime.memory().book(owner).facts(new Subject.Player(owner)), owner);
-        List<TopicCandidate> allowed = TopicCandidates.allowed(grounded, state.topics, language, mayAsk);
+        var book = runtime.memory().book(owner);
+        List<TopicCandidate> grounded = SocialTopics.fromFacts(book.facts(new Subject.Player(owner)), owner);
+        String ownerLanguage = book.ownerLanguage(owner).orElse(language);
+        List<TopicCandidate> allowed = TopicCandidates.allowed(grounded, state.topics, ownerLanguage, mayAsk);
         String preferred =
                 state.taste.best(allowed.stream().map(TopicCandidate::text).toList());
         TopicCandidate topic = allowed.stream()
                 .filter(candidate -> candidate.text().equals(preferred))
                 .findFirst()
                 .orElse(allowed.isEmpty() ? null : allowed.getFirst());
-        List<TopicCandidate> bank = TopicBank.forLanguage(language).stream()
+        List<TopicCandidate> bank = TopicBank.forKnownLanguage(language).stream()
                 .map(TopicCandidate::ofText)
                 .toList();
         List<TopicCandidate> fallbacks = TopicCandidates.allowed(bank, state.topics, language, mayAsk);

@@ -18,4 +18,8 @@ public record Persona(String name, String description, String language, String o
     public Persona {
         ownerLanguage = ownerLanguage == null || ownerLanguage.isBlank() ? null : ownerLanguage.strip();
     }
+
+    public static boolean usesOwnerLanguage(String configured) {
+        return configured == null || configured.isBlank() || configured.equalsIgnoreCase("auto");
+    }
 }

@@ -1541,9 +1541,6 @@ public class CompanionEntity extends PathfinderMob {
             CompanionManager.get(serverLevel.getServer()).onDeath(this, serverLevel, source, dropped);
         }
         super.die(source);
-        if (!level().isClientSide() && level() instanceof ServerLevel serverLevel) {
-            owner().ifPresent(p -> p.sendSystemMessage(Component.translatable("friendai.companion.died", getName())));
-        }
     }
 
     /**

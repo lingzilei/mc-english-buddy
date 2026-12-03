@@ -7,12 +7,10 @@ import java.util.Map;
 /**
  * Small, static openers the companion may raise when it has nothing to report, one bank per language.
  *
- * <p>Written in the language the owner actually writes in, because an English opener spoken to a Russian owner is
- * worse than silence. Each opener is at most {@link #MAX_LENGTH} characters and asks at most one question, so the
- * turn can be told not to ask when the cadence is still waiting for an earlier answer. A code the bank does not
- * know, and the blank case where nothing was learned yet, fall back to English.
+ * <p>Each opener is at most {@link #MAX_LENGTH} characters and asks at most one question, so the turn can be told
+ * not to ask when the cadence is still waiting for an earlier answer.
  *
- * <p>Pure: no model call, no I/O, no per-call allocation — the lists are built once and returned as they are.
+ * <p>Pure: no model call or I/O. The lists are built once and returned as they are.
  */
 public final class TopicBank {
     /** Openers per language. Small on purpose: a topic repeated in a session is worse than a quiet hour. */
@@ -131,11 +129,16 @@ public final class TopicBank {
      * ({@code Russian}); an unknown or blank value falls back to {@link #DEFAULT_CODE}.
      */
     public static List<String> forLanguage(String languageOrCode) {
-        List<String> openers = OPENERS.get(codeOf(languageOrCode));
-        return openers == null ? OPENERS.get(DEFAULT_CODE) : openers;
+        List<String> openers = forKnownLanguage(languageOrCode);
+        return openers.isEmpty() ? OPENERS.get(DEFAULT_CODE) : openers;
     }
 
-    /** The two-letter code for a code or a learned language name; blank and unknown values answer the default. */
+    /** Local openers for a known language; a model turn can use languages with no local openers. */
+    public static List<String> forKnownLanguage(String languageOrCode) {
+        return OPENERS.getOrDefault(codeOf(languageOrCode), List.of());
+    }
+
+    /** The normalized language code or name, with English as the default for a blank input. */
     public static String codeOf(String languageOrCode) {
         if (languageOrCode == null) {
             return DEFAULT_CODE;
@@ -143,6 +146,9 @@ public final class TopicBank {
         String token = languageOrCode.strip().toLowerCase(Locale.ROOT);
         if (token.isEmpty()) {
             return DEFAULT_CODE;
+        }
+        if (token.indexOf('-') >= 0) {
+            return Locale.forLanguageTag(token).getLanguage();
         }
         return BY_NAME.getOrDefault(token, token);
     }

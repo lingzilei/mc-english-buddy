@@ -240,6 +240,15 @@ public final class SettingsModel {
         entries.add(basic("friendai.config.companion.description", "companion", "description", "personality"));
         entries.add(basic("friendai.config.companion.language", "companion", "language", "locale"));
         entries.add(advanced("friendai.config.companion.hint_language", "companion", "hint", "chinese", "language"));
+        entries.add(advanced("friendai.config.companion.respawn_delay", "companion", "respawn", "revive", "wait"));
+        entries.add(advanced("friendai.config.companion.respawn_timeout", "companion", "respawn", "revive", "bed"));
+        entries.add(advanced(
+                "friendai.config.companion.respawn_threat_radius",
+                "companion",
+                "respawn",
+                "revive",
+                "hostile",
+                "mobs"));
         entries.add(basic("friendai.config.companion.chunk_loading", "companion", "chunk", "loading", "keep"));
         entries.add(advanced("friendai.config.companion.chunk_radius", "companion", "radius", "distance", "chunks"));
         entries.add(basic("friendai.config.skills.enabled", "companion", "skills", "learning"));
