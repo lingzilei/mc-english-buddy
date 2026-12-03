@@ -301,7 +301,7 @@ public final class TaskPersistenceCoordinator {
             if (Job.needsDecision(job)) {
                 companion
                         .executionCoordinator()
-                        .notice(
+                        .recoveryNotice(
                                 Job.MISSING_TOOL_RESULT.equals(job.result())
                                         ? "Saved queue job #" + job.id() + " needs repair: tool " + job.tool()
                                                 + " is unavailable"

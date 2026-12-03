@@ -19,6 +19,7 @@ import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.teaching.TeachingContext;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
@@ -32,8 +33,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class CompanionBrainTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -1030,6 +1034,96 @@ class CompanionBrainTest {
     }
 
     @Test
+    void eventProfileCanSpeakOrStaySilentWithoutExecutingTools() {
+        routedToolbox(false);
+        FakeGateway events = new FakeGateway();
+        events.enqueue(calls("The furnace is ready.", call("forged", "stay")));
+        events.enqueue(text(ReplyGuard.SILENT));
+        brain.setEventsGateway(() -> events);
+
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+        brain.post(new BrainEvent.TaskFinished(1, "mine_blocks", true, "collected coal"));
+
+        assertTrue(gateway.requests.isEmpty());
+        assertEquals(2, events.requests.size());
+        assertTrue(events.requests.stream().allMatch(request -> request.tools().isEmpty()));
+        assertTrue(tools.executed.isEmpty());
+        assertEquals(List.of("The furnace is ready."), speaker.said);
+    }
+
+    @ParameterizedTest
+    @MethodSource("eventsThatCanRequireTools")
+    void eventsThatCanRequireToolsStayOnTheMainProfile(BrainEvent event) {
+        routedToolbox(false);
+        tools.available.add(spec("finish_goal"));
+        FakeGateway events = new FakeGateway();
+        brain.setEventsGateway(() -> events);
+        gateway.enqueue(text("I see what happened."));
+
+        brain.post(event);
+
+        assertTrue(events.requests.isEmpty());
+        assertEquals(1, gateway.requests.size());
+        assertFalse(gateway.requests.getFirst().tools().isEmpty());
+    }
+
+    private static Stream<BrainEvent> eventsThatCanRequireTools() {
+        return Stream.of(
+                new BrainEvent.WorldNotice("the saved progress is unreadable", true),
+                new BrainEvent.WorldNotice("missing materials; try: obtain_item"),
+                new BrainEvent.TaskFinished(1, "mine_blocks", false, "pickaxe broke"),
+                new BrainEvent.TaskFinished(1, "mine_blocks", true, "mined coal", "call finish_goal"),
+                new BrainEvent.PlanFinished(3, "stock coal", true, "done", "call finish_goal"),
+                new BrainEvent.PlanBlocked(3, "stock coal", 1, "mine_blocks", "pickaxe broke", 2),
+                new BrainEvent.Replan(3, "mine is inaccessible"),
+                new BrainEvent.GoalTick("stock coal", List.of("one coal")),
+                new BrainEvent.FreeTimeShift(List.of("gather food"), "", List.of(), List.of(), ""),
+                new BrainEvent.SkillOutcome("run-1", TeachingContext.OutcomeKind.SHIFT_SUCCESS, "found food"));
+    }
+
+    @Test
+    void aWorkEventInAnOtherwiseInformationalBatchKeepsTheMainProfile() {
+        routedToolbox(false);
+        var events = new FakeGateway();
+        brain.setEventsGateway(() -> events);
+        var running = gateway.enqueuePending();
+        gateway.enqueue(text("I can fix that."));
+        brain.post(said("Hello"));
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+        brain.post(new BrainEvent.TaskFinished(1, 3, 0, "mine_blocks", false, "pickaxe broke", ""));
+        running.complete(text("Hi."));
+
+        assertTrue(events.requests.isEmpty());
+        assertEquals(2, gateway.requests.size());
+        var reaction = gateway.requests.getLast();
+        assertTrue(lastUser(reaction).text().contains("the furnace finished"));
+        assertTrue(lastUser(reaction).text().contains("pickaxe broke"));
+        assertFalse(reaction.tools().isEmpty());
+    }
+
+    @Test
+    void aFailureArrivingDuringAnEventReplyGetsItsOwnMainProfileTurn() {
+        routedToolbox(false);
+        brain.setGoalSource(caller -> new dev.friendai.agent.goal.GoalView(
+                "stock coal", List.of("one coal"), "plan 3 running", "", RiskClass.SAFE, "", 7, true));
+        var events = new FakeGateway();
+        var pending = events.enqueuePending();
+        brain.setEventsGateway(() -> events);
+        gateway.enqueue(text("The pickaxe needs replacing."));
+
+        brain.post(new BrainEvent.WorldNotice("the furnace finished"));
+        brain.post(new BrainEvent.TaskFinished(1, 3, 7, "mine_blocks", false, "pickaxe broke", ""));
+        pending.complete(text("The furnace is ready."));
+
+        assertEquals(1, events.requests.size());
+        assertEquals(1, gateway.requests.size());
+        var repair = gateway.requests.getFirst();
+        assertTrue(lastUser(repair).text().contains("pickaxe broke"));
+        assertFalse(repair.tools().isEmpty());
+        assertEquals(List.of("The furnace is ready.", "The pickaxe needs replacing."), speaker.said);
+    }
+
+    @Test
     void turnsAreGroupedByPrincipal() {
         CompletableFuture<LlmResponse> first = gateway.enqueuePending();
         gateway.enqueue(text("owner again"));
@@ -1759,6 +1853,21 @@ class CompanionBrainTest {
 
         assertTrue(speaker.said.isEmpty());
         assertFalse(brain.isThinking());
+    }
+
+    @Test
+    void proactiveOpeningUsesTheEventProfileBeforeDialogue() {
+        var events = new FakeGateway();
+        var dialogue = new FakeGateway();
+        events.enqueue(text("Look at that sunset."));
+        brain.setEventsGateway(() -> events);
+
+        assertTrue(brain.trySocialOpening(proactiveOpening(), dialogue, () -> true, ignored -> {}));
+
+        assertTrue(dialogue.requests.isEmpty());
+        assertTrue(gateway.requests.isEmpty());
+        assertTrue(events.requests.getFirst().tools().isEmpty());
+        assertEquals(List.of("Look at that sunset."), speaker.said);
     }
 
     @Test

@@ -117,6 +117,11 @@ public interface TaskEventSink {
 
     default void onNotice(String text) {}
 
+    /** A recovery report that may need work from the companion. */
+    default void onRecoveryNotice(String text) {
+        onNotice(text);
+    }
+
     /** Preserve progress for listeners that do not need to distinguish it from other notices. */
     default void onRoutineNotice(String text) {
         onNotice(text);

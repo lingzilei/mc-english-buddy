@@ -1369,6 +1369,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                 .orElse(""))));
         brain.setPlannerPort(plannersFacade.portFor(owner, companion, session));
         brain.setDialogueGateway(() -> gateways.dialogue(session));
+        brain.setEventsGateway(() -> gateways.events(session));
         brain.setAgentSettings(() -> new dev.friendai.agent.turn.AgentSettings(
                 config.agent.toolRouting,
                 dev.friendai.agent.turn.AgentSettings.Autonomy.parse(config.agent.autonomy),
@@ -1655,6 +1656,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             @Override
             public void onNotice(String text) {
                 postFromSession(session, companion, owner, new BrainEvent.WorldNotice(text));
+            }
+
+            @Override
+            public void onRecoveryNotice(String text) {
+                postFromSession(session, companion, owner, new BrainEvent.WorldNotice(text, true));
             }
 
             @Override

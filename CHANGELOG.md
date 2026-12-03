@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Added
 
 - Companions can start a short, private conversation about the game or a known interest. The server has quiet, normal and chatty pacing presets.
+- Servers can assign a separate model profile to informational events and proactive conversation.
 
 ### Fixed
 

@@ -1,6 +1,7 @@
 package dev.friendai.server.agent;
 
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.llm.StreamingHttpTransport;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.foundation.diagnostics.ConfigException;
@@ -25,6 +26,7 @@ public final class AgentGatewayFactory {
     private LlmGateway current;
     private LlmGateway planner;
     private LlmGateway dialogue;
+    private LlmGateway events;
     private boolean usable;
     private String activeModel = "";
     private String activeProvider = "";
@@ -42,7 +44,7 @@ public final class AgentGatewayFactory {
         // One budget for the whole exchange: a retry and a streamed fallback spend it, they do not each get a fresh
         // one.
         HttpTransport transport = new HttpTransport(httpClient, timeout, 2, Duration.ofMillis(500), timeout);
-        dev.friendai.agent.llm.StreamingHttpTransport streaming =
+        StreamingHttpTransport streaming =
                 new dev.friendai.infrastructure.llm.HttpStreamingTransport(httpClient, timeout);
         try {
             current = new LlmClient(
@@ -72,23 +74,34 @@ public final class AgentGatewayFactory {
                 FriendaiMod.LOGGER.warn("agent.planner names an unknown profile; the main profile plans instead");
             }
         }
-        dialogue = null;
-        if (cfg.agent.dialogue != null && !cfg.agent.dialogue.isBlank()) {
-            try {
-                dialogue = new LlmClient(
-                        ProviderRegistry.withBuiltins(transport),
-                        cfg.toLlmProfile(cfg.agent.dialogue, System::getenv),
-                        streaming,
-                        timeout);
-            } catch (ConfigException e) {
-                // Keep the conversation route tool-free even if its profile cannot be opened.
-                dialogue = (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);
-            }
-        }
+        dialogue = speakingGateway(cfg, cfg.agent.dialogue, transport, streaming, timeout);
+        String eventProfile = cfg.agent.events;
+        events = eventProfile != null && cfg.profiles.containsKey(eventProfile)
+                ? speakingGateway(cfg, eventProfile, transport, streaming, timeout)
+                : null;
         FriendaiMod.LOGGER.info(
                 "Planner profile: {} (model {})",
                 redactor.apply(String.valueOf(plannerProfileName)),
                 redactor.apply(String.valueOf(plannerModel)));
+    }
+
+    private static LlmGateway speakingGateway(
+            ServerConfig cfg,
+            String name,
+            HttpTransport transport,
+            StreamingHttpTransport streaming,
+            Duration timeout) {
+        if (name == null || name.isBlank()) return null;
+        try {
+            return new LlmClient(
+                    ProviderRegistry.withBuiltins(transport),
+                    cfg.toLlmProfile(name, System::getenv),
+                    streaming,
+                    timeout);
+        } catch (ConfigException e) {
+            // A profile that failed to open must not give a speaking turn access to game tools.
+            return (system, messages, toolSpecs) -> CompletableFuture.failedFuture(e);
+        }
     }
 
     LlmGateway main(CompanionSession session) {
@@ -101,6 +114,10 @@ public final class AgentGatewayFactory {
 
     LlmGateway dialogue(CompanionSession session) {
         return session.gatewayOverride() == null ? dialogue : null;
+    }
+
+    LlmGateway events(CompanionSession session) {
+        return session.gatewayOverride() == null ? events : null;
     }
 
     UnaryOperator<String> redactor() {

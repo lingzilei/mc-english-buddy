@@ -533,6 +533,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         events.notice(text);
     }
 
+    public void recoveryNotice(String text) {
+        events.recoveryNotice(text);
+    }
+
     @Override
     public void routineNotice(String text) {
         events.routineNotice(text);

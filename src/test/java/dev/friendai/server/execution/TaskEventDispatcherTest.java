@@ -96,6 +96,16 @@ class TaskEventDispatcherTest {
     }
 
     @Test
+    void aRecoveryNoticeKeepsItsCategoryWhenTheSinkAttaches() {
+        dispatcher.recoveryNotice("saved progress needs repair");
+
+        assertTrue(delivered.isEmpty());
+        dispatcher.sink(sink());
+
+        assertEquals(List.of("recovery:saved progress needs repair"), delivered);
+    }
+
+    @Test
     void measuredFinishFallsBackToTheLegacySinkCallback() {
         List<String> finished = new ArrayList<>();
         TaskEventSink legacy = new TaskEventSink() {
@@ -134,6 +144,11 @@ class TaskEventDispatcherTest {
             @Override
             public void onRoutineNotice(String text) {
                 delivered.add("progress:" + text);
+            }
+
+            @Override
+            public void onRecoveryNotice(String text) {
+                delivered.add("recovery:" + text);
             }
 
             @Override

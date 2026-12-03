@@ -465,8 +465,12 @@ public sealed interface BrainEvent {
         }
     }
 
-    /** Something the companion noticed in the world, like a furnace finishing. Belongs to the owner. */
-    record WorldNotice(String text) implements BrainEvent {
+    /** A world observation or a report that may require the companion to intervene. Belongs to the owner. */
+    record WorldNotice(String text, boolean requiresTools) implements BrainEvent {
+        public WorldNotice(String text) {
+            this(text, false);
+        }
+
         @Override
         public String toPromptLine() {
             return "[event] " + text;

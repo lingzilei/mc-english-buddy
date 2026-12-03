@@ -93,8 +93,11 @@ public final class CompanionBrain {
     private final Supplier<BrainSettings> settings;
     private final Supplier<LlmGateway> gateway;
     private Supplier<LlmGateway> dialogueGateway = () -> null;
-    /** Snapshot the selected dialogue provider for this turn, including any asynchronous return. */
-    private LlmGateway turnDialogue;
+    private Supplier<LlmGateway> eventsGateway = () -> null;
+    /** Snapshot the selected speaking provider for this turn, including any asynchronous return. */
+    private LlmGateway turnSpeechGateway;
+
+    private boolean eventProfileTurn;
 
     private final ToolExecutor tools;
     private final PerceptionSource perception;
@@ -564,7 +567,7 @@ public final class CompanionBrain {
         pendingPlans.clear();
         recoveryTurn = false;
         turnMemoryQuery = "";
-        turnDialogue = null;
+        turnSpeechGateway = null;
         streamInFlight = false;
         if (thinking) {
             thinking = false;
@@ -660,6 +663,11 @@ public final class CompanionBrain {
         this.dialogueGateway = java.util.Objects.requireNonNull(dialogueGateway);
     }
 
+    /** Optional gateway for informational events and proactive conversation. */
+    public void setEventsGateway(Supplier<LlmGateway> eventsGateway) {
+        this.eventsGateway = java.util.Objects.requireNonNull(eventsGateway);
+    }
+
     public void setPlannerPort(PlannerPort plannerPort) {
         this.plannerPort = java.util.Objects.requireNonNull(plannerPort);
     }
@@ -736,13 +744,13 @@ public final class CompanionBrain {
                 decision.mode(),
                 goalSource.view(turnCaller),
                 agentSettings.get().promptBudget(),
-                turnDialogue == null && socialDelivery == null
+                turnSpeechGateway == null && socialDelivery == null
                         ? catalog.hints(promptGroups(), decision.mode() == TurnMode.CHAT)
                         : List.of(),
                 placeSource.describe(turnCaller),
                 placedSource.describe(turnCaller),
                 note,
-                turnDialogue == null ? safeTradingPrompt() : "",
+                turnSpeechGateway == null ? safeTradingPrompt() : "",
                 skillSession.sections(),
                 a -> {
                     skillSession.recordAssembly(a.keptSectionIds());
@@ -1058,11 +1066,19 @@ public final class CompanionBrain {
                 0L);
         decision = withEventToolContext(
                 router.route(turnSignals, agentSettings.get().plannerMode()), batch);
-        socialTurn = isChatterOnly(batch);
-        turnDialogue = selectDialogue();
-        if (turnDialogue != null || socialDelivery != null) {
+        LlmGateway eventSpeech = turnKind == TurnKind.EVENT ? eventsGateway.get() : null;
+        eventProfileTurn = eventSpeech != null
+                && batch.stream()
+                        .allMatch(event -> CompanionSpeechPolicy.isInformational(
+                                event, text -> !groupsNamedIn(text).isEmpty()));
+        socialTurn = (eventSpeech == null || eventProfileTurn) && isChatterOnly(batch);
+        turnSpeechGateway = eventProfileTurn ? eventSpeech : selectDialogue();
+        if (turnSpeechGateway != null || socialDelivery != null) {
             decision = new RouteDecision(
-                    TurnMode.CHAT, Set.of(), PlanningDecision.none("reply without game actions"), "dialogue profile");
+                    TurnMode.CHAT,
+                    Set.of(),
+                    PlanningDecision.none("reply without game actions"),
+                    eventProfileTurn ? "event profile" : "dialogue profile");
         }
         observe(o -> o.onRouteDecision(decision));
         proposalTurn = decision.planning().proposeOnly();
@@ -1234,7 +1250,7 @@ public final class CompanionBrain {
     }
 
     private boolean wordsOnly() {
-        return turnDialogue != null || socialTurn || (recoveryTurn && incidents.paused());
+        return turnSpeechGateway != null || socialTurn || (recoveryTurn && incidents.paused());
     }
 
     /**
@@ -1323,7 +1339,9 @@ public final class CompanionBrain {
      * order rather than conversation or unrelated events.
      */
     private boolean isRelevantFailure(BrainEvent event) {
-        if (!(event instanceof BrainEvent.TaskFinished task)
+        // A speaking-only event turn cannot take on a repair. The queued failure starts its own turn.
+        if (eventProfileTurn
+                || !(event instanceof BrainEvent.TaskFinished task)
                 || task.success()
                 || !task.disposition().failure()
                 || FailureHandler.isCancellation(task.summary())) {
@@ -1528,7 +1546,7 @@ public final class CompanionBrain {
             return;
         }
         step++;
-        if (socialDelivery != null && turnDialogue == null) {
+        if (socialDelivery != null && turnSpeechGateway == null) {
             finishUnavailableOpening();
             return;
         }
@@ -1550,18 +1568,11 @@ public final class CompanionBrain {
                     : specs.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             dev.friendai.agent.llm.model.SystemPrompt system = buildSystemPrompt(plannerNote);
             plannerNote = "";
-            LlmGateway active = turnDialogue == null ? gateway.get() : turnDialogue;
+            LlmGateway active = turnSpeechGateway == null ? gateway.get() : turnSpeechGateway;
             List<Message> history = memory.snapshot();
-            if (turnDialogue != null) {
+            if (turnSpeechGateway != null) {
                 system = new dev.friendai.agent.llm.model.SystemPrompt(
-                        system.stable(),
-                        system.volatileText()
-                                + (socialDelivery != null
-                                        ? "\n\nThis turn is conversation only. Make one short, natural, grounded remark, "
-                                                + "or stay silent. You have no game controls."
-                                        : "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
-                                                + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
-                                                + "claim or promise a game action in this turn. You have no game controls."));
+                        system.stable(), system.volatileText() + speechProfileInstructions());
                 history = dialogueHistory(history);
             }
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
@@ -1635,6 +1646,20 @@ public final class CompanionBrain {
             future = CompletableFuture.failedFuture(e);
         }
         future.whenComplete((response, error) -> scheduler.execute(() -> guardedResponse(gen, response, error)));
+    }
+
+    private String speechProfileInstructions() {
+        if (socialDelivery != null) {
+            return "\n\nThis turn is conversation only. Make one short, natural, grounded remark, "
+                    + "or stay silent. You have no game controls.";
+        }
+        if (eventProfileTurn) {
+            return "\n\nThis turn is conversation only. React to the events in one short, grounded line or reply "
+                    + "exactly [silent]. You have no game controls.";
+        }
+        return "\n\nThis turn is conversation only. Keep the English natural, brief, and grounded in the "
+                + "game. If the player hints at a task, ask what exactly they want you to do. Do not "
+                + "claim or promise a game action in this turn. You have no game controls.";
     }
 
     /**
@@ -2325,7 +2350,7 @@ public final class CompanionBrain {
         reportTurnEnd(turnReplyDelivered ? "delivered" : "silent");
         clearSocialOpening();
         teachingContext = null;
-        turnDialogue = null;
+        turnSpeechGateway = null;
         thinking = false;
         applyPendingConversationClear();
         streamInFlight = false;
