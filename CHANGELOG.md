@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Added
 
 - Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
+- Live voice hands game orders, detailed questions and remembered facts to the same companion as push-to-talk. Each delegated reply appears in game chat and is spoken by Live voice.
 
 ### Fixed
 

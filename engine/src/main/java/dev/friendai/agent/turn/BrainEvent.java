@@ -69,7 +69,8 @@ public sealed interface BrainEvent {
             String text,
             Source source,
             Audience audience,
-            Optional<UtteranceReferent> referent)
+            Optional<UtteranceReferent> referent,
+            LiveVoiceTurn liveVoice)
             implements BrainEvent {
         public PlayerSaid {
             audience = audience == null ? AudienceOrigin.of(source == Source.VOICE) : audience;
@@ -78,11 +79,28 @@ public sealed interface BrainEvent {
 
         /** Keeps the historical constructors working: typed chat is public and voice is private. */
         public PlayerSaid(UUID playerUuid, String playerName, String text, Source source) {
-            this(playerUuid, playerName, text, source, AudienceOrigin.of(source == Source.VOICE), Optional.empty());
+            this(
+                    playerUuid,
+                    playerName,
+                    text,
+                    source,
+                    AudienceOrigin.of(source == Source.VOICE),
+                    Optional.empty(),
+                    null);
         }
 
         public PlayerSaid(UUID playerUuid, String playerName, String text, Source source, Audience audience) {
-            this(playerUuid, playerName, text, source, audience, Optional.empty());
+            this(playerUuid, playerName, text, source, audience, Optional.empty(), null);
+        }
+
+        public PlayerSaid(
+                UUID playerUuid,
+                String playerName,
+                String text,
+                Source source,
+                Audience audience,
+                Optional<UtteranceReferent> referent) {
+            this(playerUuid, playerName, text, source, audience, referent, null);
         }
 
         public PlayerSaid(
@@ -92,7 +110,7 @@ public sealed interface BrainEvent {
                 Source source,
                 Audience audience,
                 UtteranceReferent referent) {
-            this(playerUuid, playerName, text, source, audience, Optional.ofNullable(referent));
+            this(playerUuid, playerName, text, source, audience, Optional.ofNullable(referent), null);
         }
 
         @Override

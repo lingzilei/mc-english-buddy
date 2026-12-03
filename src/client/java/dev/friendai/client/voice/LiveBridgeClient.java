@@ -3,6 +3,7 @@ package dev.friendai.client.voice;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.turn.LiveVoiceTurn;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.foundation.text.UserMessage;
 import java.net.URI;
@@ -24,6 +25,8 @@ final class LiveBridgeClient {
     private static final int FAILED_POLL_LIMIT = 34;
     private static final long RENEW_MS = 2_000;
     private static final int MAX_STATUS_BYTES = 4096;
+    private static final int MAX_TAKE_BYTES = 16 * 1024;
+    private static final int MAX_RESULT_CODE_POINTS = 2000;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
 
     private enum Phase {
@@ -43,6 +46,11 @@ final class LiveBridgeClient {
     private final String token;
     private final Consumer<Boolean> suppressLocalPlayback;
     private CompletableFuture<HttpResponse<String>> pending;
+    private CompletableFuture<HttpResponse<String>> supervisorTake;
+    private long nextSupervisorPoll;
+    /** The server thread checks the same generation again before admitting the order or handing back a result. */
+    private volatile long liveGeneration;
+
     private long nextPoll;
     private long renewAt;
     private long failedSince = Long.MIN_VALUE;
@@ -120,6 +128,62 @@ final class LiveBridgeClient {
         body.addProperty("sequence", ++gameContextSequence);
         body.addProperty("summary", summary);
         publish("/game-context", body, "context update");
+    }
+
+    void takeSupervisor(long now, Consumer<LiveSupervisorRequest> receive) {
+        long expected = liveGeneration;
+        if (expected == 0) return;
+        if (supervisorTake != null) {
+            if (!supervisorTake.isDone()) return;
+            var finished = supervisorTake;
+            supervisorTake = null;
+            readSupervisorTake(finished, expected, receive);
+        }
+        if (now < nextSupervisorPoll) return;
+        nextSupervisorPoll = now + POLL_MS;
+        JsonObject body = new JsonObject();
+        body.addProperty("generation", expected);
+        supervisorTake = http.sendAsync(
+                request("/supervisor-take")
+                        .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                        .build(),
+                HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_TAKE_BYTES));
+    }
+
+    private void readSupervisorTake(
+            CompletableFuture<HttpResponse<String>> finished, long expected, Consumer<LiveSupervisorRequest> receive) {
+        LiveSupervisorRequest taken;
+        try {
+            HttpResponse<String> response = finished.join();
+            if (response.statusCode() != 200) {
+                if (response.statusCode() != 409) LOGGER.debug("A live voice game request could not be taken.");
+                return;
+            }
+            taken = LiveSupervisorRequest.read(
+                    response.body(),
+                    () -> liveGeneration == expected,
+                    (id, result) -> publishSupervisorResult(expected, id, result));
+        } catch (CompletionException | JsonParseException | IllegalArgumentException | IllegalStateException invalid) {
+            LOGGER.debug("A live voice game request could not be read.");
+            return;
+        }
+        if (taken != null) receive.accept(taken);
+    }
+
+    private void publishSupervisorResult(long expected, String id, LiveVoiceTurn.Result result) {
+        if (liveGeneration != expected) return;
+        String text = result.text().strip();
+        boolean hasText = !text.isEmpty();
+        if (!hasText) text = "The game provided no reply. Check the game chat before repeating that request.";
+        if (text.codePointCount(0, text.length()) > MAX_RESULT_CODE_POINTS) {
+            text = text.substring(0, text.offsetByCodePoints(0, MAX_RESULT_CODE_POINTS - 1)) + "…";
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("generation", expected);
+        body.addProperty("id", id);
+        body.addProperty("status", result.succeeded() && hasText ? "completed" : "failed");
+        body.addProperty("text", text);
+        publish("/supervisor-result", body, "reply");
     }
 
     private void publish(String path, JsonObject body, String event) {
@@ -248,7 +312,7 @@ final class LiveBridgeClient {
         return value.getAsBoolean();
     }
 
-    private static String requiredString(JsonObject status, String name) {
+    static String requiredString(JsonObject status, String name) {
         var value = status.get(name);
         if (value == null
                 || !value.isJsonPrimitive()
@@ -270,6 +334,13 @@ final class LiveBridgeClient {
 
     private void show(Phase next, String caption) {
         phase = next;
+        if (isLive()) {
+            liveGeneration = generation;
+        } else if (liveGeneration != 0) {
+            liveGeneration = 0;
+            supervisorTake = null;
+            nextSupervisorPoll = 0;
+        }
         boolean occupied = audioMayStillBeActive();
         suppressLocalPlayback.accept(occupied);
         if (occupied) {

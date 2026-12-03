@@ -11,6 +11,8 @@ import dev.friendai.features.speech.live.VoiceShortcut;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
+import dev.friendai.server.net.VoiceTranscriptHandler;
+import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -167,6 +169,7 @@ public final class PushToTalkHandler {
         }
         live.tick(now);
         boolean liveReady = playable && live.isLive();
+        if (liveReady) live.takeSupervisor(now, request -> submitLiveTranscript(mc, request));
         String warning = liveGameAlerts.observe(mc.player, liveReady, now);
         if (warning != null) live.publishWarning(warning);
         liveGameContext.update(
@@ -178,6 +181,22 @@ public final class PushToTalkHandler {
             waitingForLocal = false;
             onPressed(mc);
         }
+    }
+
+    private static void submitLiveTranscript(Minecraft mc, LiveSupervisorRequest request) {
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return;
+        var playerId = mc.player.getUUID();
+        server.execute(() -> {
+            if (!request.leaseIsCurrent().getAsBoolean()) return;
+            var player = server.getPlayerList().getPlayer(playerId);
+            var runtime = ServerRuntimeRegistry.find(server);
+            if (player == null || !server.isSingleplayerOwner(player.nameAndId()) || runtime.isEmpty()) {
+                request.turn().fail("The owner is no longer connected to the local game.");
+                return;
+            }
+            VoiceTranscriptHandler.handleDelegated(runtime.get(), player, request.text(), request.turn());
+        });
     }
 
     private CompletableFuture<byte[]> discardLocal() {

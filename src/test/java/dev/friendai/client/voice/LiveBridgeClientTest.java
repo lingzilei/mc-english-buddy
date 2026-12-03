@@ -6,8 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import dev.friendai.agent.turn.LiveVoiceTurn;
 import dev.friendai.testutil.MockHttpServer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 
 class LiveBridgeClientTest {
@@ -129,6 +134,113 @@ class LiveBridgeClientTest {
                             .filter(r -> r.path().equals("/game-context"))
                             .count());
         }
+    }
+
+    @Test
+    void supervisorOnlyTakesAndReturnsForTheConfirmedLease() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var taken = new ArrayList<LiveSupervisorRequest>();
+            client.takeSupervisor(0, taken::add);
+            server.enqueue(200, """
+                    {"phase":"connecting","requested":true,"generation":7,"mic_released":false}
+                    """);
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":7,"mic_released":false}
+                    """);
+            client.open(0);
+            client.takeSupervisor(0, taken::add);
+            await(() -> {
+                client.tick(300);
+                return client.isLive();
+            });
+            server.enqueue(200, """
+                    {"request":{"id":"item_game_17","text":"跟着我","context":[{"role":"assistant","text":"Let's go to the cave."}]}}
+                    """);
+            await(() -> {
+                client.takeSupervisor(300, taken::add);
+                return !taken.isEmpty();
+            });
+            assertEquals(3, server.requests().size());
+            var take = server.requests().getLast();
+            assertEquals("POST", take.method());
+            assertEquals("/supervisor-take", take.path());
+            assertEquals("Bearer test-control-token", take.header("Authorization"));
+            assertEquals(
+                    7,
+                    JsonParser.parseString(take.body())
+                            .getAsJsonObject()
+                            .get("generation")
+                            .getAsInt());
+            assertEquals("跟着我", taken.getFirst().text());
+            assertEquals(
+                    List.of(new LiveVoiceTurn.Line("assistant", "Let's go to the cave.")),
+                    taken.getFirst().turn().context());
+
+            server.enqueue(200, "{\"accepted\":true}");
+            taken.getFirst().turn().respond(new LiveVoiceTurn.Result(true, "Following you."));
+            await(() -> server.requests().size() == 4);
+            var reply = server.requests().getLast();
+            assertEquals("/supervisor-result", reply.path());
+            assertEquals("Bearer test-control-token", reply.header("Authorization"));
+            assertEquals(JsonParser.parseString("""
+                    {"generation":7,"id":"item_game_17","status":"completed","text":"Following you."}
+                    """), JsonParser.parseString(reply.body()));
+
+            server.enqueue(200, """
+                    {"phase":"idle","requested":false,"generation":7,"mic_released":true}
+                    """);
+            client.close();
+            assertFalse(taken.getFirst().leaseIsCurrent().getAsBoolean());
+            client.takeSupervisor(600, taken::add);
+            await(() -> server.requests().size() >= 5);
+            assertEquals(
+                    List.of("/control", "/status", "/supervisor-take", "/supervisor-result", "/control"),
+                    server.requests().stream()
+                            .map(MockHttpServer.RecordedRequest::path)
+                            .toList());
+        }
+    }
+
+    @Test
+    void closingLiveDiscardsARequestAlreadyInFlight() throws InterruptedException {
+        try (var server = new MockHttpServer()) {
+            var client = new LiveBridgeClient(server.baseUri(), "test-control-token", ignored -> {});
+            var taken = new ArrayList<LiveSupervisorRequest>();
+            server.enqueue(200, """
+                    {"phase":"live","requested":true,"generation":9,"mic_released":false}
+                    """);
+            client.open(0);
+            await(() -> {
+                client.tick(0);
+                return client.isLive();
+            });
+            server.enqueueDelayed(200, """
+                    {"request":{"id":"item_old","text":"Stop.","context":[]}}
+                    """.getBytes(StandardCharsets.UTF_8), 250);
+            client.takeSupervisor(0, taken::add);
+            await(() -> server.requests().size() == 2);
+            server.enqueue(200, """
+                    {"phase":"idle","requested":false,"generation":9,"mic_released":true}
+                    """);
+            client.close();
+            await(() -> {
+                client.tick(0);
+                return !client.audioMayStillBeActive();
+            });
+            Thread.sleep(300);
+            client.takeSupervisor(300, taken::add);
+            assertEquals(List.of(), taken);
+            assertEquals(3, server.requests().size());
+        }
+    }
+
+    private static void await(BooleanSupplier condition) throws InterruptedException {
+        for (int attempt = 0; attempt < 120; attempt++) {
+            if (condition.getAsBoolean()) return;
+            Thread.sleep(10);
+        }
+        assertTrue(condition.getAsBoolean(), "Timed out waiting for the loopback bridge");
     }
 
     @Test

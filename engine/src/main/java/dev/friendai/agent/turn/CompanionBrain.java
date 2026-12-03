@@ -185,6 +185,10 @@ public final class CompanionBrain {
     private long turnSeq;
     /** Who the current player line was meant for; event-only turns speak nearby. */
     private Audience turnAudience = Audience.NEARBY;
+
+    private LiveVoiceTurn liveVoice;
+    private Message liveVoiceMessage;
+    private String liveVoiceReply;
     /** The event that opened the running turn, so a silent answer can be replaced by a line the mod knows. */
     private BrainEvent turnEvent;
     /** The memory query for this turn: what the player said, or for a recovery the goal and its blocker. */
@@ -520,7 +524,14 @@ public final class CompanionBrain {
         skillSession = SkillTurnSession.NONE;
         activePrincipal = null;
         turnReferent = Optional.empty();
-        queue.removeIf(event -> !(event instanceof BrainEvent.LocalNote));
+        queue.removeIf(event -> {
+            if (event instanceof BrainEvent.PlayerSaid said && said.liveVoice() != null) {
+                speakSafely(
+                        "queued live voice cancellation",
+                        () -> said.liveVoice().fail("The game request was cancelled."));
+            }
+            return !(event instanceof BrainEvent.LocalNote);
+        });
         recentRoutineNotice = null;
         turnPlanIds.clear();
         turnGoalIds.clear();
@@ -904,7 +915,14 @@ public final class CompanionBrain {
             }
             return;
         }
-        UUID principal = principalOf(queue.peekFirst());
+        BrainEvent first = queue.peekFirst();
+        UUID principal = principalOf(first);
+        liveVoice = first instanceof BrainEvent.PlayerSaid said ? said.liveVoice() : null;
+        List<BrainEvent> batch = liveVoice == null ? takeBatch(principal) : List.of(queue.removeFirst());
+        startTurn(principal, batch);
+    }
+
+    private List<BrainEvent> takeBatch(UUID principal) {
         // A turn never mixes a public line with a private one: a private voice line and a later typed line of the
         // same player start separate turns, so a public request cannot repeat what was whispered to the companion.
         boolean privateBatch = queue.stream()
@@ -920,7 +938,8 @@ public final class CompanionBrain {
             BrainEvent event = queuedEvents.next();
             if (principalOf(event).equals(principal)) {
                 // A settled exchange separates the questions before it from the follow-up that can refer to it.
-                if (event instanceof BrainEvent.LocalNote) break;
+                if (event instanceof BrainEvent.LocalNote
+                        || event instanceof BrainEvent.PlayerSaid said && said.liveVoice() != null) break;
                 if (event instanceof BrainEvent.PlayerSaid said
                         && !said.audience().broadcast() != privateBatch) {
                     continue;
@@ -929,6 +948,10 @@ public final class CompanionBrain {
                 queuedEvents.remove();
             }
         }
+        return batch;
+    }
+
+    private void startTurn(UUID principal, List<BrainEvent> batch) {
         String name = "";
         turnPlayerTexts.clear();
         turnReferent = Optional.empty();
@@ -1108,7 +1131,9 @@ public final class CompanionBrain {
         for (BrainEvent event : batch) {
             observe(o -> o.onEvent(event));
         }
-        memory.add(Message.user(lines));
+        Message currentMessage = Message.user(lines);
+        liveVoiceMessage = liveVoice == null ? null : currentMessage;
+        memory.add(currentMessage);
         step = 0;
         plannerNote = approvalNote;
         if (!approvalNote.isEmpty()) {
@@ -1364,11 +1389,17 @@ public final class CompanionBrain {
             requestStep(gen);
             return;
         }
+        PlannerInput plannerInput = input.get();
+        if (liveVoice != null && !liveVoice.context().isEmpty()) {
+            List<String> dialogue = new ArrayList<>(plannerInput.dialogue());
+            dialogue.add(liveVoice.quotedContext());
+            plannerInput = plannerInput.withEvidence(dialogue, plannerInput.remembered());
+        }
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(subject, 1, "request", "", -1L, 0L)));
         long started = System.nanoTime();
         CompletableFuture<PlanProposal> future;
         try {
-            future = plannerPort.propose(input.get(), () -> gen != generation);
+            future = plannerPort.propose(plannerInput, () -> gen != generation);
         } catch (RuntimeException e) {
             future = CompletableFuture.failedFuture(e);
         }
@@ -1509,6 +1540,7 @@ public final class CompanionBrain {
             plannerNote = "";
             LlmGateway active = turnDialogue == null ? gateway.get() : turnDialogue;
             List<Message> history = memory.snapshot();
+            if (liveVoice != null) liveVoice.quoteInRequest(history, liveVoiceMessage);
             if (turnDialogue != null) {
                 system = new dev.friendai.agent.llm.model.SystemPrompt(
                         system.stable(),
@@ -1666,6 +1698,7 @@ public final class CompanionBrain {
                 || !streamInFlight
                 || !thinking
                 || !turnSpeechAllowed
+                || liveVoice != null
                 || hasPendingFailure()
                 || decision.mode() != TurnMode.CHAT
                 || speechPolicy == null
@@ -1745,6 +1778,12 @@ public final class CompanionBrain {
      * cleanup outside this method, so a failed delivery cannot skip them.
      */
     private void deliverSpeech(String spoken, String raw) {
+        if (liveVoice != null) {
+            speakSafely("reply", () -> speaker.sayChat(spoken, turnAudience, turnCaller.uuid()));
+            // An admitted tool call can produce an interim chat line before its final result.
+            liveVoiceReply = spoken;
+            return;
+        }
         if (!streamedTurn) {
             speakSafely("reply", () -> speaker.say(spoken, turnAudience, turnCaller.uuid()));
             return;
@@ -1955,6 +1994,7 @@ public final class CompanionBrain {
                     "plan queued",
                     () -> speaker.say(UserMessage.of("friendai.agent.plan_queued"), turnAudience, turnCaller.uuid()));
             observe(o -> o.onDirectLine("friendai.agent.plan_queued"));
+            if (liveVoice != null) liveVoiceReply = "The plan is queued.";
             turnReplyDelivered = true;
             endTurn();
             return;
@@ -2203,6 +2243,27 @@ public final class CompanionBrain {
         }
         turnEndReported = true;
         observe(o -> o.onTurnEnd(turnSeq, outcome));
+        if (liveVoice != null) {
+            settleLiveVoice(outcome);
+        }
+    }
+
+    private void settleLiveVoice(String outcome) {
+        LiveVoiceTurn settled = liveVoice;
+        String reply = liveVoiceReply;
+        liveVoice = null;
+        liveVoiceMessage = null;
+        liveVoiceReply = null;
+        if (reply != null && outcome.equals("delivered")) {
+            speakSafely("live voice result", () -> settled.answer(reply));
+            return;
+        }
+        String failure = switch (outcome) {
+            case "cancelled" -> "The game request was cancelled.";
+            case "superseded" -> "The game request was replaced by a newer request.";
+            default -> "The game provided no further reply. Check the game chat before repeating that request.";
+        };
+        speakSafely("live voice result", () -> settled.fail(failure));
     }
 
     /**

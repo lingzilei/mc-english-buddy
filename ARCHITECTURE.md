@@ -450,6 +450,12 @@ The client captures audio only while push-to-talk is held, resolves the selected
 
 The single-player Live shortcut reuses its loopback voice lease to send a bounded English gameplay snapshot. The client samples loaded world facts at most twice a second while Live is ready and publishes immediately on the first sample, a day/night or location change, damage or an approaching hostile, and otherwise every 20 seconds. The snapshot includes health, food, held items, nearby creature types, observable actions of the player's own companion and up to two fresh lines of local game chat. Companion activity comes from existing entity state, so the client never requests the server's task queue. The bridge keeps only the latest snapshot for that voice generation and delivers it as silent background for future voice turns.
 
+### Live voice delegation
+
+The confirmed Live lease lets the browser delegate a game question or order to the integrated server. `LiveBridgeClient` takes requests from `POST /supervisor-take` through the existing asynchronous loopback client about every 300 ms while Live is ready. The client resolves its local player on that same integrated server. The active lease still has to match when the server thread receives the request. Ordinary and remote multiplayer clients continue to use the existing speech request protocol.
+
+`VoiceTranscriptHandler` applies the same transcript checks, rate gate and routing as push-to-talk. A delegated line can only reach the owner's own companion. The original words drive exact local orders, brain routing and skill selection. A bounded excerpt of recent Live chat travels as quoted context for the current model turn. The reply belongs to one private turn in the same conversation history, including answers from the native order path. Interim lines appear in game chat. When the turn settles, the final grounded reply goes through `POST /supervisor-result` with its original ID and generation. The whole delegated turn uses chat-only local delivery. Closing Live stops takes and drops late replies to that lease. The bridge can report progress after 25 seconds, then speak the eventual reply in the same generation. Already admitted work follows the game's existing cancellation rules.
+
 ### Speech output
 
 While the Live lease may own the audio output, `SpeechRuntime` stops its current playback and discards queued or late synthesis results. Only a fresh reply in the current session may speak after the lease releases audio.

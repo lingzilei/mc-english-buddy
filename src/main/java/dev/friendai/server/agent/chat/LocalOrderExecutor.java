@@ -30,9 +30,13 @@ public final class LocalOrderExecutor {
         ToolResult result = runtime.sessions().runTool(owner, parsed.get(), caller, line.source());
         sender.sendSystemMessage(message(tool, result, caller));
         String reply = acknowledgement(tool, caller.access(), result.error());
+        if (line.liveVoice() != null && reply.isEmpty()) reply = result.content();
         if (!reply.isEmpty()) {
             runtime.sessions().recordLocalExchange(owner, line, caller.access(), reply);
-            if (line.source() == BrainEvent.Source.VOICE) {
+            if (line.liveVoice() != null) {
+                if (result.error()) line.liveVoice().fail(reply);
+                else line.liveVoice().answer(reply);
+            } else if (line.source() == BrainEvent.Source.VOICE) {
                 CompanionSpeaker.speakLocalOrder(
                         runtime,
                         sender,
@@ -42,6 +46,8 @@ public final class LocalOrderExecutor {
                         runtime.config().chat.nearbyRadius(),
                         owner.equals(sender.getUUID()));
             }
+        } else if (line.liveVoice() != null) {
+            line.liveVoice().fail("The game provided no result. Check the game chat before repeating that request.");
         }
         return true;
     }

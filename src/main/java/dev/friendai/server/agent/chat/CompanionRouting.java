@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.agent.turn.LiveVoiceTurn;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.conversation.*;
 import dev.friendai.infrastructure.config.ServerConfig;
@@ -57,6 +58,17 @@ public final class CompanionRouting {
             String text,
             BrainEvent.Source source,
             Audience audience) {
+        deliver(runtime, sender, owner, text, source, audience, null);
+    }
+
+    public static void deliver(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            String text,
+            BrainEvent.Source source,
+            Audience audience,
+            LiveVoiceTurn live) {
         String name = sender.getName().getString();
         runtime.memory().book(owner).touch(sender.getUUID(), name, System.currentTimeMillis());
         if (sender.getUUID().equals(owner)) {
@@ -68,12 +80,7 @@ public final class CompanionRouting {
             runtime.socialDirector().guestSpoke(owner);
         }
         var line = new BrainEvent.PlayerSaid(
-                sender.getUUID(),
-                name,
-                text,
-                source,
-                audience,
-                OwnerFocusBuilder.capture(sender).orElse(null));
+                sender.getUUID(), name, text, source, audience, OwnerFocusBuilder.capture(sender), live);
         if (!LocalOrderExecutor.tryRun(runtime, sender, owner, line)) {
             runtime.sessions().post(owner, line);
         }
