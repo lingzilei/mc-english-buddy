@@ -338,9 +338,31 @@ public sealed interface BrainEvent {
             return "[event] plan #" + planId + " needs a decision at job #" + jobId + " (" + toolName
                     + "): " + reason + "; "
                     + dev.friendai.execution.queue.QueueText.remainingSteps(remaining, remainingExact)
-                    + ". Use queue_edit to repair the plan."
+                    + (reportOnly ? "." : ". Use queue_edit to repair the plan.")
                     + withExtra(extra)
                     + workResult.map(work -> " " + work.compact()).orElse("");
+        }
+    }
+
+    /** An owner-only report that needs wording but cannot start work. A reminder is only valid while the wait lasts. */
+    record BlockerNotice(String diagnostic, String reason, java.util.function.BooleanSupplier stillWaiting)
+            implements BrainEvent {
+        public BlockerNotice(String diagnostic, String reason) {
+            this(diagnostic, reason, null);
+        }
+
+        public boolean current() {
+            return stillWaiting == null || stillWaiting.getAsBoolean();
+        }
+
+        @Override
+        public String toPromptLine() {
+            String request = stillWaiting == null
+                    ? "Explain the blocker in one short, friendly line in your persona's reply language."
+                    : "Gently remind the player once, in fresh wording, that you still need their help deciding.";
+            return diagnostic + "\n" + request
+                    + " Use simple words. Ask one specific question if a decision is needed."
+                    + " Keep all plan and job numbers, tool names, and raw diagnostics out of the reply.";
         }
     }
 

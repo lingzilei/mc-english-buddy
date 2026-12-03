@@ -1657,6 +1657,26 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             }
 
             @Override
+            public void onPlanDecisionReminder(
+                    long planId,
+                    long jobId,
+                    String goal,
+                    String reason,
+                    java.util.function.BooleanSupplier stillWaiting) {
+                postFromSession(
+                        session,
+                        companion,
+                        owner,
+                        new BrainEvent.BlockerNotice(
+                                "[event] plan #" + planId + " (" + goal + ") still needs a decision at job #" + jobId
+                                        + ": " + reason,
+                                reason,
+                                () -> isCurrent(session, companion)
+                                        && companion.owner().isPresent()
+                                        && stillWaiting.getAsBoolean()));
+            }
+
+            @Override
             public void onNotice(String text) {
                 postFromSession(session, companion, owner, new BrainEvent.WorldNotice(text));
             }

@@ -24,13 +24,14 @@ import org.junit.jupiter.api.Test;
 
 /**
  * One blocked job cannot spawn a chain of unrelated work: after the shared budget is spent the turn that carries
- * the next failure reports the blocker locally. A changed world fact or an explicit
+ * the next failure asks the event profile for a notice. A changed world fact or an explicit
  * owner line makes another attempt eligible, and unrelated news keeps its tools.
  */
 class CompanionBrainRecoveryIncidentTest {
     private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private FakeGateway gateway;
+    private FakeGateway events;
     private FakeToolExecutor tools;
     private RecordingSpeaker speaker;
     private ManualScheduler scheduler;
@@ -39,6 +40,7 @@ class CompanionBrainRecoveryIncidentTest {
     @BeforeEach
     void setUp() {
         gateway = new FakeGateway();
+        events = new FakeGateway();
         tools = new FakeToolExecutor();
         speaker = new RecordingSpeaker();
         scheduler = new ManualScheduler();
@@ -63,68 +65,77 @@ class CompanionBrainRecoveryIncidentTest {
         brain.post(new BrainEvent.TaskFinished(taskId, 1, 0, "excavate", false, "can't reach the ore", extra));
     }
 
+    private void armPauseNarration() {
+        brain.setEventsGateway(() -> events);
+        events.enqueue(text("I tried a couple of ways. Could you help me pick another spot?"));
+    }
+
     /** Drives the incident to its budget: the block plus two failed remedies. */
     private void spendTheIncident() {
+        armPauseNarration();
         gateway.enqueue(text("I will reach it another way."));
         gateway.enqueue(text("That did not work either."));
         postBlockedPlan();
         postFailedRemedy(1, "facts: +1 cobblestone");
         postFailedRemedy(2, "facts: +1 cobblestone");
+        brain.setEventsGateway(() -> null);
     }
 
     @Test
-    void exhaustedRecoveryReportsOnceWithoutAnotherModelRequest() {
+    void exhaustedRecoveryNarratesOnceWithoutAnotherRepairRequest() {
         spendTheIncident();
         postFailedRemedy(3, "facts: +1 cobblestone");
         postFailedRemedy(4, "facts: +1 cobblestone");
+
         assertEquals(2, gateway.requests.size());
-        assertEquals(1, speaker.messages.size());
-        assertEquals(
-                "friendai.companion.recovery_blocked",
-                speaker.messages.getFirst().key());
-        assertEquals(
-                List.of("target not reachable"), speaker.messages.getFirst().args());
+        assertEquals(1, events.requests.size());
+        assertTrue(events.requests.getFirst().tools().isEmpty());
+        assertTrue(lastUserText(events.requests.getFirst()).contains("target not reachable"));
+        assertEquals("I tried a couple of ways. Could you help me pick another spot?", speaker.said.getLast());
+        assertTrue(speaker.messages.isEmpty());
     }
 
     @Test
-    void theConfiguredLimitReportsTheBlockerWithoutAProviderCall() {
+    void theConfiguredLimitMakesOneSpeakingOnlyRequest() {
         brain.setAgentSettings(() ->
                 new AgentSettings(true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 24_000, 20, PlannerMode.OFF, 2, 0));
+        armPauseNarration();
         gateway.enqueue(text("I will reach it another way."));
         postBlockedPlan();
         postFailedRemedy(1, "facts: +1 cobblestone");
 
         assertEquals(1, gateway.requests.size());
         assertFalse(gateway.requests.getFirst().tools().isEmpty());
-        assertEquals(List.of("I will reach it another way."), speaker.said);
-        assertEquals(1, speaker.messages.size());
-        assertEquals(
-                "friendai.companion.recovery_blocked",
-                speaker.messages.getFirst().key());
-        assertEquals(
-                List.of("target not reachable"), speaker.messages.getFirst().args());
+        assertEquals(1, events.requests.size());
+        assertTrue(events.requests.getFirst().tools().isEmpty());
+        assertEquals(2, speaker.said.size());
+        assertTrue(speaker.messages.isEmpty());
         assertFalse(brain.isThinking());
     }
 
     @Test
-    void aReportOnlyBlockerUsesTheConfiguredCooldownWithoutSendingARequest() {
+    void aWaitUsesTheEventsProfileAndRespectsTheConfiguredCooldown() {
         brain.setAgentSettings(() ->
                 new AgentSettings(true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 24_000, 20, PlannerMode.AUTO, 2, 2));
-        var waiting = new BrainEvent.PlanBlocked(
-                7, "mine stone", 12, "mine_blocks", "waiting for a pickaxe", 5, true, "", Optional.empty(), true);
-        brain.post(waiting);
+        var events = new FakeGateway();
+        events.enqueue(text("We need a pickaxe first. Can you bring one?"));
+        events.enqueue(text("Could you grab a pickaxe for us?"));
+        brain.setEventsGateway(() -> events);
+
+        brain.post(waitingForPickaxe());
         scheduler.advance(1_999);
-        brain.post(waiting);
-        assertEquals(1, speaker.messages.size());
-        scheduler.advance(1);
-        brain.post(waiting);
-        assertEquals(2, speaker.messages.size());
-        assertEquals(
-                "friendai.companion.plan_waiting", speaker.messages.getFirst().key());
-        assertEquals(
-                List.of(7L, 12L, "waiting for a pickaxe"),
-                speaker.messages.getFirst().args());
+        brain.post(waitingForPickaxe());
+        assertEquals(1, events.requests.size());
+        assertEquals(List.of("We need a pickaxe first. Can you bring one?"), speaker.said);
+        assertTrue(events.requests.getFirst().tools().isEmpty());
+        assertTrue(lastUserText(events.requests.getFirst()).contains("waiting for a pickaxe"));
+        assertTrue(lastUserText(events.requests.getFirst()).contains("plan #7"));
         assertTrue(gateway.requests.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
+
+        scheduler.advance(1);
+        brain.post(waitingForPickaxe());
+        assertEquals(2, events.requests.size());
 
         gateway.enqueue(text("I will look for a route."));
         postBlockedPlan();
@@ -132,7 +143,29 @@ class CompanionBrainRecoveryIncidentTest {
     }
 
     @Test
-    void aTerminalBlockerDiscardsTheInFlightOrderWithoutRequestingAnotherAnswer() {
+    void aModelEchoCannotSpeakPlanOrJobNumbersOrTheVerbatimDiagnostic() {
+        var events = new FakeGateway();
+        events.enqueue(text("Plan #7 is waiting at job #12."));
+        events.enqueue(text("I'm still waiting for a pickaxe."));
+        brain.setEventsGateway(() -> events);
+        brain.post(waitingForPickaxe());
+        scheduler.advance(300_000);
+        brain.post(waitingForPickaxe());
+
+        assertEquals(2, events.requests.size());
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
+    }
+
+    private static BrainEvent.PlanBlocked waitingForPickaxe() {
+        return new BrainEvent.PlanBlocked(
+                7, "mine stone", 12, "mine_blocks", "waiting for a pickaxe", 5, true, "", Optional.empty(), true);
+    }
+
+    @Test
+    void aTerminalBlockerDiscardsTheInFlightOrderAndAsksTheEventsProfileToExplain() {
+        events.enqueue(text("I couldn't find anything safe to eat here. Can we look somewhere else?"));
+        brain.setEventsGateway(() -> events);
         var pending = gateway.enqueuePending();
         brain.post(new BrainEvent.PlayerSaid(OWNER, "Steve", "find some food", BrainEvent.Source.CHAT));
         var facts =
@@ -141,15 +174,18 @@ class CompanionBrainRecoveryIncidentTest {
         pending.complete(calls("I'll fetch more food.", call("try-again", "get_food")));
 
         assertEquals(1, gateway.requests.size());
-        assertEquals(1, speaker.messages.size());
-        assertEquals(List.of("no local food"), speaker.messages.getFirst().args());
-        assertTrue(speaker.said.isEmpty());
+        assertEquals(1, events.requests.size());
+        assertTrue(events.requests.getFirst().tools().isEmpty());
+        assertTrue(lastUserText(events.requests.getFirst()).contains("no local food"));
+        assertTrue(speaker.messages.isEmpty());
+        assertEquals(List.of("I couldn't find anything safe to eat here. Can we look somewhere else?"), speaker.said);
         assertTrue(tools.executed.isEmpty());
         assertFalse(brain.isThinking());
     }
 
     @Test
     void aSpentIncidentDoesNotRequestOrExecuteAnotherRemedy() {
+        armPauseNarration();
         gateway.enqueue(text("I will reach it another way."));
         gateway.enqueue(text("That did not work either."));
         gateway.enqueue(calls("[silent]", call("c1", "queue_add")));
@@ -159,7 +195,8 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(2, gateway.requests.size(), "the provider never receives the spent turn");
         assertTrue(tools.executed.isEmpty(), "the paused turn starts no work");
-        assertEquals(1, speaker.messages.size(), "the owner still hears what blocks it");
+        assertEquals(1, events.requests.size(), "the owner still hears what blocks it");
+        assertTrue(events.requests.getFirst().tools().isEmpty());
     }
 
     @Test
@@ -237,6 +274,25 @@ class CompanionBrainRecoveryIncidentTest {
 
         assertEquals(3, gateway.requests.size(), "a late event after a stop still starts one fresh turn");
         assertFalse(gateway.requests.get(2).tools().isEmpty(), "the stopped episode cannot gate the new one");
+    }
+
+    @Test
+    void aDecisionThatChangesWhileTheReminderIsInFlightSuppressesItsReply() {
+        var pending = events.enqueuePending();
+        brain.setEventsGateway(() -> events);
+        var stillWaiting = new java.util.concurrent.atomic.AtomicBoolean(true);
+        brain.post(new BrainEvent.BlockerNotice(
+                "[event] plan #7 still needs a decision at job #12: waiting for a pickaxe",
+                "waiting for a pickaxe",
+                stillWaiting::get));
+        assertEquals(1, events.requests.size());
+
+        stillWaiting.set(false);
+        pending.complete(text("Could you bring me a pickaxe when you have a moment?"));
+
+        assertTrue(speaker.said.isEmpty());
+        assertTrue(speaker.messages.isEmpty());
+        assertFalse(brain.isThinking());
     }
 
     private static String lastUserText(FakeGateway.Request request) {

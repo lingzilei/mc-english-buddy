@@ -8,10 +8,14 @@ import dev.friendai.execution.TaskDisposition;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /** Small deterministic rules for whether routine autonomous work needs an owner-facing line. */
 public final class CompanionSpeechPolicy {
     public static final long AUTHORITY_QUESTION_COOLDOWN_MILLIS = 5 * 60_000L;
+
+    private static final Pattern INTERNAL_NUMBER =
+            Pattern.compile("(?iu)[#＃№]\\s*\\p{Nd}+|(?:\\b(?:plan|job|task)\\s+(?:number\\s+)?|(?:计划|任务)\\s*)\\p{Nd}+");
 
     private CompanionSpeechPolicy() {}
 
@@ -46,12 +50,29 @@ public final class CompanionSpeechPolicy {
     static boolean isInformational(BrainEvent event, Predicate<String> namesTool) {
         return switch (event) {
             case BrainEvent.SocialOpening ignored -> true;
+            case BrainEvent.BlockerNotice ignored -> true;
             case BrainEvent.IdleNudge ignored -> true;
             case BrainEvent.WorldNotice notice -> !notice.requiresTools() && !namesTool.test(notice.text());
             case BrainEvent.TaskFinished task -> task.success() && !namesTool.test(task.extra());
             case BrainEvent.PlanFinished plan -> plan.success() && !namesTool.test(plan.extra());
             default -> false;
         };
+    }
+
+    /** Reject diagnostics in the completed reply before it reaches chat, speech or remembered dialogue. */
+    static boolean echoesBlocker(String text, List<? extends BrainEvent> events) {
+        for (BrainEvent event : events) {
+            String reason = switch (event) {
+                case BrainEvent.BlockerNotice notice -> notice.reason();
+                case BrainEvent.PlanBlocked blocked -> blocked.reason();
+                default -> null;
+            };
+            if (reason == null) continue;
+            if (INTERNAL_NUMBER.matcher(text).find()) return true;
+            String diagnostic = normalize(reason);
+            if (!diagnostic.isEmpty() && normalize(text).contains(diagnostic)) return true;
+        }
+        return false;
     }
 
     /** An unchanged authority blocker gets one owner-facing model turn per cooldown. */

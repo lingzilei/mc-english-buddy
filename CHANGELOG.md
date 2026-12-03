@@ -17,9 +17,12 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
-- Exact English and Chinese movement orders, routine progress, repeated goal checks and status-only blockers use local handling. Automatic recovery stops and reports the cause when it reaches its configured failure limit.
+- Exact English and Chinese movement orders, routine progress and repeated goal checks use local handling. Automatic recovery stops when it reaches its configured failure limit.
 
 ### Fixed
+
+- Plan waits and blockers are explained in the companion's own words, with one gentle follow-up when a decision is still needed.
+- Exact voice orders are acknowledged in the companion's language even when the game interface uses another language.
 
 - The companion's knockout notice simply reports the knockout. Automatic respawn looks for a safe spot near an online owner in the same dimension.
 

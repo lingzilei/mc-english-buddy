@@ -1284,6 +1284,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         queueDriver.advanceClock();
         reconcileRepairs();
         expireDeadlines();
+        if (queueDriver.queue().clock() % POLL_INTERVAL_TICKS == 0
+                && companion.owner().isPresent()) {
+            queueDriver.remindDecisions();
+        }
         boolean hasStructuredPlan = false;
         for (PlanRecord plan : queueDriver.queue().plans())
             if (plan.cursor() != null && !plan.cursor().stack().isEmpty()) {
@@ -1812,6 +1816,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             boolean reportOnly) {
         emit(sink ->
                 sink.onPlanBlocked(plan, goal, jobId, tool, reason, remaining, remainingExact, workResult, reportOnly));
+    }
+
+    void publishPlanDecisionReminder(PlanRecord plan, long jobId, String reason, BooleanSupplier stillWaiting) {
+        emit(sink -> sink.onPlanDecisionReminder(plan.id(), jobId, plan.goal(), reason, stillWaiting));
     }
 
     void publishPlanFinished(

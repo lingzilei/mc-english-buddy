@@ -385,12 +385,14 @@ public final class CompanionBrain {
             // Keep a related failure available to invalidate the in-flight order's obsolete answer.
             if (!thinking || !isRelevantFailure(e)) {
                 observe(o -> o.onEventDropped(e, EventDropReasons.RECOVERY_LIMIT));
+                maybeStartTurn();
                 return;
             }
         }
         if (reportWithoutRepair(e, observedWait)) {
             // An in-flight answer must not announce success for a task that already stopped.
             if (thinking && isRelevantFailure(e)) queue.addLast(e);
+            maybeStartTurn();
             return;
         }
         if (!CompanionSpeechPolicy.needsModelTurn(e)) {
@@ -468,20 +470,14 @@ public final class CompanionBrain {
     private boolean reportWithoutRepair(BrainEvent event, boolean observedWait) {
         var blocker = terminalWithoutRepair(event);
         if (!observedWait && blocker.isEmpty()) return false;
-        if (event instanceof BrainEvent.PlanBlocked blocked) {
-            String key = blocked.planId() + ":" + blocked.jobId() + ":"
-                    + CompanionSpeechPolicy.authorityQuestionKey(blocked);
-            if (canReportBlocker(key)) {
-                observe(o -> o.onEvent(blocked));
-                reportOwnerStatus(UserMessage.of(
-                        "friendai.companion.plan_waiting", blocked.planId(), blocked.jobId(), blocked.reason()));
-            } else {
-                observe(o -> o.onEventDropped(blocked, EventDropReasons.AUTHORITY_COOLDOWN));
-            }
-        } else if (canReportBlocker("outcome:" + blocker.orElseThrow().blocker())) {
-            observe(o -> o.onEvent(event));
-            reportOwnerStatus(UserMessage.of(
-                    "friendai.companion.recovery_blocked", blocker.orElseThrow().blocker()));
+        String reason = event instanceof BrainEvent.PlanBlocked blocked
+                ? blocked.reason()
+                : blocker.orElseThrow().blocker();
+        String key = event instanceof BrainEvent.PlanBlocked blocked
+                ? CompanionSpeechPolicy.authorityQuestionKey(blocked)
+                : "outcome:" + reason;
+        if (canReportBlocker(key)) {
+            queue.addLast(new BrainEvent.BlockerNotice(event.toPromptLine(), reason));
         } else {
             observe(o -> o.onEventDropped(event, EventDropReasons.AUTHORITY_COOLDOWN));
         }
@@ -1012,6 +1008,10 @@ public final class CompanionBrain {
             return;
         }
         drainLocalNotes();
+        while (queue.peekFirst() instanceof BrainEvent.BlockerNotice notice && !notice.current()) {
+            queue.removeFirst();
+            drainLocalNotes();
+        }
         if (queue.isEmpty()) {
             return;
         }
@@ -1031,7 +1031,9 @@ public final class CompanionBrain {
         BrainEvent first = queue.peekFirst();
         UUID principal = principalOf(first);
         liveVoice = first instanceof BrainEvent.PlayerSaid said ? said.liveVoice() : null;
-        List<BrainEvent> batch = liveVoice == null ? takeBatch(principal) : List.of(queue.removeFirst());
+        List<BrainEvent> batch = liveVoice != null || first instanceof BrainEvent.BlockerNotice
+                ? List.of(queue.removeFirst())
+                : takeBatch(principal);
         startTurn(principal, batch);
     }
 
@@ -1040,7 +1042,8 @@ public final class CompanionBrain {
         // same player start separate turns, so a public request cannot repeat what was whispered to the companion.
         boolean privateBatch = queue.stream()
                 .filter(event -> principalOf(event).equals(principal))
-                .takeWhile(event -> !(event instanceof BrainEvent.LocalNote))
+                .takeWhile(
+                        event -> !(event instanceof BrainEvent.LocalNote || event instanceof BrainEvent.BlockerNotice))
                 .filter(event -> event instanceof BrainEvent.PlayerSaid)
                 .findFirst()
                 .map(event -> !((BrainEvent.PlayerSaid) event).audience().broadcast())
@@ -1052,6 +1055,7 @@ public final class CompanionBrain {
             if (principalOf(event).equals(principal)) {
                 // A settled exchange separates the questions before it from the follow-up that can refer to it.
                 if (event instanceof BrainEvent.LocalNote
+                        || event instanceof BrainEvent.BlockerNotice
                         || event instanceof BrainEvent.PlayerSaid said && said.liveVoice() != null) break;
                 if (event instanceof BrainEvent.PlayerSaid said
                         && !said.audience().broadcast() != privateBatch) {
@@ -1068,7 +1072,8 @@ public final class CompanionBrain {
         String name = "";
         turnPlayerTexts.clear();
         turnReferent = Optional.empty();
-        turnAudience = socialDelivery == null ? Audience.NEARBY : Audience.PRIVATE;
+        boolean blockerNotice = batch.getFirst() instanceof BrainEvent.BlockerNotice;
+        turnAudience = socialDelivery != null || blockerNotice ? Audience.PRIVATE : Audience.NEARBY;
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.PlayerSaid said) {
                 name = said.playerName();
@@ -1163,12 +1168,12 @@ public final class CompanionBrain {
                                 event, text -> !groupsNamedIn(text).isEmpty()));
         socialTurn = (eventSpeech == null || eventProfileTurn) && isChatterOnly(batch);
         turnSpeechGateway = eventProfileTurn ? eventSpeech : selectDialogue();
-        if (turnSpeechGateway != null || socialDelivery != null) {
+        if (turnSpeechGateway != null || socialDelivery != null || blockerNotice) {
             decision = new RouteDecision(
-                    TurnMode.CHAT,
+                    blockerNotice && !eventProfileTurn ? TurnMode.EVENT : TurnMode.CHAT,
                     Set.of(),
                     PlanningDecision.none("reply without game actions"),
-                    eventProfileTurn ? "event profile" : "dialogue profile");
+                    eventProfileTurn ? "event profile" : blockerNotice ? "blocker notice" : "dialogue profile");
         }
         observe(o -> o.onRouteDecision(decision));
         proposalTurn = decision.planning().proposeOnly();
@@ -1332,7 +1337,7 @@ public final class CompanionBrain {
     }
 
     private boolean wordsOnly() {
-        return turnSpeechGateway != null || socialTurn;
+        return turnSpeechGateway != null || socialTurn || turnEvent instanceof BrainEvent.BlockerNotice;
     }
 
     /**
@@ -1423,6 +1428,7 @@ public final class CompanionBrain {
     private boolean isRelevantFailure(BrainEvent event) {
         // A speaking-only event turn cannot take on a repair. The queued failure starts its own turn.
         if (eventProfileTurn
+                || turnEvent instanceof BrainEvent.BlockerNotice
                 || !(event instanceof BrainEvent.TaskFinished task)
                 || task.success()
                 || !task.disposition().failure()
@@ -1660,7 +1666,7 @@ public final class CompanionBrain {
                     ? List.of()
                     : proposalTools(catalog.filter(specs, groups, decision.mode() == TurnMode.CHAT));
             // ReplyGuard sanitizes internal names across the full registry, even when routing hid a schema.
-            turnToolNames = wordsOnly
+            turnToolNames = wordsOnly && !(turnEvent instanceof BrainEvent.BlockerNotice)
                     ? java.util.Set.of()
                     : specs.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             dev.friendai.agent.llm.model.SystemPrompt system = buildSystemPrompt(plannerNote);
@@ -1668,10 +1674,16 @@ public final class CompanionBrain {
             LlmGateway active = turnSpeechGateway == null ? gateway.get() : turnSpeechGateway;
             List<Message> history = memory.snapshot();
             if (liveVoice != null) liveVoice.quoteInRequest(history, liveVoiceMessage);
-            if (turnSpeechGateway != null) {
+            if (turnSpeechGateway != null || turnEvent instanceof BrainEvent.BlockerNotice) {
                 system = new dev.friendai.agent.llm.model.SystemPrompt(
                         system.stable(), system.volatileText() + speechProfileInstructions());
                 history = dialogueHistory(history);
+            }
+            if (speechEvents.stream().anyMatch(BrainEvent.PlanBlocked.class::isInstance)) {
+                system = new dev.friendai.agent.llm.model.SystemPrompt(
+                        system.stable(),
+                        system.volatileText() + "\nIf you explain a blocker, use simple words in your persona's"
+                                + " reply language. Keep plan and job numbers, tool names and raw diagnostics private.");
             }
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
             // must never overflow the provider and fail after a paid round trip.
@@ -1749,6 +1761,10 @@ public final class CompanionBrain {
     }
 
     private String speechProfileInstructions() {
+        if (turnEvent instanceof BrainEvent.BlockerNotice) {
+            return "\n\nThis is a private update for the owner. Explain what happened kindly and briefly. "
+                    + "Do not repeat diagnostics or identifiers. You have no game controls.";
+        }
         if (socialDelivery != null) {
             return "\n\nThis turn is conversation only. Make one short, natural, grounded remark, "
                     + "or stay silent. You have no game controls.";
@@ -1846,6 +1862,7 @@ public final class CompanionBrain {
                 || !thinking
                 || !turnSpeechAllowed
                 || socialDelivery != null
+                || turnEvent instanceof BrainEvent.BlockerNotice
                 || liveVoice != null
                 || hasPendingFailure()
                 || decision.mode() != TurnMode.CHAT
@@ -2013,7 +2030,8 @@ public final class CompanionBrain {
         if (response != null) {
             observe(o -> o.onResponse(response));
         }
-        if (socialDelivery != null && !socialDelivery.getAsBoolean()) {
+        if ((socialDelivery != null && !socialDelivery.getAsBoolean())
+                || (turnEvent instanceof BrainEvent.BlockerNotice notice && !notice.current())) {
             endTurn();
             return;
         }
@@ -2044,6 +2062,8 @@ public final class CompanionBrain {
         if (!raw.isBlank()) {
             if (!turnSpeechAllowed) {
                 suppressed = "policy";
+            } else if (CompanionSpeechPolicy.echoesBlocker(raw, speechEvents)) {
+                suppressed = "blocker_diagnostics";
             } else {
                 ReplyGuard.Filtered filtered =
                         ReplyGuard.filterDetailed(raw, coordinatesAllowed(), recentSpeech(), turnToolNames);
@@ -2427,15 +2447,14 @@ public final class CompanionBrain {
     }
 
     private void reportRecoveryPause() {
-        incidents
-                .takePauseReport()
-                .ifPresent(incident ->
-                        reportOwnerStatus(UserMessage.of("friendai.companion.recovery_blocked", incident.detail())));
-    }
-
-    private void reportOwnerStatus(UserMessage message) {
-        speakSafely("owner status", () -> speaker.say(message));
-        observe(o -> o.onDirectLine(message.key()));
+        incidents.takePauseReport().ifPresent(incident -> {
+            if (canReportBlocker("recovery:" + incident.detail())) {
+                queue.addLast(new BrainEvent.BlockerNotice(
+                        "[event] automatic recovery stopped for plan #" + incident.planId() + " at job #"
+                                + incident.jobId() + ": " + incident.detail(),
+                        incident.detail()));
+            }
+        });
     }
 
     /**

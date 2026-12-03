@@ -572,7 +572,7 @@ public final class TerminalPrerequisiteTests {
         dev.friendai.server.configuration.ServerSettings[] current = {
             new dev.friendai.server.configuration.ServerSettings(
                     new dev.friendai.execution.settings.TaskRuntimeSettings(
-                            300, 4, 1, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                            300, 4, 1, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120, 300),
                     null,
                     null,
                     null,
@@ -600,7 +600,7 @@ public final class TerminalPrerequisiteTests {
         // The owner raises the job limit: the same blocked step now gets its remedy on a later poll.
         current[0] = new dev.friendai.server.configuration.ServerSettings(
                 new dev.friendai.execution.settings.TaskRuntimeSettings(
-                        300, 4, 2, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                        300, 4, 2, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120, 300),
                 null,
                 null,
                 null,
@@ -623,7 +623,7 @@ public final class TerminalPrerequisiteTests {
         dev.friendai.server.configuration.ServerSettings[] current = {
             new dev.friendai.server.configuration.ServerSettings(
                     new dev.friendai.execution.settings.TaskRuntimeSettings(
-                            300, 4, 64, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120),
+                            300, 4, 64, 8, 30, 32, false, 32, 32, true, true, true, 12, 4, 120, 300),
                     null,
                     null,
                     null,

@@ -38,6 +38,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Tasks | tasks.queueMaxJobs | int | 64 | 1..128 | tasks.queue_max_jobs | yes |
 | Tasks | tasks.queueMaxPlans | int | 8 | 1..16 | tasks.queue_max_plans | yes |
 | Tasks | tasks.queueBlockedNoticeSec | int | 30 | 5..600 | tasks.queue_blocked_notice_sec | yes |
+| Tasks | tasks.queueDecisionReminderSec | int | 300 | 1..3600 | — | no |
 | Tasks | tasks.queueMaxStepsPerAdd | int | 32 | 1..64 | tasks.queue_max_steps | yes |
 | Tasks | tasks.freeTimeWatchdogSec | int | 120 | 1..600 | tasks.free_time_watchdog_sec | yes |
 | Trading | trading.enabled | boolean | true |  | trading.enabled | no |

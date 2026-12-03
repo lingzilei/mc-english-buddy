@@ -29,9 +29,11 @@ public final class LocalOrderExecutor {
         Caller caller = new Caller(line.playerUuid(), line.playerName(), access(runtime, owner, sender));
         ToolCall order = parsed.get();
         ToolResult result = runtime.sessions().runTool(owner, order, caller, line.source());
-        Component confirmation = confirmation(order, caller.access(), result.error());
-        sender.sendSystemMessage(message(result, caller.access(), confirmation));
-        String reply = confirmation == null ? "" : confirmation.getString();
+        String confirmationKey = confirmationKey(order, caller.access(), result.error());
+        sender.sendSystemMessage(message(result, caller.access(), confirmationKey));
+        String reply = confirmationKey == null
+                ? ""
+                : LocalOrderTranslations.resolve(confirmationKey, runtime.config().companion.language);
         if (line.liveVoice() != null && reply.isEmpty()) reply = result.content();
         if (!reply.isEmpty()) {
             runtime.sessions().recordLocalExchange(owner, line, caller.access(), reply);
@@ -54,7 +56,7 @@ public final class LocalOrderExecutor {
         return true;
     }
 
-    private static Component confirmation(ToolCall order, AccessLevel access, boolean failed) {
+    private static String confirmationKey(ToolCall order, AccessLevel access, boolean failed) {
         String key = switch (order.name()) {
             case "follow_player" ->
                 access == AccessLevel.OWNER ? "friendai.local_order.follow" : "friendai.local_order.follow_owner";
@@ -70,18 +72,18 @@ public final class LocalOrderExecutor {
                 };
             default -> null;
         };
-        return key == null ? null : Component.translatable(failed ? "friendai.local_order.confirmation_failed" : key);
+        return key != null && failed ? "friendai.local_order.confirmation_failed" : key;
     }
 
-    private static Component message(ToolResult result, AccessLevel access, Component confirmation) {
+    private static Component message(ToolResult result, AccessLevel access, String confirmationKey) {
         if (result.error() && access == AccessLevel.GUEST) {
             return Component.translatable("friendai.error.access");
         }
         if (result.error()) {
             return Component.translatable("friendai.local_order.failed", result.content());
         }
-        return confirmation != null
-                ? confirmation
+        return confirmationKey != null
+                ? Component.translatable(confirmationKey)
                 : Component.translatable("friendai.local_order.result", result.content());
     }
 

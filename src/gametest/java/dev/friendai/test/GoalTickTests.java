@@ -37,7 +37,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 
 public class GoalTickTests {
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300, environment = "friendai-gametest:cost_routing")
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 530, environment = "friendai-gametest:cost_routing")
     public void localRoutingSkipsRedundantRequests(GameTestHelper h) {
         GameTestSupport.platformAt(h, 32, 16);
         var owner = GameTestSupport.onlinePlayer(h, "local-routing", 4, 33, 4);
@@ -45,7 +45,9 @@ public class GoalTickTests {
         var runtime = GameTestSupport.runtime(server);
         var config = fastTicks("passive");
         config.agent.plannerMode = "off";
+        config.agent.recoveryCooldownSec = 0;
         config.tasks.queueBlockedNoticeSec = 5;
+        config.tasks.queueDecisionReminderSec = 10;
         runtime.applyConfig(config);
         var gateway = new MeteredGateway();
         runtime.sessions().setGatewayOverride(owner.id(), gateway);
@@ -89,45 +91,79 @@ public class GoalTickTests {
         long foodPlan = coordinator.enqueuePlan(
                 "Find local food", List.of(foodStep), List.of(context -> new GetFoodTask(1)), PlanOptions.DEFAULT);
 
+        var guardedJob = coordinator.queue().jobsOfPlan(plan).getFirst();
         h.runAfterDelay(140, () -> {
-            var job = coordinator.queue().jobsOfPlan(plan).getFirst();
-            int recoveryRequests = gateway.requests - eventRequests - actionRequests;
-            h.assertTrue(runtime.fileLog().flushStatus().join().durable(), "flush usage for the fixture");
-            h.assertValueEqual(job.state(), JobState.PENDING, "the guarded job must still be waiting");
             h.assertValueEqual(
-                    List.of(eventRequests, actionRequests, recoveryRequests),
-                    List.of(1, 0, 0),
-                    "gateway request counts for EVENT, ACTION and RECOVERY");
-            var status = owner.drainSystemMessages().stream()
-                    .flatMap(message -> message.getSiblings().stream())
-                    .map(message -> message.getContents())
-                    .filter(net.minecraft.network.chat.contents.TranslatableContents.class::isInstance)
-                    .map(net.minecraft.network.chat.contents.TranslatableContents.class::cast)
-                    .filter(content -> content.getKey().equals("friendai.companion.plan_waiting"))
+                    coordinator.queue().job(guardedJob.id()).orElseThrow().state(),
+                    JobState.PENDING,
+                    "the guarded job must still be waiting");
+            h.assertValueEqual(
+                    List.of(eventRequests, actionRequests, gateway.requests - eventRequests - actionRequests),
+                    List.of(1, 0, 2),
+                    "one goal check, no native order call, two first notices");
+            h.assertTrue(
+                    gateway.notices.stream()
+                            .anyMatch(line -> line.contains("plan #" + plan)
+                                    && line.contains("job #" + guardedJob.id())
+                                    && line.contains("diamond")),
+                    "the guarded plan, its job and the unmet guard reach the model");
+            h.assertTrue(
+                    gateway.notices.stream()
+                            .anyMatch(line ->
+                                    line.contains("plan #" + foodPlan) && line.contains(GetFoodTask.NOTHING_AVAILABLE)),
+                    "exhausted food gathering gives the model the actual cause");
+            var chat = owner.drainSystemMessages().stream()
+                    .map(message -> message.getString())
                     .toList();
             h.assertTrue(
-                    status.stream()
-                            .anyMatch(line -> line.getArgs()[0].equals(plan)
-                                    && line.getArgs()[1].equals(job.id())
-                                    && line.getArgs()[2].toString().contains("diamond")),
-                    "status identifies the guarded plan, its job and the unmet guard");
+                    chat.stream().anyMatch(line -> line.contains("Can you bring some diamonds?"))
+                            && chat.stream().anyMatch(line -> line.contains("Could we look for food somewhere else?")),
+                    "the first messages use the companion's words: " + chat);
             h.assertTrue(
-                    status.stream()
-                            .anyMatch(line -> line.getArgs()[0].equals(foodPlan)
-                                    && line.getArgs()[2].toString().contains(GetFoodTask.NOTHING_AVAILABLE)),
-                    "exhausted food gathering reports the actual cause");
+                    chat.stream()
+                            .noneMatch(line -> line.contains("job #") || line.contains(GetFoodTask.NOTHING_AVAILABLE)),
+                    "chat contains no raw job or diagnostic text: " + chat);
+            h.assertValueEqual(gateway.reminders, 0, "no reminder before the configured delay");
+        });
+        h.runAfterDelay(280, () -> {
+            h.assertValueEqual(gateway.reminders, 1, "the unresolved decision receives one delayed reminder");
+            var chat = owner.drainSystemMessages().stream()
+                    .map(message -> message.getString())
+                    .toList();
+            h.assertTrue(
+                    chat.stream().anyMatch(line -> line.contains("Which spot should we check for food next?")),
+                    "the delayed reminder is a companion reply: " + chat);
+        });
+        h.runAfterDelay(500, () -> {
+            h.assertValueEqual(
+                    gateway.requests, 4, "a guard stays quiet and an unresolved decision gets only one reminder");
+            h.assertTrue(runtime.fileLog().flushStatus().join().durable(), "flush usage for the fixture");
             h.succeed();
         });
     }
 
     private static final class MeteredGateway implements LlmGateway {
         private int requests;
+        private int reminders;
+        private final List<String> notices = new ArrayList<>();
 
         @Override
         public CompletableFuture<LlmResponse> complete(String prompt, List<Message> messages, List<ToolSpec> tools) {
             requests++;
+            String latest = messages.getLast().text();
+            String reply = "[silent]";
+            if (latest.contains("Gently remind")) {
+                reminders++;
+                reply = "Which spot should we check for food next?";
+            } else if (latest.contains("needs a decision at job #")) {
+                if (!tools.isEmpty()) throw new AssertionError("A status notice cannot start a repair.");
+                notices.add(latest);
+                reply = latest.contains(GetFoodTask.NOTHING_AVAILABLE)
+                        ? "Could we look for food somewhere else?"
+                        : "Can you bring some diamonds?";
+            }
             return CompletableFuture.completedFuture(
-                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+                    new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
         }
 
         @Override

@@ -41,7 +41,7 @@ class ConfigStoresTest {
         assertEquals("elevenlabs", clientConfig.voice.tts.provider);
         assertTrue(clientConfig.voice.tts.enabled);
         var savedServer = JsonParser.parseString(Files.readString(server)).getAsJsonObject();
-        assertEquals(25, savedServer.get("version").getAsInt());
+        assertEquals(26, savedServer.get("version").getAsInt());
         var companion = savedServer.getAsJsonObject("companion");
         assertEquals("", companion.get("hintLanguage").getAsString());
         assertTrue(companion.get("future").getAsBoolean());
@@ -77,7 +77,7 @@ class ConfigStoresTest {
         assertFalse(loaded.chat.ambientSpeech);
         assertEquals(24, loaded.chat.hearingRadius);
         JsonObject saved = json(defaults);
-        assertEquals(25, saved.get("version").getAsInt());
+        assertEquals(26, saved.get("version").getAsInt());
         assertEquals(
                 "chatty",
                 saved.getAsJsonObject("chat").get("proactiveChatFrequency").getAsString());
@@ -94,6 +94,26 @@ class ConfigStoresTest {
                         .getAsJsonObject("chat")
                         .get("proactiveChatFrequency")
                         .getAsString());
+    }
+
+    @Test
+    void addsTheDecisionReminderDelayToAnExistingServerConfig() throws IOException {
+        Path file = dir.resolve("queue-reminder.json");
+        Files.writeString(file, """
+                {"version":25,"tasks":{"queueBlockedNoticeSec":45}}
+                """);
+        ServerConfig config = ConfigStores.server(file).load();
+        assertEquals(45, config.tasks.queueBlockedNoticeSec);
+        assertEquals(300, config.tasks.queueDecisionReminderSec);
+        assertEquals(
+                300,
+                json(file)
+                        .getAsJsonObject("tasks")
+                        .get("queueDecisionReminderSec")
+                        .getAsInt());
+        config.tasks.queueDecisionReminderSec = 0;
+        config.validate();
+        assertEquals(1, config.tasks.queueDecisionReminderSec);
     }
 
     @Test

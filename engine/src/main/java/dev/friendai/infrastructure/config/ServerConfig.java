@@ -5,6 +5,7 @@ import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.llm.provider.RoutingRule;
 import dev.friendai.agent.route.PlannerMode;
+import dev.friendai.execution.settings.TaskRuntimeSettings;
 import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.mining.MiningRuntimeSettings;
@@ -27,7 +28,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 25;
+    public static final int VERSION = 26;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -205,6 +206,7 @@ public class ServerConfig {
         public int queueMaxJobs = 64;
         public int queueMaxPlans = 8;
         public int queueBlockedNoticeSec = 30;
+        public int queueDecisionReminderSec = TaskRuntimeSettings.DEFAULT_QUEUE_DECISION_REMINDER_SEC;
         public int queueMaxStepsPerAdd = 32;
         public int freeTimeWatchdogSec = 120;
         public ResourceSection resources = new ResourceSection();
@@ -642,6 +644,8 @@ public class ServerConfig {
         tasks.queueMaxPlans = clamp(problems, "tasks.queueMaxPlans", tasks.queueMaxPlans, 1, 16);
         tasks.queueBlockedNoticeSec =
                 clamp(problems, "tasks.queueBlockedNoticeSec", tasks.queueBlockedNoticeSec, 5, 600);
+        tasks.queueDecisionReminderSec =
+                clamp(problems, "tasks.queueDecisionReminderSec", tasks.queueDecisionReminderSec, 1, 3600);
         tasks.queueMaxStepsPerAdd = clamp(problems, "tasks.queueMaxStepsPerAdd", tasks.queueMaxStepsPerAdd, 1, 64);
         tasks.freeTimeWatchdogSec = clamp(problems, "tasks.freeTimeWatchdogSec", tasks.freeTimeWatchdogSec, 1, 600);
         tasks.treeSearchRadius = clamp(problems, "tasks.treeSearchRadius", tasks.treeSearchRadius, 4, 64);

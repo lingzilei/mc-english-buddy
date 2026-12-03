@@ -6,6 +6,7 @@ import dev.friendai.execution.log.TaskLogEvent;
 import dev.friendai.features.places.PlaceCandidate;
 import dev.friendai.task.TaskStatus;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /** Server-thread destination for task history, brain and world-book events. */
 public interface TaskEventSink {
@@ -115,7 +116,7 @@ public interface TaskEventSink {
         onPlanBlocked(planId, goal, jobId, toolName, reason, remaining, remainingExact);
     }
 
-    /** An observed wait can be reported directly, without trying to repair the plan. */
+    /** An observed wait needs an explanation without a repair attempt. */
     default void onPlanBlocked(
             long planId,
             String goal,
@@ -128,6 +129,9 @@ public interface TaskEventSink {
             boolean reportOnly) {
         onPlanBlocked(planId, goal, jobId, toolName, reason, remaining, remainingExact, workResult);
     }
+
+    default void onPlanDecisionReminder(
+            long planId, long jobId, String goal, String reason, BooleanSupplier stillWaiting) {}
 
     default void onNotice(String text) {}
 

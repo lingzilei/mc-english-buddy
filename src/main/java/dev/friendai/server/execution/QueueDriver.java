@@ -40,7 +40,14 @@ public final class QueueDriver {
     private ServerSettings queueSettings = ServerSettings.DEFAULTS;
     private final Map<Long, StepFactory> factories = new HashMap<>();
     private final Map<Long, Map<String, PlanStepFactory>> structuredFactories = new HashMap<>();
-    private final Map<Long, String> blockedPlans = new HashMap<>();
+
+    private record BlockReport(long jobId, String reason, long since, boolean decision, boolean reminded) {
+        boolean matches(long job, String cause, boolean needsDecision) {
+            return jobId == job && reason.equals(cause) && decision == needsDecision;
+        }
+    }
+
+    private final Map<Long, BlockReport> blockedPlans = new HashMap<>();
     private final Set<Long> awaitingDecision = new HashSet<>();
     private final Set<Long> autonomousPlans = new HashSet<>();
     private long blockedSince = -1;
@@ -63,6 +70,7 @@ public final class QueueDriver {
 
     void markRunning(long id) {
         queue.markRunning(id);
+        blockedPlans.remove(queue.job(id).orElseThrow().planId());
     }
 
     JobQueue.FailureOutcome fail(long id, String reason) {
@@ -337,6 +345,7 @@ public final class QueueDriver {
         structuredFactories.clear();
         restoredPlanFactories.forEach((id, map) -> structuredFactories.put(id, Map.copyOf(map)));
         awaitingDecision.clear();
+        blockedPlans.clear();
         nextPoll = 0;
         // The saved odometer continues where it stopped, so a plan's saved baseline still measures.
         pendingTravelled = queue.travelledDistance();
@@ -555,7 +564,11 @@ public final class QueueDriver {
             remaining = PlanInterpreter.remaining(plan.definition(), plan.cursor(), coordinator.planFacts(plan));
         }
         String bounded = QueueText.truncate(reason, QueueText.MAX_BLOCKED_REASON);
-        blockedPlans.put(planId, bounded);
+        boolean decision = queue.planStatus(planId) == PlanStatus.NEEDS_DECISION;
+        BlockReport previous = blockedPlans.get(planId);
+        if (previous == null || !previous.matches(jobId, bounded, decision)) {
+            blockedPlans.put(planId, new BlockReport(jobId, bounded, queue.clock(), decision, false));
+        }
         coordinator.publishPlanBlocked(
                 planId,
                 goal,
@@ -599,15 +612,22 @@ public final class QueueDriver {
         for (PlanRecord plan : queue.plans()) {
             PlanStatus status = queue.planStatus(plan.id());
             if (status == PlanStatus.NEEDS_DECISION) {
-                // A step waiting on a prerequisite that failed, was cancelled or is missing says which one, once.
-                Job stuck = queue.jobsOfPlan(plan.id()).stream()
-                        .filter(j -> j.state() == JobState.PENDING && !QueuePolicy.dependenciesDone(queue, j))
+                // A restored failed job and a pending job behind a failed prerequisite can both need an owner.
+                List<Job> jobs = queue.jobsOfPlan(plan.id());
+                Job failed = jobs.stream()
+                        .filter(j -> Job.needsDecision(j)
+                                || j.state() == JobState.FAILED && j.onFailure() == FailurePolicy.ASK)
                         .findFirst()
                         .orElse(null);
-                if (stuck == null) continue;
-                String reason = QueueText.truncate(
-                        QueuePolicy.notReadyReason(queue, stuck, facts), QueueText.MAX_BLOCKED_REASON);
-                if (!reason.equals(blockedPlans.get(plan.id()))) reportWaiting(plan.id(), stuck.id(), reason);
+                if (failed != null) {
+                    reportNewWait(failed, failed.result(), true);
+                    continue;
+                }
+                jobs.stream()
+                        .filter(j -> j.state() == JobState.PENDING && !QueuePolicy.dependenciesDone(queue, j))
+                        .findFirst()
+                        .ifPresent(
+                                stuck -> reportNewWait(stuck, QueuePolicy.notReadyReason(queue, stuck, facts), true));
                 continue;
             }
             if (status != PlanStatus.ACTIVE) continue;
@@ -623,10 +643,37 @@ public final class QueueDriver {
                 blockedPlans.remove(plan.id());
                 continue;
             }
-            String reason =
-                    QueueText.truncate(QueuePolicy.notReadyReason(queue, gating, facts), QueueText.MAX_BLOCKED_REASON);
-            if (!reason.equals(blockedPlans.get(plan.id()))) reportWaiting(plan.id(), gating.id(), reason);
+            reportNewWait(gating, QueuePolicy.notReadyReason(queue, gating, facts), false);
         }
+    }
+
+    private void reportNewWait(Job job, String reason, boolean decision) {
+        String bounded = QueueText.truncate(reason, QueueText.MAX_BLOCKED_REASON);
+        BlockReport old = blockedPlans.get(job.planId());
+        if (old == null || !old.matches(job.id(), bounded, decision)) reportWaiting(job.planId(), job.id(), bounded);
+    }
+
+    void remindDecisions() {
+        long delay = queueSettings.tasks().queueDecisionReminderSec() * 20L;
+        blockedPlans.forEach((planId, report) -> {
+            if (!report.decision()
+                    || report.reminded()
+                    || queue.clock() - report.since() < delay
+                    || queue.planStatus(planId) != PlanStatus.NEEDS_DECISION
+                    || queue.job(report.jobId()).isEmpty()) {
+                return;
+            }
+            PlanRecord plan = queue.plan(planId).orElseThrow();
+            BlockReport reminder = new BlockReport(report.jobId(), report.reason(), report.since(), true, true);
+            blockedPlans.put(planId, reminder);
+            coordinator.publishPlanDecisionReminder(
+                    plan,
+                    report.jobId(),
+                    report.reason(),
+                    () -> blockedPlans.get(planId) == reminder
+                            && queue.planStatus(planId) == PlanStatus.NEEDS_DECISION
+                            && queue.job(report.jobId()).isPresent());
+        });
     }
 
     static QueuedStep step(Job job) {

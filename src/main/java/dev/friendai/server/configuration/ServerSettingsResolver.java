@@ -32,7 +32,8 @@ public final class ServerSettingsResolver {
                 taskConfig.treePerception,
                 taskConfig.treePerceptionRadius,
                 config.structures.maxNearbySpawned,
-                taskConfig.freeTimeWatchdogSec);
+                taskConfig.freeTimeWatchdogSec,
+                Math.max(taskConfig.queueDecisionReminderSec, config.agent.recoveryCooldownSec));
 
         PathingConfig pathing = config.pathing.toPathingConfig();
         BlockList breakList = BlockList.parse(config.pathing.breakBlacklist, unknownBreakEntry);

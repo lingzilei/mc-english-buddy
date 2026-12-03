@@ -442,11 +442,15 @@ class CompanionBrainPlannerTest {
         assertEquals(1, port.appliedFor.size(), "the first repair was accepted into the queue");
         assertEquals(1, gateway.requests.size());
 
+        var eventGateway = new FakeGateway();
+        eventGateway.enqueue(text("Could you show me another way around?"));
+        brain.setEventsGateway(() -> eventGateway);
         brain.post(new BrainEvent.PlanBlocked(5, "house", 8, "go_to", "couldn't reach the target", 3));
         assertEquals(1, port.proposed.size(), "the replacement failed before any verified progress");
         assertEquals(1, gateway.requests.size());
-        assertEquals(
-                List.of("target not reachable"), speaker.messages.getFirst().args());
+        assertEquals(1, eventGateway.requests.size());
+        assertTrue(eventGateway.requests.getFirst().tools().isEmpty());
+        assertEquals(List.of("Could you show me another way around?"), speaker.said);
     }
 
     @Test

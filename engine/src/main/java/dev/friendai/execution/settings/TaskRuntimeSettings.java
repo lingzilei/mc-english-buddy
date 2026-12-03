@@ -16,8 +16,10 @@ public record TaskRuntimeSettings(
         boolean treePerception,
         int treePerceptionRadius,
         int maxNearbySpawned,
-        int freeTimeWatchdogSec) {
+        int freeTimeWatchdogSec,
+        int queueDecisionReminderSec) {
 
-    public static final TaskRuntimeSettings DEFAULTS =
-            new TaskRuntimeSettings(300, 4, 64, 8, 30, 32, true, 32, 32, true, true, true, 12, 4, 120);
+    public static final int DEFAULT_QUEUE_DECISION_REMINDER_SEC = 300;
+    public static final TaskRuntimeSettings DEFAULTS = new TaskRuntimeSettings(
+            300, 4, 64, 8, 30, 32, true, 32, 32, true, true, true, 12, 4, 120, DEFAULT_QUEUE_DECISION_REMINDER_SEC);
 }
