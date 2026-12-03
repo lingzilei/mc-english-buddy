@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
@@ -10,7 +11,9 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.testutil.MockHttpServer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -698,6 +701,61 @@ public class SocialOpeningTests {
                     "the dialogue reply actually reaches the owner");
             h.succeed();
         });
+    }
+
+    @GameTest(
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 600,
+            environment = "friendai-gametest:social_event_profile")
+    public void proactiveWarningUsesTheConfiguredEventProfile(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "alerts", 2, 2, 2, true);
+        var owner = online.player();
+        var runtime = GameTestSupport.runtime(h);
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        var http = new MockHttpServer();
+        try {
+            http.enqueueStream(
+                    200,
+                    List.of(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Take a moment to heal.\"}}]}\n\n",
+                            "data: [DONE]\n\n"));
+            var config = ServerConfig.defaults();
+            config.agent.dialogue = "dialogue";
+            config.agent.events = "alerts";
+            for (String name : List.of("main", "dialogue", "alerts")) {
+                var profile = new ServerConfig.ProfileConfig();
+                profile.provider = "openai_compat";
+                profile.baseUrl = http.baseUrl();
+                profile.model = name + "-test";
+                profile.apiKey = "synthetic";
+                config.profiles.put(name, profile);
+            }
+            runtime.applyConfig(config);
+            CompanionManager.get(runtime.server()).summon(owner);
+            owner.setHealth(6.0F);
+        } catch (RuntimeException | Error e) {
+            http.close();
+            throw e;
+        }
+        h.runAtTickTime(550, http::close);
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(
+                        online.drainSystemMessages().stream()
+                                .anyMatch(line -> line.getString().contains("Take a moment to heal.")),
+                        "the proactive reply reaches the owner"))
+                .thenExecute(() -> {
+                    try (http) {
+                        var requests = http.requests();
+                        h.assertValueEqual(requests.size(), 1, "one request for the warning");
+                        var payload = JsonParser.parseString(requests.getFirst().body())
+                                .getAsJsonObject();
+                        h.assertValueEqual(
+                                payload.get("model").getAsString(), "alerts-test", "the configured event model");
+                        h.assertFalse(payload.has("tools"), "the event profile receives no game tools");
+                    }
+                })
+                .thenSucceed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_500)

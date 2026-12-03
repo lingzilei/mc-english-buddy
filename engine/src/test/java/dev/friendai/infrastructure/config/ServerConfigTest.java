@@ -167,6 +167,38 @@ class ServerConfigTest {
     }
 
     @Test
+    void eventProfileLoadsFromTheServerFile(@TempDir Path dir) throws IOException {
+        var file = dir.resolve("server.json");
+        var config = ConfigStores.server(file).load();
+        assertNull(config.agent.events);
+        Files.writeString(file, """
+                {"version":%d,"profiles":{"main":{"provider":"anthropic","model":"main-model"},
+                "alerts":{"provider":"anthropic","model":"alerts-model"}},"agent":{"events":" alerts "}}
+                """.formatted(ServerConfig.VERSION));
+
+        config = ConfigStores.server(file).load();
+
+        assertTrue(config.validate().isEmpty());
+        assertEquals("alerts", config.agent.events);
+        assertEquals(
+                "alerts-model",
+                config.toLlmProfile(config.agent.events, name -> null).model());
+        assertEquals("main-model", config.toLlmProfile(name -> null).model());
+    }
+
+    @Test
+    void eventProfileValidationDistinguishesBlankAndUnknownNames() {
+        var config = ServerConfig.defaults();
+        config.agent.events = " ";
+        assertTrue(config.validate().isEmpty());
+        assertNull(config.agent.events);
+
+        config.agent.events = " missing ";
+        assertTrue(config.validate().contains("agent.events is not a configured profile; using normal event routing"));
+        assertEquals("missing", config.agent.events, "keep the name available for the operator to correct");
+    }
+
+    @Test
     void guestDefaults() {
         var c = ServerConfig.defaults();
         assertTrue(c.chat.guestsEnabled);

@@ -148,6 +148,8 @@ public class ServerConfig {
         public String planner = null;
         /** Optional speaking profile for player dialogue; receives no executable tools. */
         public String dialogue = null;
+        /** Optional speaking profile for informational events and proactive conversation. */
+        public String events = null;
         /**
          * Total planner send attempts, including the first; a rejected reply is not re-sent, while a transport fault
          * inside one attempt is still retried by the HTTP layer.
@@ -567,6 +569,14 @@ public class ServerConfig {
                 agent.dialogue = null;
             } else if (!profiles.containsKey(agent.dialogue)) {
                 problems.add("agent.dialogue is not a configured profile; dialogue will be unavailable");
+            }
+        }
+        if (agent.events != null) {
+            agent.events = agent.events.strip();
+            if (agent.events.isEmpty()) {
+                agent.events = null;
+            } else if (!profiles.containsKey(agent.events)) {
+                problems.add("agent.events is not a configured profile; using normal event routing");
             }
         }
         if (agent.promptBudget != 0) {

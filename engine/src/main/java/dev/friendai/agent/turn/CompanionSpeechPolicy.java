@@ -7,6 +7,7 @@ import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.execution.TaskDisposition;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 
 /** Small deterministic rules for whether routine autonomous work needs an owner-facing line. */
 public final class CompanionSpeechPolicy {
@@ -38,6 +39,18 @@ public final class CompanionSpeechPolicy {
             case BrainEvent.TaskFinished task -> task.disposition() != TaskDisposition.CANCELLED;
             case BrainEvent.PlanFinished plan -> plan.disposition() != TaskDisposition.CANCELLED;
             default -> true;
+        };
+    }
+
+    /** Whether this event can be handled entirely by speaking or staying silent. */
+    static boolean isInformational(BrainEvent event, Predicate<String> namesTool) {
+        return switch (event) {
+            case BrainEvent.SocialOpening ignored -> true;
+            case BrainEvent.IdleNudge ignored -> true;
+            case BrainEvent.WorldNotice notice -> !notice.requiresTools() && !namesTool.test(notice.text());
+            case BrainEvent.TaskFinished task -> task.success() && !namesTool.test(task.extra());
+            case BrainEvent.PlanFinished plan -> plan.success() && !namesTool.test(plan.extra());
+            default -> false;
         };
     }
 

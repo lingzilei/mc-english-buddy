@@ -39,6 +39,10 @@ final class TaskEventDispatcher {
         publishNotice(text, target -> target.onNotice(text));
     }
 
+    void recoveryNotice(String text) {
+        publishNotice(text, target -> target.onRecoveryNotice(text));
+    }
+
     void routineNotice(String text) {
         publishNotice(text, target -> target.onRoutineNotice(text));
     }
