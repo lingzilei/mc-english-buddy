@@ -182,7 +182,7 @@ Hold **V** to talk. Open **Settings → Voice → Recognition** and choose where
 
 The transcript is sent to the server as a chat message. Local recognition keeps the audio on your machine; a cloud provider uploads the recording, and only while that provider is selected.
 
-**Live voice with the local bridge.** In single-player, double-tap the voice key to speak with Max. While Live is active, the bridge provides short updates about your surroundings, player state, visible companion activity and recent game chat so Max can answer about the game.
+**Live voice with the local bridge.** In single-player, double-tap the voice key to speak with Max. Max can use short updates about your surroundings, player state, visible companion activity and recent game chat. Game orders, detailed game questions and remembered facts can go through the same companion that handles push-to-talk. Answers still appear in game chat, with speech played by the Live voice session.
 
 **Wake word (off by default).** In **Settings → Voice → Recognition**, enable the wake word and choose one of the bundled phrases. The client then keeps a small local KeywordSpotter armed and shows a listening indicator; only the post-wake utterance follows the configured local or cloud recognition route. The wake detector itself is local and the 5.5 MB model is downloaded once. Pre-wake audio stays in a short volatile ring (default 2 s, at most 5 s) and is never uploaded, written to disk or kept after the utterance. Disarming, opening a screen, disconnect, push-to-talk or the companion speaking stops monitoring; a cancelled or false-positive detection sends no turn.
 

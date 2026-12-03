@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Live voice can use a short summary of the player's current surroundings and recent in-game chat when answering.
 - Companion speech can use 19 speaking styles in OpenAI Realtime and briefly reflect each sentence's emotion in the mood mark. Ordinary replies default to a friendly tone, and listeners can switch speech emotions off in Voice settings.
 - Companions can start a short, private conversation about the game or a known interest. The server has quiet, normal and chatty pacing presets.
+- Live voice hands game orders, detailed questions and remembered facts to the same companion as push-to-talk. Each delegated reply appears in game chat and is spoken by Live voice.
 
 ### Changed
 

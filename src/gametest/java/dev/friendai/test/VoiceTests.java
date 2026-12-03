@@ -1,11 +1,14 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.turn.LiveVoiceTurn;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -16,6 +19,7 @@ import dev.friendai.protocol.ProtocolCapabilities;
 import dev.friendai.protocol.ProtocolVersion;
 import dev.friendai.protocol.speech.CompanionSpeechProtocolViewCodec;
 import dev.friendai.server.agent.chat.ChatRouter;
+import dev.friendai.server.net.VoiceTranscriptHandler;
 import dev.friendai.transport.payload.ProtocolHelloS2CPayload;
 import dev.friendai.transport.payload.ProtocolViewS2CPayload;
 import java.util.ArrayList;
@@ -29,17 +33,24 @@ import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 public class VoiceTests {
     private static final class Recorder implements LlmGateway {
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        LlmResponse beforeReply;
+        String reply = "ok";
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             requests.add(new ArrayList<>(messages));
-            return CompletableFuture.completedFuture(new LlmResponse("ok", List.of(), StopReason.END, new Usage(0, 0)));
+            LlmResponse next = beforeReply;
+            beforeReply = null;
+            return CompletableFuture.completedFuture(
+                    next != null ? next : new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
         }
     }
 
@@ -80,6 +91,88 @@ public class VoiceTests {
                     first.get(first.size() - 1).text().equals(expected),
                     "message was " + first.get(first.size() - 1).text());
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 150)
+    public void liveDelegationUsesTheOwnersVoiceHistoryAndLeavesSpeechToTheBrowser(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 83, 16);
+        var requester = GameTestSupport.onlinePlayer(h, "voice-live-owner", 2, 84, 2);
+        ServerPlayer player = requester.player();
+        var runtime = GameTestSupport.runtime(h);
+        var recorder = setUp(h, player);
+        var companion = runtime.companions().find(player.getUUID()).orElseThrow();
+        enableSpeech(h, player);
+        var nativeReply = new ArrayList<LiveVoiceTurn.Result>();
+
+        VoiceTranscriptHandler.handleDelegated(
+                runtime,
+                player,
+                "Please stay here.",
+                new LiveVoiceTurn(List.of(new LiveVoiceTurn.Line("user", "Stop.")), nativeReply::add));
+
+        h.assertValueEqual(currentTask(companion), "stay", "only the current words control native movement");
+        h.assertTrue(recorder.requests.isEmpty(), "the live order should use the same native shortcut as push-to-talk");
+        h.assertValueEqual(nativeReply, List.of(new LiveVoiceTurn.Result(true, "Staying here.")), "native reply");
+        assertNoDelegatedSpeech(h, requester);
+        h.assertTrue(
+                requester.drainSystemMessages().stream()
+                        .anyMatch(line -> line.getString().contains("stay")),
+                "chat");
+
+        runtime.protocolConnections().voiceLimiter().forget(player.getUUID());
+        var brainReply = new ArrayList<LiveVoiceTurn.Result>();
+        companion.inventory().setItem(0, new ItemStack(Items.COAL, 2));
+        recorder.reply = "I have two pieces of coal.";
+        recorder.beforeReply = new LlmResponse(
+                "My pack is right here.",
+                List.of(new ToolCall("live-inventory", "get_inventory", new JsonObject(), "{}", null)),
+                StopReason.TOOL_USE,
+                new Usage(0, 0));
+        VoiceTranscriptHandler.handleDelegated(
+                runtime,
+                player,
+                "Could you check what you are carrying?",
+                new LiveVoiceTurn(List.of(new LiveVoiceTurn.Line("assistant", "This is the cave.")), brainReply::add));
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertFalse(brainReply.isEmpty(), "waiting for the delegated model answer"))
+                .thenExecute(() -> {
+                    h.assertValueEqual(
+                            brainReply, List.of(new LiveVoiceTurn.Result(true, recorder.reply)), "brain reply");
+                    h.assertValueEqual(recorder.requests.size(), 2, "the model reads the result before answering");
+                    var messages = recorder.requests.getFirst();
+                    h.assertTrue(messages.getFirst().text().endsWith(": Please stay here."), "native voice history");
+                    h.assertValueEqual(
+                            messages.get(1).text(), "Staying here.", "native reply in the shared private history");
+                    h.assertTrue(messages.getLast().text().contains("This is the cave."), "recent live context");
+                    h.assertTrue(
+                            messages.getLast().text().endsWith(": Could you check what you are carrying?"),
+                            "original words");
+                    h.assertTrue(
+                            recorder.requests.getLast().stream()
+                                    .anyMatch(message -> message.role() == Role.TOOL
+                                            && "get_inventory".equals(message.toolName())
+                                            && message.text().contains("coal")),
+                            "the final answer has the actual inventory tool output");
+                    assertNoDelegatedSpeech(h, requester);
+                    h.assertTrue(
+                            requester.drainSystemMessages().stream()
+                                    .anyMatch(line -> line.getString().endsWith("> " + recorder.reply)),
+                            "model reply remains in game chat");
+                })
+                .thenSucceed();
+    }
+
+    private static void assertNoDelegatedSpeech(GameTestHelper h, GameTestSupport.OnlinePlayer requester) {
+        var outbound = requester.channel().outboundMessages();
+        h.assertTrue(
+                outbound.stream()
+                        .noneMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                                && custom.payload() instanceof ProtocolViewS2CPayload view
+                                && (CompanionSpeechProtocolViewCodec.decode(view.data())
+                                                instanceof DecodeResult.Valid<?>
+                                        || CompanionSpeechProtocolViewCodec.decodeStream(view.data())
+                                                instanceof DecodeResult.Valid<?>)),
+                "the delegated reply must not also be sent to in-game speech");
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
