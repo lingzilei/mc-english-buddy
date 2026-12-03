@@ -11,12 +11,14 @@ import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogSettings;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.OptionalInt;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** friendai-client.json. */
 public class ClientConfig {
-    public static final int CURRENT_VERSION = 14;
+    public static final int CURRENT_VERSION = 15;
 
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/config");
     public int version = CURRENT_VERSION;
@@ -93,6 +95,14 @@ public class ClientConfig {
         public static final int MAX_SPATIAL_RANGE = 128;
         public static final double MIN_SPATIAL_VOLUME = 0.01;
         private static final double DEFAULT_SPATIAL_MIN_VOLUME = 0.35;
+        /** Minecraft's gold: the name tag in front of the companion's subtitle. */
+        public static final String DEFAULT_CAPTION_SPEAKER_COLOR = "#FFAA00";
+        /** White, as the companion's subtitle always was. */
+        public static final String DEFAULT_CAPTION_COMPANION_COLOR = "#FFFFFF";
+        /** Minecraft's gray: dimmer than the companion's white, still about 7:1 against the subtitle panel. */
+        public static final String DEFAULT_CAPTION_PLAYER_COLOR = "#AAAAAA";
+
+        private static final Pattern COLOR = Pattern.compile("#?[0-9A-Fa-f]{6}");
 
         public boolean enabled = false;
         public String provider = TtsPresets.LOCAL;
@@ -107,6 +117,13 @@ public class ClientConfig {
         public int captionLingerMillis = 1_500;
         /** Final fade of synthesized lines and the Live player transcript. */
         public int captionFadeMillis = DEFAULT_CAPTION_FADE_MILLIS;
+        /** The companion's name in front of its subtitle, so it reads apart from the player's own line. */
+        public boolean captionSpeakerLabel = true;
+        /** Subtitle colours as {@code #RRGGBB}: the name tag, the companion's words and the player's Live line. */
+        public String captionSpeakerColor = DEFAULT_CAPTION_SPEAKER_COLOR;
+
+        public String captionCompanionColor = DEFAULT_CAPTION_COMPANION_COLOR;
+        public String captionPlayerColor = DEFAULT_CAPTION_PLAYER_COLOR;
         /** Replies come from the companion's position; off plays them centred at full volume. */
         public boolean spatial = true;
         /** Direct owner replies sound centred and full volume outside this range. */
@@ -123,6 +140,13 @@ public class ClientConfig {
         public String outputDevice = null;
         public LocalTts local = new LocalTts();
         public Map<String, CloudSettings> cloud = new LinkedHashMap<>();
+
+        /** The {@code 0xRRGGBB} value of {@code #RRGGBB} (the {@code #} is optional), or empty for anything else. */
+        public static OptionalInt parseColor(String text) {
+            String hex = text == null ? "" : text.strip();
+            if (!COLOR.matcher(hex).matches()) return OptionalInt.empty();
+            return OptionalInt.of(Integer.parseInt(hex.replace("#", ""), 16));
+        }
     }
 
     public static class LocalTts {
@@ -237,6 +261,12 @@ public class ClientConfig {
         tts.maxChars = tts.maxChars <= 0 ? 300 : Math.max(20, Math.min(500, tts.maxChars));
         tts.captionLingerMillis = Math.clamp(tts.captionLingerMillis, 0, TtsSection.MAX_CAPTION_LINGER_MILLIS);
         tts.captionFadeMillis = Math.clamp(tts.captionFadeMillis, 0, TtsSection.MAX_CAPTION_FADE_MILLIS);
+        tts.captionSpeakerColor =
+                validColor("captionSpeakerColor", tts.captionSpeakerColor, TtsSection.DEFAULT_CAPTION_SPEAKER_COLOR);
+        tts.captionCompanionColor = validColor(
+                "captionCompanionColor", tts.captionCompanionColor, TtsSection.DEFAULT_CAPTION_COMPANION_COLOR);
+        tts.captionPlayerColor =
+                validColor("captionPlayerColor", tts.captionPlayerColor, TtsSection.DEFAULT_CAPTION_PLAYER_COLOR);
         tts.spatialRange = Math.clamp(tts.spatialRange, TtsSection.MIN_SPATIAL_RANGE, TtsSection.MAX_SPATIAL_RANGE);
         tts.spatialMinVolume = Double.isNaN(tts.spatialMinVolume)
                 ? TtsSection.DEFAULT_SPATIAL_MIN_VOLUME
@@ -274,6 +304,16 @@ public class ClientConfig {
             settings.speed = clampSpeed(entry.getKey(), settings.speed <= 0 ? 1.0 : settings.speed);
             blankToNull(settings);
         }
+    }
+
+    /** The colour as upper-case {@code #RRGGBB}; anything else is reported and replaced by the default. */
+    private static String validColor(String field, String value, String fallback) {
+        OptionalInt rgb = TtsSection.parseColor(value);
+        if (rgb.isPresent()) return String.format("#%06X", rgb.getAsInt());
+        if (value != null) {
+            LOGGER.warn("voice.tts.{} '{}' is not a #RRGGBB colour; using {}", field, value, fallback);
+        }
+        return fallback;
     }
 
     private static CloudSettings cloudDefaults(VoicePreset preset) {

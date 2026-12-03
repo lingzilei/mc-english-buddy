@@ -264,4 +264,32 @@ class ClientConfigTest {
         assertEquals(0, tts.captionLingerMillis);
         assertEquals(2000, tts.captionFadeMillis);
     }
+
+    @Test
+    void captionLabelAndColoursComeFromTheFileWhenTheyAreValid() throws IOException {
+        Path file = dir.resolve("client.json");
+        Files.writeString(file, """
+                {"version":%d,"voice":{"tts":{"captionSpeakerLabel":false,"captionSpeakerColor":"ff8800",
+                "captionCompanionColor":" #00ff7f ","captionPlayerColor":"#112233"}}}
+                """.formatted(ClientConfig.CURRENT_VERSION));
+        var tts = ConfigStores.client(file).load().voice.tts;
+        assertFalse(tts.captionSpeakerLabel);
+        assertEquals("#FF8800", tts.captionSpeakerColor);
+        assertEquals("#00FF7F", tts.captionCompanionColor);
+        assertEquals("#112233", tts.captionPlayerColor);
+    }
+
+    @Test
+    void anInvalidCaptionColourFallsBackToItsOwnDefault() throws IOException {
+        Path file = dir.resolve("client.json");
+        Files.writeString(file, """
+                {"version":%d,"voice":{"tts":{"captionSpeakerColor":"gold","captionCompanionColor":"#FFF",
+                "captionPlayerColor":null}}}
+                """.formatted(ClientConfig.CURRENT_VERSION));
+        var tts = ConfigStores.client(file).load().voice.tts;
+        assertEquals(ClientConfig.TtsSection.DEFAULT_CAPTION_SPEAKER_COLOR, tts.captionSpeakerColor);
+        assertEquals(ClientConfig.TtsSection.DEFAULT_CAPTION_COMPANION_COLOR, tts.captionCompanionColor);
+        assertEquals(ClientConfig.TtsSection.DEFAULT_CAPTION_PLAYER_COLOR, tts.captionPlayerColor);
+        assertTrue(tts.captionSpeakerLabel);
+    }
 }

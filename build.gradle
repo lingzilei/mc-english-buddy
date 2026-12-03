@@ -97,6 +97,10 @@ tasks.named('runClientGameTest') {
 	if (providers.environmentVariable('CI').isPresent()) {
 		useXvfb.set(false)
 	}
+	// `-Dfriendai.gametest.only=captions` runs only the subtitle pictures instead of the whole client suite.
+	if (providers.systemProperty("friendai.gametest.only").isPresent()) {
+		systemProperty "friendai.gametest.only", providers.systemProperty("friendai.gametest.only").get()
+	}
 	if (providers.systemProperty("friendai.gametest.noOptionalMods").getOrElse("false") == "true") {
 		systemProperty "friendai.gametest.noOptionalMods", "true"
 		systemProperty "fabric.debug.disableModIds", "yet_another_config_lib_v3,modmenu"

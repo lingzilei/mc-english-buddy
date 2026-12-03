@@ -400,6 +400,12 @@ public final class SettingsModel {
         entries.add(
                 advanced("friendai.config.voice.tts.caption_linger_ms", "voice", "subtitles", "linger", "duration"));
         entries.add(advanced("friendai.config.voice.tts.caption_fade_ms", "voice", "subtitles", "fade", "duration"));
+        entries.add(
+                advanced("friendai.config.voice.tts.caption_speaker_label", "voice", "subtitles", "name", "speaker"));
+        entries.add(advanced("friendai.config.voice.tts.caption_speaker_color", "voice", "subtitles", "name", "color"));
+        entries.add(
+                advanced("friendai.config.voice.tts.caption_companion_color", "voice", "subtitles", "color", "white"));
+        entries.add(advanced("friendai.config.voice.tts.caption_player_color", "voice", "subtitles", "color", "you"));
         entries.add(basic("friendai.config.voice.tts.provider", "voice", "provider", "tts", "speech"));
         entries.add(basic("friendai.config.voice.tts.local.voice", "voice", "voice", "speaker", "tts"));
         entries.add(basic("friendai.config.voice.tts.volume", "voice", "volume", "loudness"));

@@ -1,6 +1,7 @@
 package dev.friendai.client.config;
 
 import static dev.friendai.client.config.SettingsWidgets.booleanOption;
+import static dev.friendai.client.config.SettingsWidgets.stringOption;
 import static dev.friendai.client.config.SettingsWidgets.tr;
 
 import dev.friendai.infrastructure.config.ClientConfig.TtsSection;
@@ -41,7 +42,31 @@ final class VoiceOutputSettings {
                         0,
                         TtsSection.MAX_CAPTION_FADE_MILLIS,
                         () -> tts.captionFadeMillis,
-                        value -> tts.captionFadeMillis = value));
+                        value -> tts.captionFadeMillis = value),
+                booleanOption(
+                        "friendai.config.voice.tts.caption_speaker_label",
+                        "friendai.config.voice.tts.caption_speaker_label.tooltip",
+                        DEFAULTS.captionSpeakerLabel,
+                        () -> tts.captionSpeakerLabel,
+                        value -> tts.captionSpeakerLabel = value),
+                stringOption(
+                        "friendai.config.voice.tts.caption_speaker_color",
+                        "friendai.config.voice.tts.caption_speaker_color.tooltip",
+                        () -> tts.captionSpeakerColor,
+                        DEFAULTS.captionSpeakerColor,
+                        value -> tts.captionSpeakerColor = value),
+                stringOption(
+                        "friendai.config.voice.tts.caption_companion_color",
+                        "friendai.config.voice.tts.caption_companion_color.tooltip",
+                        () -> tts.captionCompanionColor,
+                        DEFAULTS.captionCompanionColor,
+                        value -> tts.captionCompanionColor = value),
+                stringOption(
+                        "friendai.config.voice.tts.caption_player_color",
+                        "friendai.config.voice.tts.caption_player_color.tooltip",
+                        () -> tts.captionPlayerColor,
+                        DEFAULTS.captionPlayerColor,
+                        value -> tts.captionPlayerColor = value));
     }
 
     static List<Option<?>> spatial(TtsSection tts) {

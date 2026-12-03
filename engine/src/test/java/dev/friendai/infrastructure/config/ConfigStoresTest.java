@@ -722,6 +722,28 @@ class ConfigStoresTest {
     }
 
     @Test
+    void clientV14KeepsItsSubtitleSettingsAndGetsTheNameTagAndColourDefaults() throws IOException {
+        Path path = dir.resolve("client-v14.json");
+        Files.writeString(path, """
+                {"version":14,"voice":{"tts":{"captions":false,"captionLingerMillis":900}}}
+                """);
+        ClientConfig config = ConfigStores.client(path).load();
+        var tts = config.voice.tts;
+        var defaults = ClientConfig.defaults().voice.tts;
+        assertEquals(ClientConfig.CURRENT_VERSION, config.version);
+        assertFalse(tts.captions);
+        assertEquals(900, tts.captionLingerMillis);
+        assertTrue(tts.captionSpeakerLabel);
+        assertEquals(defaults.captionSpeakerColor, tts.captionSpeakerColor);
+        assertEquals(defaults.captionCompanionColor, tts.captionCompanionColor);
+        assertEquals(defaults.captionPlayerColor, tts.captionPlayerColor);
+        var saved = json(path).getAsJsonObject("voice").getAsJsonObject("tts");
+        assertEquals(
+                defaults.captionSpeakerColor, saved.get("captionSpeakerColor").getAsString());
+        assertTrue(saved.get("captionSpeakerLabel").getAsBoolean());
+    }
+
+    @Test
     void clientV10GetsTheAutoPlaybackAndKeepsItsSpeechSettingsAndUnknownFields() throws IOException {
         Path path = dir.resolve("client-v10.json");
         Files.writeString(path, """

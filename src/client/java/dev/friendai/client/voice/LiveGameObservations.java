@@ -103,7 +103,7 @@ final class LiveGameObservations {
         return line != null && line.level() == level && now - line.time() < RECENT_CHAT_MS ? line.text() : "";
     }
 
-    private static CompanionEntity ownedCompanion(ClientLevel level, LocalPlayer player) {
+    static CompanionEntity ownedCompanion(ClientLevel level, LocalPlayer player) {
         String owner = player.getUUID().toString();
         for (Entity entity : level.entitiesForRendering()) {
             if (entity instanceof CompanionEntity companion

@@ -3,12 +3,16 @@ package dev.friendai.test.client;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.ui.CompanionControlScreen;
 import dev.friendai.client.ui.CompanionRequests;
+import dev.friendai.client.voice.SpeechCaptionScreenshotTests;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.PauseScreen;
 
-/** Runs the full release checks or a core launch with both optional integrations absent. */
+/**
+ * Runs the full release checks or a core launch with both optional integrations absent. {@code
+ * -Dfriendai.gametest.only=captions} (the subtitle pictures) or {@code settings} (the YACL screens) runs just that part.
+ */
 public final class FriendaiClientGameTests implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -20,9 +24,14 @@ public final class FriendaiClientGameTests implements FabricClientGameTest {
         }
         if (withoutOptionalMods) {
             openCoreMenu(context);
+        } else if ("captions".equals(System.getProperty("friendai.gametest.only"))) {
+            new SpeechCaptionScreenshotTests().runTest(context);
+        } else if ("settings".equals(System.getProperty("friendai.gametest.only"))) {
+            new SettingsScreenTests().runTest(context);
         } else {
             new SettingsScreenTests().runTest(context);
             new ReleaseConnectionTests().runTest(context);
+            new SpeechCaptionScreenshotTests().runTest(context);
         }
     }
 

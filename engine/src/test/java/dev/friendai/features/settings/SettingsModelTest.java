@@ -160,6 +160,10 @@ class SettingsModelTest {
                 "friendai.config.memory.max_world_facts",
                 "friendai.config.voice.tts.caption_linger_ms",
                 "friendai.config.voice.tts.caption_fade_ms",
+                "friendai.config.voice.tts.caption_speaker_label",
+                "friendai.config.voice.tts.caption_speaker_color",
+                "friendai.config.voice.tts.caption_companion_color",
+                "friendai.config.voice.tts.caption_player_color",
                 "friendai.config.voice.tts.spatial_range",
                 "friendai.config.voice.tts.spatial_min_volume");
         for (String key : advanced) {

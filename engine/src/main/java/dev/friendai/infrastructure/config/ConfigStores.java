@@ -55,7 +55,8 @@ public final class ConfigStores {
                     ADDITIVE, // 10 -> 11: speech playback backend, automatic by default
                     ADDITIVE, // 11 -> 12: transcription hints and a Realtime synthesis preset
                     ADDITIVE, // 12 -> 13: speech emotions, enabled by default
-                    ADDITIVE)); // 13 -> 14: owner directional voice and subtitle timing
+                    ADDITIVE, // 13 -> 14: owner directional voice and subtitle timing
+                    ADDITIVE)); // 14 -> 15: subtitle name tag and colours
 
     private ConfigStores() {}
 

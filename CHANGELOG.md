@@ -10,6 +10,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 - Reach your companion across distances and dimensions by default. Direct spoken replies retain directional sound nearby and play centred at full volume farther away.
 - Configure subtitle timings, directional speech range, minimum directional volume and survival hunger.
+- The companion's subtitles start with its name in gold, so they are easy to tell apart from your own dimmer Live line. The name tag switch and the three subtitle colours are in the advanced Voice settings.
 
 - Show subtitles for synthesized companion speech. One setting controls synthesized and Live subtitles and is on by default.
 - In Live voice, see what you just said in a dimmer line above the companion’s reply.
