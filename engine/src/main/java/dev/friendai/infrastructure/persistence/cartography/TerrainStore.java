@@ -16,7 +16,7 @@ import java.util.UUID;
 /** Independently versioned per-owner terrain grid; a missing/corrupt/newer record reads as empty. */
 public final class TerrainStore implements TerrainRepository, AutoCloseable {
     public static final int FORMAT_VERSION = 2;
-    // The envelope escapes the payload again, including quotes and backslashes.
+    // Quoting the payload as a JSON string adds another layer of escaping.
     private static final long MAX_BYTES = 8L * 1024 * 1024;
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private final OwnerFileStore<State> store;

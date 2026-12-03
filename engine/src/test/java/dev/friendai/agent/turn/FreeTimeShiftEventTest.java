@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.testutil.FakeGateway;
 import dev.friendai.testutil.FakeToolExecutor;
 import dev.friendai.testutil.ManualScheduler;
@@ -99,8 +100,6 @@ class FreeTimeShiftEventTest {
         online[0] = true;
         quiet.streamSentence(7, 7, 0, "hello", true, OWNER);
         assertEquals(
-                List.of(new RecordingSpeaker.Streamed(
-                        7, 7, 0, "hello", true, dev.friendai.features.conversation.Audience.NEARBY, OWNER)),
-                inner.streamed);
+                List.of(new RecordingSpeaker.Streamed(7, 7, 0, "hello", true, Audience.NEARBY, OWNER)), inner.streamed);
     }
 }

@@ -9,8 +9,6 @@ import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
-import dev.friendai.execution.queue.PlanDefinition;
-import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.queue.QueueLimits;
@@ -410,25 +408,30 @@ public class PauseWorkTests {
         companion.setOwner(owner.getUUID());
         var coordinator = companion.executionCoordinator();
         int[] runs = {0};
+        QueuedStep guarded = new QueuedStep(
+                "skip_me",
+                new JsonObject(),
+                null,
+                List.of(new dev.friendai.execution.queue.Guard.HasItem("minecraft:diamond", 1)),
+                GuardAction.SKIP,
+                FailurePolicy.ASK,
+                1,
+                List.of());
         long plan = coordinator.enqueuePlan(
                 "guarded",
-                new PlanDefinition(List.of(new PlanNode.Action(new QueuedStep(
-                        "skip_me",
-                        new JsonObject(),
-                        null,
-                        List.of(new dev.friendai.execution.queue.Guard.HasItem("minecraft:diamond", 1)),
-                        GuardAction.SKIP,
-                        FailurePolicy.ASK,
-                        1,
-                        List.of())))),
+                List.of(guarded),
+                List.of(context -> countingTask("skip_me", runs)),
                 PlanOptions.DEFAULT,
-                Map.of("skip_me", (context, step) -> countingTask("skip_me", runs)));
+                planId -> {
+                    long jobId =
+                            coordinator.queue().jobsOfPlan(planId).getFirst().id();
+                    coordinator
+                            .queue()
+                            .setHold(
+                                    HoldKey.job(jobId),
+                                    QueueHold.defer("later", coordinator.queue().clock() + 30, null));
+                });
         long job = coordinator.queue().jobsOfPlan(plan).getFirst().id();
-        coordinator
-                .queue()
-                .setHold(
-                        HoldKey.job(job),
-                        QueueHold.defer("later", coordinator.queue().clock() + 30, null));
         coordinator.wakeQueue();
         for (int i = 0; i < 10; i++) coordinator.tick();
         h.assertValueEqual(

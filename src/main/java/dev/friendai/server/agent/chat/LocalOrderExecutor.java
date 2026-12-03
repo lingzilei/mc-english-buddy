@@ -13,7 +13,7 @@ import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-/** Runs an exact local order through the same tool registry the model uses. */
+/** Runs an exact local order without opening a model turn. */
 public final class LocalOrderExecutor {
     private LocalOrderExecutor() {}
 
@@ -28,7 +28,13 @@ public final class LocalOrderExecutor {
         }
         Caller caller = new Caller(line.playerUuid(), line.playerName(), access(runtime, owner, sender));
         ToolCall order = parsed.get();
-        ToolResult result = runtime.sessions().runTool(owner, order, caller, line.source());
+        ToolResult result;
+        if (caller.access() == AccessLevel.OWNER && owner.equals(caller.uuid()) && "stop".equals(order.name())) {
+            runtime.sessions().stopByOwner(companion, "stopped by owner order");
+            result = ToolResult.ok("stopped");
+        } else {
+            result = runtime.sessions().runTool(owner, order, caller, line.source());
+        }
         String confirmationKey = confirmationKey(order, caller.access(), result.error());
         sender.sendSystemMessage(message(result, caller.access(), confirmationKey));
         String reply = confirmationKey == null

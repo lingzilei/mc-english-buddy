@@ -3,8 +3,8 @@ package dev.friendai.agent.turn;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
-import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.conversation.AudienceOrigin;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.Optional;
 import java.util.UUID;
 

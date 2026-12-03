@@ -1,7 +1,7 @@
 package dev.friendai.testutil;
 
 import dev.friendai.agent.turn.Speaker;
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayList;

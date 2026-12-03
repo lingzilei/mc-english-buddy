@@ -4,6 +4,7 @@ import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.List;
 
 /** Fans one brain event out to several observers; one failing observer never hides the event from the rest. */
@@ -94,7 +95,7 @@ public final class BrainObservers implements BrainObserver {
     }
 
     @Override
-    public void onReply(Caller caller, String text, dev.friendai.features.conversation.Audience audience) {
+    public void onReply(Caller caller, String text, Audience audience) {
         each(o -> o.onReply(caller, text, audience));
     }
 

@@ -1,5 +1,6 @@
 package dev.friendai.features.memory.transcript;
 
+import dev.friendai.foundation.conversation.Audience;
 import java.util.UUID;
 
 /** Model-facing rendering of transcript lines: ids for continuation, a relative age and who spoke. */
@@ -19,8 +20,7 @@ public final class TranscriptText {
         } else {
             who = entry.playerName();
         }
-        String privateMark =
-                entry.audience() == dev.friendai.features.conversation.Audience.PRIVATE ? " (privately)" : "";
+        String privateMark = entry.audience() == Audience.PRIVATE ? " (privately)" : "";
         return "[" + entry.id() + "] " + age(now - entry.atMillis()) + " " + who + privateMark + ": " + entry.text();
     }
 

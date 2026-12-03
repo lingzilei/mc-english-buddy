@@ -2,10 +2,10 @@ package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.turn.Speaker;
 import dev.friendai.common.Components;
-import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.AudiencePolicy;
 import dev.friendai.features.conversation.ReplySplitter;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.protocol.ProtocolCapabilities;

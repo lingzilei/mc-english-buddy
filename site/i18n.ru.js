@@ -100,8 +100,8 @@ const RU = {
   "Fell a whole tree from the base when one stance reaches it, or from the crown; a partly felled tree reports the logs left standing.": "Срубить дерево целиком снизу, если до него можно дотянуться с одной позиции, или сверху; частично срубленное дерево сообщает, какие брёвна остались.",
   "Mine up to 64 blocks of a type in one call; wood comes from whole felled trees; searches once for a target you have not seen.":
     "Добыть до 64 блоков одного типа за один вызов; древесину получает из целых сваленных деревьев; один раз ищет цель, которую ещё не видел.",
-  "Mine the block you point at, follow its vein, and report what was taken.":
-    "Добыть указанный блок, пройти по его жиле и сообщить, что подобрано.",
+  "Mine the block you point at, follow its vein, and report what was taken. For an order about what you pointed at, it also checks the block id captured when you spoke, so a block that was replaced is refused instead of mined.":
+    "Добыть указанный блок, пройти по жиле и сообщить, что собрано. Напарник сверяет блок с тем, на который ты указал в момент команды, и не добывает его, если блок подменили.",
   "Mine a box, tunnel, stair, shaft or strip mine in one call, with drops and safety; a stair is carved as a walkable passage, fallback descents stay within the target depth, and uncleared solid cells are reported; a count larger than the region is capped and the result names both numbers.":
     "Выкопать котлован, тоннель, лестницу, шахту или штрек с безопасным сбором добычи. По лестнице можно пройти, запасные спуски ограничены глубиной цели, а неубранные твёрдые блоки указываются в отчёте; запрос больше области ограничивается её объёмом, и результат называет оба числа.",
   "Collect every drop in the radius in one call.": "Подобрать все выпавшие предметы в радиусе за один вызов.",
@@ -564,8 +564,8 @@ const RU = {
   "Player": "Игрок",
   "Types in chat or holds push-to-talk.": "Пишет в чат или удерживает push-to-talk.",
   "Voice STT": "Голос → текст",
-  "Local Whisper or a cloud recogniser; the transcript is sent to the server, where an exact stop, follow or stay phrase runs at once like a chat order.":
-    "Локальный Whisper или облачный распознаватель; транскрипт уходит на сервер, где точная фраза «стоп», «следуй» или «стой» выполняется сразу, как команда в чате.",
+  "Local Whisper or a cloud recogniser sends the transcript to the server. Exact orders work like chat: the owner's stop ends free time, the current task and the pending reply.":
+    "Локальный Whisper или облачный распознаватель отправляет распознанный текст на сервер. Точные команды работают как в чате: «стоп» владельца завершает свободное время, текущую задачу и подготовку ответа.",
   "ChatRouter": "ChatRouter",
   "Detects whether the companion is addressed.": "Определяет, обращаются ли к компаньону.",
   "Detects whether the companion is addressed. An accepted line keeps what the player pointed at when they sent it, so a delayed answer still matches the block they meant.": "Определяет, обращаются ли к компаньону. Принятая фраза сохраняет блок, на который игрок указал в момент отправки, поэтому запоздалый ответ всё ещё соответствует тому, что он имел в виду.",
@@ -575,7 +575,7 @@ const RU = {
   "TurnRouter": "TurnRouter",
   "Picks the mode and visible tool groups. Optional dialogue and event profiles handle tool-free conversation and notices. Orders and recovery keep their routed tools.": "Выбирает режим и видимые группы инструментов. Дополнительные профили диалога и событий обрабатывают беседы и уведомления без инструментов. Команды и восстановление сохраняют свои группы инструментов.",
   "Planner": "Планировщик",
-  "Ordinary orders with enough context can answer and queue in one request. Complex orders retain preliminary planning; troubled plans, unmet goals and free time also use the planner. It runs once, before the model answers, never after a step. agent.plannerMode decides whether it runs at all: auto, off, or always for diagnosis.": "Обычные приказы с достаточным контекстом можно выполнить ответом и постановкой плана в очередь за один запрос. Сложные приказы по-прежнему используют предварительное планирование; сорванные планы, недостигнутые цели и свободное время тоже обращаются к планировщику. Планировщик вызывается один раз, до ответа модели, и никогда после шага. agent.plannerMode решает, обращаться ли к нему вообще: auto, off или always для диагностики.",
+  "Ordinary orders with enough context can answer and queue in one request. Complex orders retain preliminary planning; troubled plans, unmet goals and free time also use the planner. It runs once before the model answers. Stop ends a draft's active request and retries. A deadline cancels the active request before the planner retries. agent.plannerMode sets when drafting runs: auto, off, or always for diagnosis.": "Обычные приказы с достаточным контекстом можно выполнить ответом и постановкой плана в очередь за один запрос. Сложные приказы по-прежнему используют предварительное планирование; сорванные планы, недостигнутые цели и свободное время тоже обращаются к планировщику. Планировщик вызывается один раз до ответа модели. Команда остановки отменяет запрос черновика и его повторы. При истечении срока планировщик отменяет запрос перед повтором. agent.plannerMode задаёт режим планирования: auto, off или always для диагностики.",
   "PromptBuilder": "PromptBuilder",
   "Identity, memory, perception, skills and mission, cut to a character budget.": "Личность, память, восприятие, навыки и миссия, обрезанные по лимиту символов.",
   "Identity, memory, perception, skills and mission, cut to a character budget. The text a turn repeats is sent first as a cacheable prefix; what the world changes follows it.": "Личность, память, восприятие, навыки и миссия, обрезанные по лимиту символов. То, что повторяется из хода в ход, уходит первым как кэшируемый префикс, а изменчивое — следом.",

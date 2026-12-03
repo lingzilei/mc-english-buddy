@@ -1,5 +1,7 @@
 package dev.friendai.features.conversation;
 
+import dev.friendai.foundation.conversation.Audience;
+
 /** Maps the input that produced a player line to the channel it asks for. */
 public final class AudienceOrigin {
     private AudienceOrigin() {}

@@ -15,10 +15,7 @@ import java.util.Optional;
  */
 public final class TerrainMapSave {
     public static final int FORMAT_VERSION = 2;
-    /**
-     * Allows a full grid, including three 64-character fields at six JSON bytes per character in each cell or site.
-     * The cell, site and road limits still apply independently when reading.
-     */
+    /** Fits a full grid even when JSON escapes each character of its bounded text fields. */
     public static final int MAX_INPUT = 6 * 1024 * 1024;
 
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();

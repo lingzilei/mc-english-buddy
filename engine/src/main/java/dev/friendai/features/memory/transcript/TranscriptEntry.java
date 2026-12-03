@@ -1,6 +1,6 @@
 package dev.friendai.features.memory.transcript;
 
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.UUID;
 
 /**

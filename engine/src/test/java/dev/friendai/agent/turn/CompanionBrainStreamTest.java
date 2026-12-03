@@ -16,7 +16,7 @@ import dev.friendai.agent.llm.stream.SpeechStreamBuffer;
 import dev.friendai.agent.llm.stream.StreamDelta;
 import dev.friendai.agent.llm.stream.StreamingLlmGateway;
 import dev.friendai.execution.tool.ToolResult;
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;

@@ -1,6 +1,6 @@
 package dev.friendai.agent.turn;
 
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.List;

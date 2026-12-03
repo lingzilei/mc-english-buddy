@@ -234,7 +234,7 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "go_to",
-                "- Use go_to for one destination the owner named; it may dig and bridge, and reports a failure when no route exists.");
+                "- Use go_to for one destination the owner named; it may dig and bridge, stays in your dimension, and reports a failure when no route exists.");
         hint(
                 metas,
                 "travel_through_portal",

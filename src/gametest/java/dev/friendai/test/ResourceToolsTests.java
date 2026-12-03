@@ -214,7 +214,8 @@ public final class ResourceToolsTests {
     @GameTest(maxTicks = 20)
     public void unresolvedKnownItemIsNotExecutable(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
-        var resolution = ResourceResolver.resolve(h.getLevel(), "minecraft:debug_stick");
+        // The GameTest data pack deliberately makes debug sticks craftable from logs.
+        var resolution = ResourceResolver.resolve(h.getLevel(), "minecraft:command_block_minecart");
         h.assertTrue(
                 !resolution.executable(), "an item without a block source must not be executable as a resource visit");
         h.succeed();

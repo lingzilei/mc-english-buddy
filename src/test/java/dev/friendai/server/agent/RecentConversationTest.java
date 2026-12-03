@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
-import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

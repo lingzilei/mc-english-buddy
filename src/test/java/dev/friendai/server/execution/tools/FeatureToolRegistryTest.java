@@ -174,10 +174,8 @@ class FeatureToolRegistryTest {
         assertEquals(expectedNames, runtimeNames);
         assertEquals(expectedNames, metadataNames);
         assertEquals(taskNames, registry.taskDefinitions().keySet());
-        Set<String> restorableNames = taskNames.stream()
-                .filter(name -> !name.equals("move_items"))
-                .collect(java.util.stream.Collectors.toSet());
-        assertEquals(restorableNames, registry.restorableTaskNames());
+        assertEquals(taskNames, registry.restorableTaskNames());
+        assertEquals("move_items", registry.taskDefinitions().get("move_items").checkpointType());
         assertEquals(
                 taskNames,
                 registry.taskDefinitions().values().stream()

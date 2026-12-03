@@ -26,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class LlmPlannerTest {
@@ -185,13 +186,27 @@ class LlmPlannerTest {
         CompletableFuture<LlmResponse> abandoned = slow.pending();
         slow.enqueue(GOOD);
         List<LlmPlanner.Event> events = new ArrayList<>();
-        LlmPlanner retrying = new LlmPlanner(() -> slow, text -> text, 1, 12, 8192, 49152, 2, events::add);
+        AtomicInteger sends = new AtomicInteger();
+        AtomicBoolean previousWasCancelled = new AtomicBoolean();
+        LlmPlanner retrying = new LlmPlanner(
+                () -> {
+                    if (sends.getAndIncrement() == 1) previousWasCancelled.set(abandoned.isCancelled());
+                    return slow;
+                },
+                text -> text,
+                1,
+                12,
+                8192,
+                49152,
+                2,
+                events::add);
 
         PlanProposal proposal = retrying.propose(input()).get(5, TimeUnit.SECONDS);
 
         assertEquals("r", proposal.rationale());
         assertEquals(2, slow.jsonRequests.size(), "a passed deadline is sent once more");
-        assertTrue(abandoned.isCancelled(), "cancel the old provider request before retrying");
+        assertTrue(abandoned.isDone(), "the deadline settles the abandoned request");
+        assertTrue(previousWasCancelled.get(), "the old provider request was cancelled before the next send");
         assertEquals(PlanFailure.Code.TIMEOUT, events.getFirst().failure().code());
         assertEquals("transport-retry", events.getFirst().disposition());
     }
@@ -260,6 +275,29 @@ class LlmPlannerTest {
         ExecutionException error = assertThrows(ExecutionException.class, () -> future.get(5, TimeUnit.SECONDS));
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
         assertEquals(1, flaky.jsonRequests.size(), "a stopped turn sends nothing more");
+    }
+
+    @Test
+    void cancellingAProposalWhileAPlannerRetryIsWaitingSendsNothingMore() {
+        ScriptedGateway flaky = new ScriptedGateway();
+        flaky.failNext(new LlmException(LlmErrorKind.TIMEOUT, "timed out"));
+        CompletableFuture<Void> retried = new CompletableFuture<>();
+        AtomicInteger sends = new AtomicInteger();
+        LlmPlanner retrying = new LlmPlanner(
+                () -> {
+                    if (sends.getAndIncrement() != 0) retried.complete(null);
+                    return flaky;
+                },
+                text -> text,
+                30,
+                12,
+                8192,
+                49152);
+
+        var proposal = retrying.propose(input());
+        proposal.cancel(true);
+
+        assertThrows(java.util.concurrent.TimeoutException.class, () -> retried.get(1, TimeUnit.SECONDS));
     }
 
     @Test

@@ -1,4 +1,4 @@
-package dev.friendai.features.conversation;
+package dev.friendai.foundation.conversation;
 
 /**
  * Who is meant to receive a companion line. This is intent, not physics: {@link #PUBLIC} chat is visible to

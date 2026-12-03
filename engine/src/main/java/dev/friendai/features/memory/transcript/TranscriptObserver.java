@@ -3,7 +3,7 @@ package dev.friendai.features.memory.transcript;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.BrainObserver;
 import dev.friendai.execution.tool.Caller;
-import dev.friendai.features.conversation.Audience;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.LongSupplier;

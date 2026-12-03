@@ -34,10 +34,10 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
-import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.social.BannedTopics;
 import dev.friendai.features.social.TopicBank;
 import dev.friendai.features.trading.TradingTurnPort;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.speech.SpeechUtterance;
@@ -945,9 +945,7 @@ public final class CompanionBrain {
             recent = recentConversation.recent(
                     new Caller(principal, "", level),
                     RecentConversationSource.BUDGET_MESSAGES,
-                    privateTurn
-                            ? dev.friendai.features.conversation.Audience.PRIVATE
-                            : dev.friendai.features.conversation.Audience.PUBLIC);
+                    privateTurn ? Audience.PRIVATE : Audience.PUBLIC);
         } catch (RuntimeException e) {
             LOGGER.debug("Recent conversation unavailable", e);
             return;

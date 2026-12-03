@@ -70,6 +70,10 @@ public final class TaskPersistenceCoordinator {
                     activation.jobId(), activation.state(), activation.elapsedTicks(), activation.timeoutSec()));
         }
         long activeJob = runner.persistenceActiveJobId();
+        if (activeJob == 0 && activations.isEmpty()) {
+            activeTask.ifPresent(state -> activations.add(new SavedExecution.Activation(
+                    0, state, runner.persistenceActiveElapsedTicks(), runner.persistenceActiveTimeoutSec())));
+        }
         java.util.List<Long> activeJobs = new java.util.ArrayList<>();
         for (SavedExecution.Activation activation : activations) {
             if (activation.jobId() > 0 && !activeJobs.contains(activation.jobId())) activeJobs.add(activation.jobId());

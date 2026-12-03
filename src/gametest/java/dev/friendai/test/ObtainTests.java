@@ -2428,7 +2428,8 @@ public class ObtainTests {
         }
         BlockPos stone = new BlockPos(4, 2, 5);
         h.setBlock(stone, Blocks.STONE);
-        BlockPos lockedPos = new BlockPos(3, 2, 2);
+        // Keep the nearer locked chest beside the walk to the authorized chest.
+        BlockPos lockedPos = new BlockPos(2, 2, 4);
         h.setBlock(lockedPos, Blocks.CHEST);
         BlockPos openPos = new BlockPos(6, 2, 4);
         h.setBlock(openPos, Blocks.CHEST);
@@ -2464,7 +2465,7 @@ public class ObtainTests {
         Result result = new Result();
         ExecutionCoordinator runner = obtain(companion, result, obtainTask("minecraft:cobblestone", 65, true, true));
 
-        h.succeedWhen(() -> {
+        TaskTrace.of(h, runner, companion).succeedWhen(() -> {
             if (h.getBlockState(stone).is(Blocks.STONE)) {
                 GameTestSupport.observeVisible(h, companion, h.absolutePos(stone));
             }

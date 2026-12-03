@@ -2,6 +2,7 @@ package dev.friendai.agent.turn;
 
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.foundation.conversation.Audience;
 import java.util.List;
 
 /**
@@ -30,8 +31,7 @@ public interface RecentConversationSource {
      * turn may also take private ones, because the speaker was party to both. An implementation whose lines carry no
      * audience keeps the plain behaviour.
      */
-    default List<Message> recent(
-            Caller principal, int maxMessages, dev.friendai.features.conversation.Audience audience) {
+    default List<Message> recent(Caller principal, int maxMessages, Audience audience) {
         return recent(principal, maxMessages);
     }
 

@@ -146,8 +146,11 @@ public class SelfKnowledgeTests {
             List<String> offered = script.requests.get(0).tools();
             h.assertTrue(!offered.contains("recent_chat") && !offered.contains("read_log"), "offered " + offered);
             boolean refused = script.requests.get(1).messages().stream()
-                    .anyMatch(message ->
-                            message.role() == Role.TOOL && message.text().contains("not available to this speaker"));
+                    .anyMatch(
+                            message -> message.role() == Role.TOOL
+                                    && message.text()
+                                            .equals(
+                                                    "The tool recent_chat was not offered in this request, so nothing was done."));
             h.assertTrue(refused, "messages were " + script.requests.get(1).messages());
             boolean leaked = script.requests.get(1).messages().stream()
                     .anyMatch(message -> message.text().contains("private plan"));

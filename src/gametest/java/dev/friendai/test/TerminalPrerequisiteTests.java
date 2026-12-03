@@ -666,6 +666,7 @@ public final class TerminalPrerequisiteTests {
                 new ExecutionCoordinator.RepairPlan(context -> countingRemedy(reloadedTicks), false)));
         reloaded.installRestoredState(
                 saved, java.util.Map.of(remedyId, context -> countingRemedy(reloadedTicks)), java.util.Map.of(), null);
+        reloaded.settleUnclaimedRunningRows();
 
         h.assertTrue(reloaded.queue().job(remedyId).isPresent(), "the remedy survived the reload");
         for (int i = 0; i < 5; i++) reloaded.tick();
@@ -674,6 +675,7 @@ public final class TerminalPrerequisiteTests {
 
         // The owner releases the step after the reload: its remedy must resume, not stay paused forever.
         reloaded.queue().release(HoldKey.job(blockedJob));
+        reloaded.wakeQueue();
         for (int i = 0; i < 5; i++) reloaded.tick();
 
         h.assertTrue(

@@ -51,7 +51,7 @@ Tool notes:
 - Use plan_validate for validation-only requests or inspection of complex conditional/repeated plans; queue_add validates plans that are about to be queued.
 - Use follow_player when the owner asks you to come along and keep up; use go_to for one named destination.
 - Use stay to wait where you are; it ends early when queued work is ready, and it is not a way to refuse following.
-- Use go_to for one destination the owner named; it may dig and bridge, and reports a failure when no route exists.
+- Use go_to for one destination the owner named; it may dig and bridge, stays in your dimension, and reports a failure when no route exists.
 - Use travel_through_portal to go to the nether or back to the overworld. It walks into a lit portal within 16 blocks, builds and lights one from 10 obsidian and flint and steel when none is near, and records a return portal before leaving.
 - Use jump for a single hop; put several jump steps in one plan for repeats.
 - To change how fast you travel, call set_pace: run when asked to hurry or run, walk when asked to slow down, auto to go back to the default.

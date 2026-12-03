@@ -10,6 +10,7 @@ import dev.friendai.features.knowledge.ResourceKnowledge;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.world.item.FuelTimings;
 import dev.friendai.world.targeting.Threats;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -106,8 +107,7 @@ public final class WorldScan {
                         Map.of())
                 .withShearableNearby(countShearable(level, companion, MOB_RADIUS))
                 .withToolBlocks(carriedToolBlocks(companion))
-                .withFuelBurnTicks(
-                        dev.friendai.features.cooking.minecraft.FuelPolicy.burnTable(level, companion.blockPosition()));
+                .withFuelBurnTicks(FuelTimings.burnTable(level, companion.blockPosition()));
     }
 
     public static WorldFacts scan(
