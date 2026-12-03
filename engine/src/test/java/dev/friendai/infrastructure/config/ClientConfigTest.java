@@ -31,6 +31,7 @@ class ClientConfigTest {
         assertEquals("auto", c.voice.tts.language);
         assertEquals(1.0, c.voice.tts.volume);
         assertEquals(300, c.voice.tts.maxChars);
+        assertTrue(c.voice.tts.speechEmotions);
         assertTrue(c.voice.tts.spatial);
         assertEquals("auto", c.voice.tts.playback);
         assertFalse(c.voice.tts.speakGuests);

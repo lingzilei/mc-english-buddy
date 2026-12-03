@@ -334,6 +334,7 @@ public final class SettingsScreenTests implements FabricClientGameTest {
                         Map.entry("friendai.config.voice.language", "ru"),
                         Map.entry("friendai.config.voice.max_record", 60),
                         Map.entry("friendai.config.voice.tts.enabled", true),
+                        Map.entry("friendai.config.voice.tts.speech_emotions", false),
                         Map.entry("friendai.config.voice.tts.volume", 0.4),
                         Map.entry("friendai.config.voice.tts.max_chars", 180),
                         Map.entry("friendai.config.voice.tts.speed", 1.3),

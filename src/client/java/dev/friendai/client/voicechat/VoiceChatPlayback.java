@@ -66,6 +66,7 @@ public final class VoiceChatPlayback implements SpeechBackend {
                 break;
             }
             channel.play(frames.frame(index));
+            if (index == 0) request.onStarted().run();
             pacer.sent();
         }
         channel.play(END_OF_TALK);

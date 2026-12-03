@@ -1197,6 +1197,10 @@ public class CompanionEntity extends PathfinderMob {
                 .ifPresent(runtime -> runtime.memory().book(ownerUuid).putBond(ownerUuid, bondLedger.snapshot()));
     }
 
+    public boolean inMoodDanger() {
+        return moodModel.distressed();
+    }
+
     /** Applies what the owner explicitly said that is a recognised cue; anything else leaves the face alone. */
     public void moodCue(String text) {
         if (level().isClientSide()) {

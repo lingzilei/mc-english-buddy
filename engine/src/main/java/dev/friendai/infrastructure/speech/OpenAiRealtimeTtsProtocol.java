@@ -8,6 +8,7 @@ import dev.friendai.features.speech.ResolvedTts;
 import dev.friendai.features.speech.VoiceAuth;
 import dev.friendai.features.speech.VoiceErrors;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.io.ByteArrayOutputStream;
@@ -57,7 +58,7 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
     private final String responseCreate;
     private boolean responseRequested;
 
-    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text) {
+    private OpenAiRealtimeTtsProtocol(ResolvedTts settings, String text, SpeechEmotion emotion) {
         var format = Map.of("type", "audio/pcm", "rate", SAMPLE_RATE);
         var output = Map.of("format", format, "voice", settings.voice(), "speed", settings.speed());
         sessionUpdate = GSON.toJson(Map.of(
@@ -82,14 +83,15 @@ final class OpenAiRealtimeTtsProtocol implements WebSocket.Listener {
                         "output_modalities",
                         List.of("audio"),
                         "instructions",
-                        INSTRUCTIONS,
+                        emotion == null ? INSTRUCTIONS : INSTRUCTIONS + " " + emotion.instructions(),
                         "input",
                         List.of(message))));
     }
 
-    static CompletableFuture<PcmAudio> synthesize(VoiceHttp http, ResolvedTts settings, String text) {
+    static CompletableFuture<PcmAudio> synthesize(
+            VoiceHttp http, ResolvedTts settings, String text, SpeechEmotion emotion) {
         try {
-            var listener = new OpenAiRealtimeTtsProtocol(settings, text);
+            var listener = new OpenAiRealtimeTtsProtocol(settings, text, emotion);
             var builder = http.webSocketBuilder();
             VoiceAuth.BEARER.headers(settings.apiKey()).forEach(builder::header);
             var connection = builder.buildAsync(endpoint(settings), listener);

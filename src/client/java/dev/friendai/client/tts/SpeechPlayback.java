@@ -47,7 +47,7 @@ public final class SpeechPlayback implements SpeechBackend {
 
     @Override
     public boolean play(TtsClip clip, Request request, PlaybackGate.Permit permit) {
-        play(clip, request.volume(), request.device(), request.spatial(), permit);
+        play(clip, request.volume(), request.device(), request.spatial(), permit, request.onStarted());
         return true;
     }
 
@@ -94,6 +94,16 @@ public final class SpeechPlayback implements SpeechBackend {
             String deviceName,
             Supplier<SpatialAudio.Mix> spatial,
             PlaybackGate.Permit permit) {
+        play(clip, volume, deviceName, spatial, permit, () -> {});
+    }
+
+    private void play(
+            TtsClip clip,
+            double volume,
+            String deviceName,
+            Supplier<SpatialAudio.Mix> spatial,
+            PlaybackGate.Permit permit,
+            Runnable onStarted) {
         if (clip == null || clip.pcm16le().length == 0 || !gate.stillOpen(permit)) {
             return;
         }
@@ -143,6 +153,7 @@ public final class SpeechPlayback implements SpeechBackend {
         }
         try {
             opened.start();
+            onStarted.run();
             int offset = 0;
             while (offset < pcm.length) {
                 synchronized (lock) {

@@ -1,6 +1,7 @@
 package dev.friendai.agent.turn;
 
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import java.util.Optional;
 
 public interface PerceptionSource {
@@ -18,5 +19,10 @@ public interface PerceptionSource {
      */
     default String describe(Caller caller, Optional<UtteranceReferent> referent) {
         return describe(caller);
+    }
+
+    /** Live context for delivery of an untagged answer. */
+    default SpeechEmotion speechFallback(Caller caller) {
+        return SpeechEmotion.FRIENDLY;
     }
 }

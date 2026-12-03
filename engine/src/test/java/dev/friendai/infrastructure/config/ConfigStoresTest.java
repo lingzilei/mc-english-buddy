@@ -46,7 +46,7 @@ class ConfigStoresTest {
         assertEquals("", companion.get("hintLanguage").getAsString());
         assertTrue(companion.get("future").getAsBoolean());
         var savedClient = JsonParser.parseString(Files.readString(client)).getAsJsonObject();
-        assertEquals(12, savedClient.get("version").getAsInt());
+        assertEquals(13, savedClient.get("version").getAsInt());
         var voice = savedClient.getAsJsonObject("voice");
         assertTrue(voice.getAsJsonObject("stt").get("keywords").getAsString().contains("Max"));
         assertEquals(
@@ -503,6 +503,29 @@ class ConfigStoresTest {
                 {"version":11,"voice":{"tts":{"playback":"plasmo"}}}
                 """);
         assertEquals("auto", ConfigStores.client(path).load().voice.tts.playback);
+    }
+
+    @Test
+    void clientV12EnablesSpeechEmotionsAndKeepsAnExplicitOptOutOnReload() throws IOException {
+        Path path = dir.resolve("client-v12.json");
+        Files.writeString(path, """
+                {"version":12,"voice":{"tts":{"enabled":true,"volume":0.4,"extension":7}}}
+                """);
+        var store = ConfigStores.client(path);
+        ClientConfig config = store.load();
+        assertEquals(13, config.version);
+        assertTrue(config.voice.tts.speechEmotions);
+        assertTrue(config.voice.tts.enabled);
+        assertEquals(0.4, config.voice.tts.volume);
+        JsonObject migrated = json(path);
+        assertEquals(13, migrated.get("version").getAsInt());
+        JsonObject tts = migrated.getAsJsonObject("voice").getAsJsonObject("tts");
+        assertTrue(tts.get("speechEmotions").getAsBoolean());
+        assertEquals(7, tts.get("extension").getAsInt());
+
+        config.voice.tts.speechEmotions = false;
+        store.save(config);
+        assertFalse(ConfigStores.client(path).load().voice.tts.speechEmotions);
     }
 
     @Test

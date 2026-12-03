@@ -1,5 +1,7 @@
 package dev.friendai.features.social;
 
+import dev.friendai.foundation.speech.SpeechEmotion;
+
 /**
  * A bounded affect model: danger and combat override immediately, work focuses, a finished or failed job pulses a
  * pleased or displeased mood for a short window, and calm returns by itself. Pure and allocation-free.
@@ -15,12 +17,14 @@ public final class MoodModel {
     private int pulseUntil;
     private int dangerTicks;
     private int quietTicks;
+    private boolean combat;
     private int lastTick = Integer.MIN_VALUE;
 
     public Mood update(boolean danger, boolean combat, boolean work, boolean finished, boolean failed, int tick) {
         // The caller may sample once every ten ticks; the windows are in ticks, so count the elapsed ones.
         int elapsed = lastTick == Integer.MIN_VALUE ? 1 : Math.max(0, tick - lastTick);
         lastTick = tick;
+        this.combat = combat;
         if (danger) {
             dangerTicks += elapsed;
             quietTicks = 0;
@@ -61,9 +65,7 @@ public final class MoodModel {
         if (next == Mood.WORRIED || next == Mood.COMBAT || mood == Mood.WORRIED || mood == Mood.COMBAT) {
             return mood;
         }
-        mood = next;
-        pulseUntil = tick + PULSE_TICKS;
-        return mood;
+        return applyPulse(next, tick);
     }
 
     /** Applies what the owner explicitly said; a cue the list does not know changes nothing. */
@@ -74,5 +76,36 @@ public final class MoodModel {
 
     public Mood mood() {
         return mood;
+    }
+
+    /** Use the same sampled danger and combat facts before the visual hysteresis changes the face. */
+    public boolean distressed() {
+        return dangerTicks > 0 || combat;
+    }
+
+    /** On a listener's own model, stage the spoken expression for one ordinary pulse window. */
+    public void pulseSpeech(SpeechEmotion emotion, int tick) {
+        applyPulse(
+                switch (emotion) {
+                    case CALM, FRIENDLY, RELIEVED, REASSURING -> Mood.CALM;
+                    case CURIOUS, SERIOUS, SURPRISED -> Mood.FOCUSED;
+                    case CONCERNED, FEARFUL -> Mood.WORRIED;
+                    case CHEERFUL, EXCITED, AMUSED, PROUD -> Mood.PLEASED;
+                    case SAD, DISAPPOINTED, FRUSTRATED -> Mood.DISPLEASED;
+                    case DETERMINED, ANGRY, URGENT -> Mood.COMBAT;
+                },
+                tick);
+    }
+
+    private Mood applyPulse(Mood next, int tick) {
+        mood = next;
+        pulseUntil = tick + PULSE_TICKS;
+        return mood;
+    }
+
+    /** The server's danger and combat faces take precedence over the listener's temporary expression. */
+    public Mood speakingMood(Mood synced, int tick) {
+        if (tick >= pulseUntil) return null;
+        return synced == Mood.WORRIED || synced == Mood.COMBAT ? synced : mood;
     }
 }

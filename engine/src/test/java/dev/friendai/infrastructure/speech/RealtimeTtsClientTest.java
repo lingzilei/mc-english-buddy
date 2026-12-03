@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.features.speech.VoiceErrors;
+import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.TtsClip;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.infrastructure.config.ClientConfig;
 import dev.friendai.infrastructure.config.VoiceConfig;
 import java.io.BufferedInputStream;
@@ -59,6 +61,30 @@ class RealtimeTtsClientTest {
     }
 
     @Test
+    void eachUtteranceSendsItsOwnDeliveryInstruction() throws Exception {
+        try (var server = new LoopbackSocket();
+                var engine = engine(server.baseUrl(), Duration.ofSeconds(5))) {
+            for (var emotion : List.of(SpeechEmotion.URGENT, SpeechEmotion.SAD)) {
+                var clip = engine.synthesize(LINE, emotion);
+                try (var peer =
+                        server.acceptSpeech(OpenAiRealtimeTtsProtocol.INSTRUCTIONS + " " + emotion.instructions())) {
+                    peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                    peer.send(true, 1, DONE);
+                    assertArrayEquals(
+                            new byte[] {1, 2}, clip.get(5, TimeUnit.SECONDS).pcm16le());
+                }
+            }
+            var legacyClip = engine.synthesize(LINE);
+            try (var peer = server.acceptSpeech()) {
+                peer.send(true, 1, "{\"type\":\"response.output_audio.delta\",\"delta\":\"AQI=\"}");
+                peer.send(true, 1, DONE);
+                assertArrayEquals(
+                        new byte[] {1, 2}, legacyClip.get(5, TimeUnit.SECONDS).pcm16le());
+            }
+        }
+    }
+
+    @Test
     void anIncompleteResponseDiscardsPartialAudioAndAsksForARepeat() throws Exception {
         try (var server = new LoopbackSocket()) {
             var clip = speak(server, Duration.ofSeconds(5));
@@ -98,10 +124,14 @@ class RealtimeTtsClientTest {
     }
 
     private static CompletableFuture<TtsClip> speak(LoopbackSocket server, Duration timeout) {
-        return speak("http://127.0.0.1:" + server.socket.getLocalPort() + "/v1/", timeout);
+        return speak(server.baseUrl(), timeout);
     }
 
     private static CompletableFuture<TtsClip> speak(String baseUrl, Duration timeout) {
+        return engine(baseUrl, timeout).synthesize(LINE);
+    }
+
+    private static SpeechEngine engine(String baseUrl, Duration timeout) {
         var section = new ClientConfig.TtsSection();
         section.provider = "openai_realtime";
         var openai = new ClientConfig.CloudSettings();
@@ -110,7 +140,7 @@ class RealtimeTtsClientTest {
         section.cloud.put(section.provider, openai);
         var settings = VoiceConfig.resolveTts(section, "en_us", name -> null);
         var tts = TtsClient.withBuiltins(new VoiceHttp(HttpClient.newHttpClient(), timeout));
-        return new CloudTtsEngine(settings, tts).synthesize(LINE);
+        return new CloudTtsEngine(settings, tts);
     }
 
     /** Minimal local test peer for the RFC 6455 handshake and text frames used by this provider. */
@@ -121,7 +151,15 @@ class RealtimeTtsClientTest {
             socket.setSoTimeout(5_000);
         }
 
+        String baseUrl() {
+            return "http://127.0.0.1:" + socket.getLocalPort() + "/v1/";
+        }
+
         Peer acceptSpeech() throws IOException, NoSuchAlgorithmException {
+            return acceptSpeech(OpenAiRealtimeTtsProtocol.INSTRUCTIONS);
+        }
+
+        Peer acceptSpeech(String expectedInstructions) throws IOException, NoSuchAlgorithmException {
             Peer peer = new Peer(socket.accept());
             try {
                 assertEquals("GET /v1/realtime?model=gpt-realtime-2.1-mini HTTP/1.1", peer.line());
@@ -158,9 +196,7 @@ class RealtimeTtsClientTest {
                         "audio",
                         response.getAsJsonArray("output_modalities").get(0).getAsString());
                 var item = response.getAsJsonArray("input").get(0).getAsJsonObject();
-                assertEquals(
-                        OpenAiRealtimeTtsProtocol.INSTRUCTIONS,
-                        response.get("instructions").getAsString());
+                assertEquals(expectedInstructions, response.get("instructions").getAsString());
                 assertEquals(
                         "<say>" + LINE + "</say>",
                         item.getAsJsonArray("content")

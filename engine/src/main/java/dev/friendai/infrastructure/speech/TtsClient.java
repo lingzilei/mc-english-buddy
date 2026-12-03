@@ -10,6 +10,7 @@ import dev.friendai.features.speech.tts.TtsPresets;
 import dev.friendai.features.speech.tts.TtsProtocol;
 import dev.friendai.features.speech.tts.YandexTtsProtocol;
 import dev.friendai.foundation.concurrent.CancelLink;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import dev.friendai.foundation.text.UserFacingException;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.Map;
@@ -36,8 +37,12 @@ public final class TtsClient {
     }
 
     public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text) {
+        return synthesize(settings, text, null);
+    }
+
+    public CompletableFuture<PcmAudio> synthesize(ResolvedTts settings, String text, SpeechEmotion emotion) {
         if (TtsPresets.OPENAI_REALTIME.equals(settings.protocol())) {
-            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text);
+            return OpenAiRealtimeTtsProtocol.synthesize(http, settings, text, emotion);
         }
         TtsProtocol protocol = protocols.get(settings.protocol());
         if (protocol == null) {

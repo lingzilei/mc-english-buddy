@@ -35,6 +35,8 @@ import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.Audience;
 import dev.friendai.features.trading.TradingTurnPort;
+import dev.friendai.foundation.speech.SpeechEmotion;
+import dev.friendai.foundation.speech.SpeechEmotion.Cue;
 import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -578,9 +580,12 @@ public final class CompanionBrain {
     /** Releases only whole, guard-parity fragments while the rest of the reply is still arriving. */
     private StreamSpeechPolicy speechPolicy;
 
+    private List<? extends BrainEvent> speechEvents = List.of();
+    private int spokenCharacters;
+    private boolean offeredEarlyText;
+
     private int earlySequence;
     private boolean earlyIncomplete;
-    private String earlyText = "";
     /** Set when the transport refused a streamed frame, so this request sends no more text. */
     private boolean streamSpeechFailed;
     /** True only while a streaming request is in flight; queued deltas of a finished one are dropped. */
@@ -961,6 +966,7 @@ public final class CompanionBrain {
         turnReplyDelivered = false;
         repeatedCalls.clear();
         turnEvent = batch.get(0);
+        speechEvents = List.copyOf(batch);
         // A spent incident pauses only the turn that reports its own block or failure; unrelated news keeps its
         // tools and its own work.
         recoveryTurn = batch.stream().anyMatch(CompanionBrain::isIncidentReport);
@@ -1313,6 +1319,7 @@ public final class CompanionBrain {
         if (streamedTurn && earlySequence > 0) closeStreamQuietly();
         for (BrainEvent event : outcomes) observe(o -> o.onEvent(event));
         recoveryTurn = true;
+        speechEvents = outcomes;
         String outcomeLines = outcomes.stream().map(BrainEvent::toPromptLine).collect(Collectors.joining("\n"));
         if (incidents.paused()) {
             outcomeLines = outcomeLines + "\n" + incidents.modelLine();
@@ -1555,9 +1562,10 @@ public final class CompanionBrain {
                 streamedTurn = true;
                 StreamAccumulator accumulator = new StreamAccumulator();
                 speechPolicy = StreamSpeechPolicy.create();
+                spokenCharacters = 0;
+                offeredEarlyText = false;
                 earlySequence = 0;
                 earlyIncomplete = false;
-                earlyText = "";
                 streamSpeechFailed = false;
                 streamInFlight = true;
                 speechStream = ++streamSeq;
@@ -1673,17 +1681,21 @@ public final class CompanionBrain {
                 || turnCaller == null) {
             return;
         }
-        String text = accumulator.text();
-        earlyText = text;
-        offerEarly(speechPolicy.offer(text, guardParity(text)));
+        SpeechEmotion fallback = speechFallback();
+        ReplyProsody reply = ReplyProsody.parse(accumulator.text(), fallback);
+        if (reply.awaitingTag() || reply.text().isBlank()) return;
+        offeredEarlyText = true;
+        offerEarly(speechPolicy.offer(reply.text(), guardParity(reply.text())), reply, fallback);
     }
 
-    private void offerEarly(StreamSpeechPolicy.Decision decision) {
+    private void offerEarly(StreamSpeechPolicy.Decision decision, ReplyProsody reply, SpeechEmotion fallback) {
         switch (decision) {
             case StreamSpeechPolicy.Speak speak -> {
                 if (!speak.text().isBlank() || speak.last()) {
                     String text = earlySequence == 0 || speak.text().isBlank() ? speak.text() : " " + speak.text();
-                    sendStreamed(text, speak.last());
+                    List<Cue> emotions = reply.forDelivery(text, spokenCharacters, fallback);
+                    spokenCharacters = reply.after(text, spokenCharacters);
+                    sendStreamed(text, speak.last(), emotions);
                 }
             }
             case StreamSpeechPolicy.StopIncomplete ignored -> {
@@ -1706,13 +1718,13 @@ public final class CompanionBrain {
      * best-effort empty closing frame at the failed sequence; a text retry would duplicate audio the player may
      * already have heard.
      */
-    private void sendStreamed(String text, boolean last) {
+    private void sendStreamed(String text, boolean last, List<Cue> emotions) {
         if (streamSpeechFailed) {
             return;
         }
         try {
             speaker.streamSentence(
-                    speechStream, speechStream, earlySequence, text, last, turnAudience, turnCaller.uuid());
+                    speechStream, speechStream, earlySequence, text, last, turnAudience, turnCaller.uuid(), emotions);
             earlySequence++;
         } catch (RuntimeException e) {
             streamSpeechFailed = true;
@@ -1744,9 +1756,12 @@ public final class CompanionBrain {
      * Speaks the guarded reply. Callers keep history, the reply guard's record, the reply observation and the turn
      * cleanup outside this method, so a failed delivery cannot skip them.
      */
-    private void deliverSpeech(String spoken, String raw) {
+    private void deliverSpeech(String spoken, ReplyProsody reply, SpeechEmotion fallback) {
+        String raw = reply.text();
         if (!streamedTurn) {
-            speakSafely("reply", () -> speaker.say(spoken, turnAudience, turnCaller.uuid()));
+            speakSafely(
+                    "reply",
+                    () -> speaker.say(spoken, turnAudience, turnCaller.uuid(), reply.forDelivery(spoken, 0, fallback)));
             return;
         }
         speakSafely("reply", () -> speaker.sayChat(spoken, turnAudience, turnCaller.uuid()));
@@ -1755,15 +1770,28 @@ public final class CompanionBrain {
                 // The final answer is the guarded text the owner just read, so nothing it withheld can be spoken
                 // here; only a reply streamed while the owner's own line was already answered keeps its early speech.
                 String finalText = earlySequence > 0 ? null : spoken;
-                offerEarly(speechPolicy.finish(earlyText.isBlank() ? raw : "", guardParity(raw), finalText));
+                offerEarly(
+                        speechPolicy.finish(offeredEarlyText ? "" : raw, guardParity(raw), finalText), reply, fallback);
             }
             return;
         }
         List<String> sentences = dev.friendai.features.speech.tts.SpeechText.cleanAndSplit(
                 spoken, 300, "zh".equals(persona.get().hintLanguage()));
         for (int i = 0; i < sentences.size(); i++) {
-            sendStreamed(sentences.get(i), i == sentences.size() - 1);
+            sendStreamed(sentences.get(i), i == sentences.size() - 1, List.of(new Cue(0, fallback)));
         }
+    }
+
+    private SpeechEmotion speechFallback() {
+        SpeechEmotion context = SpeechEmotion.FRIENDLY;
+        try {
+            context = perception.speechFallback(turnCaller);
+        } catch (RuntimeException failure) {
+            LOGGER.debug(
+                    "Could not sample speech emotion context: {}",
+                    failure.getClass().getSimpleName());
+        }
+        return ReplyProsody.forEvents(context, speechEvents);
     }
 
     private boolean guardParity(String text) {
@@ -1818,7 +1846,9 @@ public final class CompanionBrain {
             endTurn();
             return;
         }
-        String raw = response.text();
+        SpeechEmotion fallback = speechFallback();
+        ReplyProsody reply = ReplyProsody.parse(response.text(), fallback);
+        String raw = reply.text();
         if (!raw.isBlank()) {
             observe(o -> o.onAssistantText(raw));
         }
@@ -1862,7 +1892,7 @@ public final class CompanionBrain {
         }
         if (calls.isEmpty()) {
             if (spoken != null) {
-                deliverTurnReply(spoken, raw);
+                deliverTurnReply(spoken, reply, fallback);
             }
             answerIdleGoal(spoken);
             answerPausedRecovery(spoken);
@@ -1922,7 +1952,7 @@ public final class CompanionBrain {
         // Every call was admitted, so the held text describes work that really started; a refusal is never narrated
         // by the response that produced it, because the next step has the real result and can answer truthfully.
         if (spoken != null && !anyCallFailed) {
-            deliverTurnReply(spoken, raw);
+            deliverTurnReply(spoken, reply, fallback);
         }
         if (spoken != null && anyCallFailed && heldAssistant != null) {
             // The held sentence was just withheld from the owner, so it must not survive as something the companion
@@ -1971,8 +2001,8 @@ public final class CompanionBrain {
     }
 
     /** Speaks a reply that the turn has grounded in admitted work or in a completed step. */
-    private void deliverTurnReply(String spoken, String raw) {
-        deliverSpeech(spoken, raw);
+    private void deliverTurnReply(String spoken, ReplyProsody reply, SpeechEmotion fallback) {
+        deliverSpeech(spoken, reply, fallback);
         rememberSpoken(spoken);
         String heard = spoken;
         observe(o -> o.onReply(turnCaller, heard, turnAudience));

@@ -346,6 +346,8 @@
   "friendai.config.voice.tts.output_device": "Périphérique de sortie",
   "friendai.config.voice.tts.output_device.default": "Par défaut du système",
   "friendai.config.voice.tts.speak_guests": "Lire à voix haute les réponses adressées aux autres joueurs",
+  "friendai.config.voice.tts.speech_emotions": "Émotions de la voix",
+  "friendai.config.voice.tts.speech_emotions.tooltip": "Affiche des expressions pendant que le compagnon parle et ajoute un ton expressif avec OpenAI Realtime. Activé par défaut. Prend effet à l’enregistrement.",
   "friendai.config.voice.tts.spatial": "La voix vient du compagnon",
   "friendai.config.voice.tts.spatial.tooltip": "Jouer les réponses depuis la position du compagnon, avec une panoramique gauche-droite et un volume qui diminue avec la distance. Désactivé, toutes les réponses sont jouées au centre et à plein volume.",
   "friendai.config.voice.tts.playback": "Simple Voice Chat",

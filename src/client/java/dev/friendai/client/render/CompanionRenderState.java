@@ -9,6 +9,8 @@ import net.minecraft.world.item.ItemStack;
 public final class CompanionRenderState extends HumanoidRenderState {
     /** When set, a thought bubble with animated dots is drawn above the head. */
     public boolean thinking;
+
+    public boolean speaking;
     /** The custom skin texture once it has arrived, otherwise null and the default skin is drawn. */
     public Identifier skin;
     /** The block the companion is placing right now, drawn in its main hand; empty when it is not placing. */

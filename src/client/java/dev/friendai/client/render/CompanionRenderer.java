@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.friendai.FriendaiMod;
 import dev.friendai.client.skin.SkinCache;
+import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.social.Mood;
 import dev.friendai.presentation.companion.CompanionOutline;
@@ -65,7 +66,9 @@ public class CompanionRenderer
     public void extractRenderState(CompanionEntity companion, CompanionRenderState state, float partialTick) {
         super.extractRenderState(companion, state, partialTick);
         state.thinking = companion.isThinking();
-        state.mood = companion.syncedMood();
+        Mood speaking = SpeechRuntime.speakingMood(companion);
+        state.speaking = speaking != null;
+        state.mood = state.speaking ? speaking : companion.syncedMood();
         state.skin = SkinCache.textureFor(companion.getSkinHash());
         showPlacedBlock(companion, state);
         // The model is only read while this entity is drawn, so picking the arm shape here is safe.
@@ -153,7 +156,7 @@ public class CompanionRenderer
     public void submit(
             CompanionRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         super.submit(state, poseStack, collector, camera);
-        if (!state.thinking
+        if ((!state.thinking || state.speaking)
                 && state.mood != Mood.CALM
                 && dev.friendai.client.FriendaiClient.clientConfig().social.moodMark) {
             submitMood(state, poseStack, collector, camera);

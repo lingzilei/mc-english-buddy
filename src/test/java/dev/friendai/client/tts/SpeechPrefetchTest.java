@@ -2,11 +2,13 @@ package dev.friendai.client.tts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.speech.tts.TtsClip;
+import dev.friendai.foundation.speech.SpeechEmotion;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +24,25 @@ class SpeechPrefetchTest {
         replies.put(text, reply);
         return reply;
     });
+
+    @Test
+    void identicalWordsInDifferentTonesHaveSeparatePrefetchedClips() {
+        var requests = new ArrayList<SpeechEmotion>();
+        var queue = new SpeechPrefetch<SpeechRuntime.Chunk>(item -> {
+            requests.add(item.emotion());
+            return new CompletableFuture<>();
+        });
+        var calm = new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.CALM);
+        var urgent = new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.URGENT);
+        var first = queue.begin(calm);
+        var second = queue.begin(urgent);
+        assertNotSame(first.clip(), second.clip());
+        assertSame(
+                second.clip(),
+                queue.begin(new SpeechRuntime.Chunk("Run!", null, null, SpeechEmotion.URGENT))
+                        .clip());
+        assertEquals(List.of(SpeechEmotion.CALM, SpeechEmotion.URGENT), requests);
+    }
 
     @Test
     void startsOnlyTheNextSynthesisDuringPlaybackAndReusesItsClip() {
