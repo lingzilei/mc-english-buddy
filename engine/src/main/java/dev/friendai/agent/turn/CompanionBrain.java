@@ -2100,7 +2100,8 @@ public final class CompanionBrain {
                         memory.add(Message.assistant(text, List.of()));
                         // An incomplete stream has emitted nothing for proactive turns.
                         streamedTurn = false;
-                        deliverTurnReply(text, text);
+                        SpeechEmotion fallback = speechFallback();
+                        deliverTurnReply(text, ReplyProsody.parse(text, fallback), fallback);
                     });
         }
         endTurn();
