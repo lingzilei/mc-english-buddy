@@ -49,7 +49,8 @@ class DefaultSectionsChatTest {
         String prompt = assemble(DefaultSections.chat(), context(AccessLevel.OWNER, persona));
         assertTrue(prompt.contains("Reply mainly in English"), prompt);
         assertTrue(prompt.contains("the English, a few words of Chinese meaning, then the English again"), prompt);
-        assertTrue(prompt.contains("not in brackets, and never translate a whole reply"), prompt);
+        assertTrue(prompt.contains("only when it has a job"), prompt);
+        assertTrue(prompt.contains("never repeat or translate a sentence in Chinese"), prompt);
         assertFalse(assemble(DefaultSections.chat(), context(AccessLevel.OWNER, new Persona("Max", "A friend", "en")))
                 .contains("Chinese bridge"));
     }
