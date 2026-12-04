@@ -102,8 +102,9 @@ public final class PushToTalkHandler {
         }
     }
 
-    private boolean canUseLive(Minecraft mc) {
-        return canUseLiveWorld(mc) && mc.gui.screen() == null && mc.isWindowActive();
+    /** Live voice opens only while playing, but it stays open through any screen or lost focus; only leaving ends it. */
+    private VoiceShortcut.Scene scene(Minecraft mc) {
+        return VoiceShortcut.Scene.of(canUseLiveWorld(mc), mc.gui.screen() != null, mc.isWindowActive());
     }
 
     private boolean canUseLiveWorld(Minecraft mc) {
@@ -112,13 +113,14 @@ public final class PushToTalkHandler {
 
     private void tickWithLive(Minecraft mc, boolean down) {
         long now = TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
-        boolean playable = canUseLive(mc);
+        VoiceShortcut.Scene scene = scene(mc);
+        boolean playable = scene == VoiceShortcut.Scene.PLAYING;
         if (!playable) {
             VoiceState.clearLiveDisconnect();
             waitingForLocal = false;
             captureHook.accept(false);
         }
-        switch (shortcut.tick(down, playable, live.engaged(), now)) {
+        switch (shortcut.tick(down, scene, live.engaged(), now)) {
             case START_LOCAL -> {
                 if (live.audioMayStillBeActive()) waitingForLocal = true;
                 else onPressed(mc);
@@ -148,7 +150,7 @@ public final class PushToTalkHandler {
             }
         }
         live.tick(now);
-        boolean liveReady = playable && live.isLive();
+        boolean liveReady = scene.inWorld() && live.isLive();
         if (liveReady) live.takeSupervisor(now, request -> submitLiveTranscript(mc, request));
         String warning = liveGameAlerts.observe(mc.player, liveReady, now);
         if (warning != null) live.publishWarning(warning);
