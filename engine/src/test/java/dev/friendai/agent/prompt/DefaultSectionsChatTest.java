@@ -47,11 +47,12 @@ class DefaultSectionsChatTest {
                 {"name":"Max","description":"A friend","language":"en","hintLanguage":"zh"}
                 """, Persona.class);
         String prompt = assemble(DefaultSections.chat(), context(AccessLevel.OWNER, persona));
-        assertTrue(prompt.contains("Reply in English."), prompt);
+        assertTrue(prompt.contains("Reply mainly in English"), prompt);
         assertTrue(prompt.contains("as the persona's teaching rules describe"), prompt);
-        assertFalse(prompt.contains("never repeat or translate"), prompt);
+        assertTrue(prompt.contains("only when it has a job"), prompt);
+        assertTrue(prompt.contains("never repeat or translate a sentence in Chinese"), prompt);
         assertFalse(assemble(DefaultSections.chat(), context(AccessLevel.OWNER, new Persona("Max", "A friend", "en")))
-                .contains("Chinese help"));
+                .contains("Chinese bridge"));
     }
 
     @Test

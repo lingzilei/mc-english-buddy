@@ -158,13 +158,12 @@ public final class DefaultSections {
             String ownerLanguage = p.ownerLanguage();
             String languageRule;
             if ("en".equalsIgnoreCase(configured) && "zh".equalsIgnoreCase(p.hintLanguage())) {
-                // Generic fallback only: the detailed teaching rules live in the persona's skills, so a family can
-                // change how Chinese is used without a mod release. Plain text, not brackets, so speech says it.
-                // How much Chinese to give is the persona's call: a near-beginner needs a short Chinese meaning on most
-                // replies, a stronger learner almost none, so the mod states only the default.
-                languageRule = "Reply in English. Add short spoken Chinese help as the persona's teaching rules "
-                        + "describe; without such rules, only for a key word or when the player speaks Chinese or is "
-                        + "lost. Write the Chinese as plain text, not in brackets.";
+                // The Dec 4 play session had too much Chinese, often as sentence-by-sentence translations.
+                // Restore the Dec 3 evening style at the owner's request. Plain text lets speech read the hints.
+                languageRule = "Reply mainly in English; most replies need no Chinese. Use a short spoken Chinese "
+                        + "bridge only when it has a job, as the persona's teaching rules describe; without such "
+                        + "rules, only for a key word or when the player speaks Chinese or is lost. Write the Chinese "
+                        + "as plain text, not in brackets, and never repeat or translate a sentence in Chinese.";
             } else if (!auto) {
                 languageRule = "Always reply in " + configured + ".";
             } else if (ownerLanguage != null && ctx.caller().access() == AccessLevel.OWNER) {

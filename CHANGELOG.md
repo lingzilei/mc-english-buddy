@@ -36,6 +36,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- During English practice, the companion mostly speaks English, gives brief Chinese hints when helpful, and skips sentence-by-sentence translations.
 - Live voice no longer closes when you open your inventory, a crafting table, a furnace or a bed, see the death screen, pause the game or switch to another window. It ends when you double-tap the Share key or hold it to talk, leave the world, or stay quiet until it times out. An order you speak with a screen open still reaches the game; in the pause menu it runs once you resume.
 - Let polite Chinese requests with question marks start work, and show a short companion reply when a model request fails.
 - Respawn near the living owner when there is safe ground in their current dimension, and point controller players to Summon in the pause menu. When hostiles stay close until the deadline, respawn a few blocks from the owner and follow them instead of returning at a distant bed; while the respawn is pending, say the companion will be right back instead of asking for a summon.
